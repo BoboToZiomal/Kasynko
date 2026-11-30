@@ -675,6 +675,8 @@ const App = (() => {
     leaveHandlers.forEach((fn) => { try { fn(); } catch { /* ignoruj */ } });
     leaveHandlers = [];
     const name = location.hash.replace(/^#\/?/, '').split('?')[0];
+    // przy przejściu do innej strony uciszamy dźwięki zaplanowane przez poprzednią grę
+    if (typeof Sound !== 'undefined' && (routes[name] ? name : '') !== state.route) Sound.cancel();
     state.route = routes[name] ? name : '';
     document.body.classList.remove('nav-open');
     renderChrome();

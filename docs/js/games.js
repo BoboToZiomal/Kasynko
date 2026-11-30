@@ -236,7 +236,7 @@ const Games = (() => {
             r = R_TRACK - (R_TRACK - R_REST) * bounce(p);
             phi += SEG * 0.7 * Math.sin(p * Math.PI * 7) * (1 - p) * (1 - p); // odbicia od przegródek
             const pk = Math.floor(mod(phi, TAU) / SEG + 0.5);
-            if (pk !== spin.lastPk) { spin.lastPk = pk; Sound.play('tick', 1 - p * 0.7); }   // kulka przeskakuje przegródki
+            if (pk !== spin.lastPk) { spin.lastPk = pk; Sound.play('fret', 1 - p * 0.7); }   // kulka przeskakuje przegródki
           }
           return { phi, r };
         }
@@ -290,7 +290,7 @@ const Games = (() => {
           const pocket = WHEEL.indexOf(number);
           const turns = Math.max(2, Math.round(TURNS * Math.min(1, ms / SPIN_MS)));
           spin = { t0: now, T: ms, phi0, r0, D: mod(pocket * SEG - phi0, TAU) - TAU * turns, pocket, resolve, lastPk: null };
-          Sound.play('spin');
+          Sound.play('roll', ms);
         });
       },
       destroy() {
