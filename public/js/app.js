@@ -1,0 +1,778 @@
+/* Kasynko – rdzeń aplikacji: API, routing, układ strony, strona główna, konto. */
+'use strict';
+
+const App = (() => {
+  const state = { user: null, config: null, lobby: null, route: '', shownBalance: null };
+  const routes = {};
+  let leaveHandlers = [];
+
+  // ───────────────────────── ikony ─────────────────────────
+  const svg = (inner, vb = '0 0 24 24') =>
+    `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  const I = {
+    menu: svg('<path d="M4 6h16M4 12h10M4 18h16"/>'),
+    home: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'),
+    casino: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 4v16"/><path d="M14.5 9.5c1-1 2.5-.3 2.5 1 0 1.5-2.5 3-2.5 3s-2.5-1.5-2.5-3c0-1.3 1.5-2 2.5-1z" fill="currentColor"/>'),
+    roulette: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6M5.6 5.6l4.3 4.3M14.1 14.1l4.3 4.3M18.4 5.6l-4.3 4.3M9.9 14.1l-4.3 4.3"/>'),
+    spade: svg('<path d="M12 3s7 5.5 7 10a4 4 0 0 1-6.5 3.1L13 21h-2l.5-4.9A4 4 0 0 1 5 13c0-4.5 7-10 7-10z" fill="currentColor" stroke="none"/>'),
+    slots: svg('<rect x="3" y="5" width="15" height="14" rx="2"/><path d="M8 5v14M13 5v14"/><path d="M18 9h2a1 1 0 0 1 1 1v1M21 7v0"/><circle cx="21" cy="6" r="1.2" fill="currentColor"/>'),
+    dice: svg('<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="16" cy="16" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="16" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="16" r="1.4" fill="currentColor"/>'),
+    gift: svg('<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8S10.5 3 8 4s0 4 4 4zM12 8s1.5-5 4-4 0 4-4 4z"/>'),
+    trophy: svg('<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4v1a3 3 0 0 0 4 3M16 6h4v1a3 3 0 0 1-4 3M12 13v4M8 20h8M9 17h6v3H9z"/>'),
+    crown: svg('<path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/>'),
+    history: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'),
+    user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>'),
+    shield: svg('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>'),
+    heart: svg('<path d="M12 20s-8-4.5-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15.5 12 20 12 20z"/>'),
+    wallet: svg('<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M7 6V4h10v2"/><circle cx="16.5" cy="14.5" r="1.3" fill="currentColor"/>'),
+    search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+    bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'),
+    right: svg('<path d="M9 5l7 7-7 7"/>'),
+    left: svg('<path d="M15 5l-7 7 7 7"/>'),
+    close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+    logout: svg('<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l-5-5 5-5M5 12h11"/>'),
+    key: svg('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>'),
+    play: svg('<path d="M7 4l13 8-13 8z" fill="currentColor"/>'),
+    shuffle: svg('<path d="M3 7h3c4 0 6 10 10 10h5M17 3l4 4-4 4M3 17h3c1.5 0 2.7-1.4 3.7-3M21 7h-5c-1.5 0-2.7 1.4-3.7 3M17 13l4 4-4 4"/>'),
+    flame: svg('<path d="M12 21a7 7 0 0 0 7-7c0-5-5-6-4-11-4 2-6 5-6 8-1-1-1.5-2-1.5-3C5 10 5 12 5 14a7 7 0 0 0 7 7z"/>'),
+    star: svg('<path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.2L12 17.4 6.5 20.3l1-6.2L3 9.7l6.2-.9z"/>'),
+    users: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .6 3.5 2.4 3.5 5.5"/>'),
+    cog: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+    list: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+    plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  };
+
+  /** Żeton kalcyjny – ikona waluty. */
+  function coin() {
+    return `<svg viewBox="0 0 24 24" aria-label="ŻK"><circle cx="12" cy="12" r="11" fill="#5fb8ff"/><circle cx="12" cy="12" r="11" fill="none" stroke="#1475e1" stroke-width="1.5"/><circle cx="12" cy="12" r="7.6" fill="#eaf6ff"/><circle cx="12" cy="12" r="9.3" fill="none" stroke="#eaf6ff" stroke-width="1.4" stroke-dasharray="2.2 2.4"/><text x="12" y="15.4" text-anchor="middle" font-size="9" font-weight="800" font-family="Rubik,Arial,sans-serif" fill="#1475e1">Ca</text></svg>`;
+  }
+
+  function logoSvg() {
+    return `<svg viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="18" fill="#1475e1"/>
+      <circle cx="20" cy="20" r="18" fill="none" stroke="#fff" stroke-width="3.5" stroke-dasharray="5 4.4"/>
+      <circle cx="20" cy="20" r="11.5" fill="#0f212e"/>
+      <path d="M20 11.5l2.4 5 5.4.7-4 3.8 1 5.4L20 23.8l-4.8 2.6 1-5.4-4-3.8 5.4-.7z" fill="#f6c544"/>
+    </svg>`;
+  }
+  const logo = () => `<a href="#/" class="logo">${logoSvg()}<span class="logo-text">Kasynko</span></a>`;
+
+  // ───────────────────────── pomocnicze ─────────────────────────
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+  function fmt(cents) {
+    return (cents / 100).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  const amt = (cents, cls = '') => `<span class="coin-inline ${cls}">${coin()}${fmt(cents)}</span>`;
+  function pln(cents) {
+    const v = (cents / 100) * (state.config?.chipValuePln ?? 0.5);
+    return v.toLocaleString('pl-PL', { style: 'currency', currency: 'PLN' });
+  }
+  function ago(ts) {
+    const s = Math.max(0, (Date.now() - ts) / 1000);
+    if (s < 60) return 'przed chwilą';
+    if (s < 3600) return `${Math.floor(s / 60)} min temu`;
+    if (s < 86400) return `${Math.floor(s / 3600)} godz. temu`;
+    return new Date(ts).toLocaleDateString('pl-PL');
+  }
+  const dateTime = (ts) => new Date(ts).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+  async function api(path, body) {
+    const opts = body === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    };
+    const res = await fetch('/api' + path, opts);
+    let data = {};
+    try { data = await res.json(); } catch { /* brak treści */ }
+    if (!res.ok) {
+      if (res.status === 401 && state.user) { state.user = null; renderChrome(); }
+      throw new Error(data.error || `Błąd (${res.status})`);
+    }
+    return data;
+  }
+
+  function toast(msg, type = '') {
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.textContent = msg;
+    $('#toasts').append(el);
+    setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; }, 3200);
+    setTimeout(() => el.remove(), 3600);
+  }
+
+  // ───────────────────────── modale ─────────────────────────
+  function openModal({ title, icon = '', body, hero = false, wide = false, onMount }) {
+    const root = $('#modal-root');
+    const back = document.createElement('div');
+    back.className = 'modal-back';
+    back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" style="${wide ? 'max-width:620px' : ''}">
+      <div class="modal-head">${icon}<span>${title}</span><button class="icon-btn close" aria-label="Zamknij">${I.close}</button></div>
+      ${hero ? `<div class="modal-hero">${logo()}</div>` : ''}
+      <div class="modal-body">${body}</div></div>`;
+    const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
+    $('.close', back).onclick = close;
+    document.addEventListener('keydown', onKey);
+    root.append(back);
+    onMount?.(back.querySelector('.modal'), close);
+    $('input', back)?.focus();
+    return close;
+  }
+
+  function authModal(mode = 'login') {
+    const regOpen = state.config?.registrationOpen !== false;
+    openModal({
+      title: mode === 'login' ? 'Zaloguj się' : 'Zarejestruj się',
+      hero: true,
+      body: `
+        ${regOpen ? `<div class="seg" style="margin-bottom:16px">
+          <button data-m="login" class="${mode === 'login' ? 'active' : ''}">Logowanie</button>
+          <button data-m="register" class="${mode === 'register' ? 'active' : ''}">Rejestracja</button>
+        </div>` : ''}
+        <form id="auth-form" autocomplete="on">
+          <div class="form-error hidden"></div>
+          <div class="field"><label for="a-user">Nazwa użytkownika</label>
+            <input class="input" id="a-user" name="username" autocomplete="username" required minlength="3" maxlength="20"></div>
+          <div class="field"><label for="a-pass">Hasło</label>
+            <input class="input" id="a-pass" name="password" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="4"></div>
+          <button class="btn btn-blue btn-block btn-lg" type="submit">${mode === 'login' ? 'Zaloguj się' : 'Załóż konto'}</button>
+          <p class="form-note">${mode === 'login'
+            ? 'Nie pamiętasz hasła? Administrator może je zresetować.'
+            : `Na start dostajesz żetony powitalne. 1 ŻK = ${pln(100)} (wartość umowna).`}</p>
+        </form>`,
+      onMount(modal, close) {
+        $$('.seg button', modal).forEach((b) => (b.onclick = () => { close(); authModal(b.dataset.m); }));
+        $('#auth-form', modal).onsubmit = async (e) => {
+          e.preventDefault();
+          const f = new FormData(e.target);
+          const err = $('.form-error', modal);
+          try {
+            const { user } = await api(`/auth/${mode}`, { username: f.get('username'), password: f.get('password') });
+            setUser(user);
+            close();
+            toast(mode === 'login' ? `Witaj ponownie, ${user.username}!` : `Konto założone. Miłej gry, ${user.username}!`, 'ok');
+            render();
+          } catch (ex) {
+            err.textContent = ex.message;
+            err.classList.remove('hidden');
+          }
+        };
+      },
+    });
+  }
+
+  function walletModal() {
+    if (!state.user) return authModal();
+    const u = state.user;
+    const bonusReady = u.bonus.availableAt !== null && u.bonus.availableAt <= Date.now();
+    openModal({
+      title: 'Portfel', icon: I.wallet,
+      body: `
+        <div class="stat" style="background:var(--bg);margin-bottom:12px">
+          <div class="k">Twoje saldo</div>
+          <div class="v" style="font-size:28px">${coin()}${fmt(u.balance)} ŻK</div>
+          <div class="s">≈ ${pln(u.balance)} (wartość umowna, 1 ŻK = ${pln(100)})</div>
+        </div>
+        ${u.bonus.availableAt !== null ? `
+          <div class="stat" style="background:var(--bg);margin-bottom:12px;display:flex;align-items:center;gap:12px">
+            <div style="flex:1"><div class="k">Bonus dzienny</div><div style="font-weight:800">${amt(u.bonus.amount)} ŻK</div>
+            <div class="s">${bonusReady ? 'Gotowy do odebrania!' : 'Następny: ' + dateTime(u.bonus.availableAt)}</div></div>
+            <button class="btn btn-green" id="claim" ${bonusReady ? '' : 'disabled'}>${I.gift}Odbierz</button>
+          </div>` : ''}
+        <p class="muted" style="font-size:14px;margin:0">Żetony doładowuje administrator strony — napisz do niego, jeśli chcesz dokupić żetony lub rozliczyć się ze znajomymi.</p>`,
+      onMount(modal, close) {
+        const b = $('#claim', modal);
+        if (b) b.onclick = async () => { await claimBonus(); close(); };
+      },
+    });
+  }
+
+  async function claimBonus() {
+    try {
+      const r = await api('/bonus/daily', {});
+      setUser(r.user);
+      toast(`Odebrano bonus: ${fmt(r.amount)} ŻK`, 'ok');
+      if (state.route === 'promotions') render();
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
+  function responsibleModal() {
+    openModal({
+      title: 'Graj odpowiedzialnie', icon: I.heart,
+      body: `<p>Kasynko to prywatna zabawa dla znajomych. Żetony kalcyjne to waluta w grze — ich umowna wartość (1 ŻK = ${pln(100)}) służy tylko do porównań.</p>
+        <ul class="muted" style="padding-left:18px;line-height:1.7">
+          <li>Każda gra ma przewagę kasyna — na dłuższą metę kasyno wygrywa.</li>
+          <li>Wyniki losuje serwer, nie da się ich przewidzieć.</li>
+          <li>Rób przerwy i graj tylko dla przyjemności.</li>
+        </ul>
+        <p class="muted" style="font-size:14px">Jeśli hazard przestaje być zabawą, porozmawiaj z kimś bliskim lub zadzwoń na bezpłatny telefon zaufania 800 199 990 (Krajowe Biuro ds. Przeciwdziałania Narkomanii).</p>`,
+    });
+  }
+
+  function passwordModal() {
+    openModal({
+      title: 'Zmień hasło', icon: I.key,
+      body: `<form id="pw-form"><div class="form-error hidden"></div>
+        <div class="field"><label>Obecne hasło</label><input class="input" type="password" name="old" autocomplete="current-password" required></div>
+        <div class="field"><label>Nowe hasło</label><input class="input" type="password" name="new" autocomplete="new-password" minlength="4" required></div>
+        <button class="btn btn-blue btn-block" type="submit">Zapisz</button></form>`,
+      onMount(modal, close) {
+        $('#pw-form', modal).onsubmit = async (e) => {
+          e.preventDefault();
+          const f = new FormData(e.target);
+          try {
+            await api('/me/password', { oldPassword: f.get('old'), newPassword: f.get('new') });
+            toast('Hasło zmienione', 'ok');
+            close();
+          } catch (ex) { const el = $('.form-error', modal); el.textContent = ex.message; el.classList.remove('hidden'); }
+        };
+      },
+    });
+  }
+
+  // ───────────────────────── saldo ─────────────────────────
+  function setUser(user) {
+    const prev = state.user?.balance;
+    state.user = user;
+    state.shownBalance = null;
+    renderChrome();
+    if (user && prev !== undefined && prev !== user.balance) flashBalance(user.balance > prev);
+  }
+  /** Chwilowo pokazuje inne saldo (np. po pobraniu stawki, zanim animacja gry się skończy). */
+  function showBalance(cents) {
+    state.shownBalance = cents;
+    const el = $('#bal-amount');
+    if (el) el.textContent = fmt(cents);
+    flashBalance(false);
+  }
+  function flashBalance(up) {
+    const el = $('.wallet .bal');
+    if (!el) return;
+    el.classList.remove('flash-up', 'flash-down');
+    void el.offsetWidth;
+    el.classList.add(up ? 'flash-up' : 'flash-down');
+  }
+
+  function requireLogin() {
+    if (state.user) return true;
+    authModal('login');
+    return false;
+  }
+
+  async function logout() {
+    try { await api('/auth/logout', {}); } catch { /* ignoruj */ }
+    state.user = null;
+    location.hash = '#/';
+    renderChrome();
+    render();
+  }
+
+  // ───────────────────────── gry (lista) ─────────────────────────
+  function wheelArt() {
+    const n = 18, r = 46, cx = 50, cy = 50;
+    let paths = '';
+    for (let i = 0; i < n; i++) {
+      const a1 = (i / n) * Math.PI * 2, a2 = ((i + 1) / n) * Math.PI * 2;
+      const p = (a, rr) => `${cx + Math.sin(a) * rr},${cy - Math.cos(a) * rr}`;
+      const fill = i === 0 ? '#13a05a' : i % 2 ? '#1b1b22' : '#e3264f';
+      paths += `<path d="M${p(a1, 30)} L${p(a1, r)} A${r} ${r} 0 0 1 ${p(a2, r)} L${p(a2, 30)} A30 30 0 0 0 ${p(a1, 30)}z" fill="${fill}"/>`;
+    }
+    return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" fill="#5a2a12"/>${paths}
+      <circle cx="50" cy="50" r="30" fill="#7a3c1a"/><circle cx="50" cy="50" r="22" fill="#c9a24b"/>
+      <circle cx="50" cy="50" r="8" fill="#f3d27a"/><path d="M50 28v44M28 50h44" stroke="#f3d27a" stroke-width="3"/>
+      <circle cx="${50 + Math.sin(0.6) * 38}" cy="${50 - Math.cos(0.6) * 38}" r="4" fill="#fff"/></svg>`;
+  }
+  function cardsArt() {
+    const card = (x, y, rot, rank, suit, color) => `<g transform="translate(${x} ${y}) rotate(${rot})">
+      <rect x="-20" y="-28" width="40" height="56" rx="4" fill="#fff" stroke="#0002"/>
+      <text x="-14" y="-14" font-size="11" font-weight="800" fill="${color}" font-family="Arial">${rank}</text>
+      <text x="0" y="9" font-size="24" text-anchor="middle" fill="${color}">${suit}</text></g>`;
+    return `<svg viewBox="0 0 100 90">${card(38, 48, -14, 'A', '♠', '#111')}${card(62, 46, 12, 'K', '♥', '#d9223f')}
+      <circle cx="50" cy="82" r="7" fill="#f6c544" stroke="#8a5a00" stroke-width="2" stroke-dasharray="3 2"/></svg>`;
+  }
+  function slotsArt() {
+    return `<svg viewBox="0 0 100 100">
+      <text x="50" y="74" text-anchor="middle" font-family="Anton, Impact, sans-serif" font-size="76" fill="#e0112b" stroke="#6b0010" stroke-width="3">7</text>
+      <g transform="translate(18 18)"><path d="M10 0 Q14 8 6 16 M10 0 Q12 10 18 15" stroke="#1d7a2b" stroke-width="2.5" fill="none"/>
+      <circle cx="6" cy="20" r="7" fill="#d4062a"/><circle cx="18" cy="19" r="7" fill="#e8173a"/><circle cx="4" cy="18" r="2" fill="#fff9"/></g>
+      <path d="M76 20l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#fff6b0" stroke="#d48a00" stroke-width="1.5"/></svg>`;
+  }
+  function diceArt() {
+    const die = (x, y, rot, pips) => `<g transform="translate(${x} ${y}) rotate(${rot})">
+      <rect x="-18" y="-18" width="36" height="36" rx="7" fill="#fff" stroke="#0003"/>
+      ${pips.map(([px, py]) => `<circle cx="${px}" cy="${py}" r="3.6" fill="#2a3fd1"/>`).join('')}</g>`;
+    return `<svg viewBox="0 0 100 100">${die(36, 58, -16, [[-9, -9], [0, 0], [9, 9]])}${die(66, 38, 14, [[-9, -9], [9, -9], [-9, 9], [9, 9], [0, 0]])}</svg>`;
+  }
+
+  const GAMES = [
+    { id: 'roulette', name: 'Ruletka', sub: 'Europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
+    { id: 'blackjack', name: 'Blackjack', sub: '3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
+    { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
+    { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
+  ];
+  const gameName = (id) => GAMES.find((g) => g.id === id)?.name ?? id;
+
+  function gameTile(g) {
+    const players = state.lobby?.perGame?.[g.id]?.players ?? 0;
+    return `<a class="tile" href="#/${g.id}" data-game="${g.id}">
+      <div class="tile-art" style="--tile-bg:${g.bg}">
+        <div class="t-badge">${logoSvg()}</div>
+        <div class="illu">${g.art()}</div>
+        <div class="t-title">${esc(g.name)}</div>
+        <div class="t-sub">Kasynko · ${esc(g.sub)}</div>
+        <div class="play-ov"><span>${I.play}</span></div>
+      </div>
+      <div class="tile-meta"><i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś</div>
+    </a>`;
+  }
+  function gameThumb(id) {
+    const g = GAMES.find((x) => x.id === id);
+    if (!g) return '';
+    return `<div class="thumb" style="background:${g.bg};display:grid;place-items:center;padding:6px">${g.art()}</div>`;
+  }
+
+  // ───────────────────────── chrome: pasek boczny, górny, dolny ─────────────────────────
+  function renderChrome() {
+    const u = state.user;
+    const r = state.route;
+    const link = (href, icon, label, extra = '') =>
+      `<a class="side-link ${r === href ? 'active' : ''}" href="#/${href}">${I[icon]}<span>${label}</span>${extra}</a>`;
+
+    $('#sidebar').innerHTML = `
+      <div class="sidebar-top">
+        <button class="icon-btn" id="nav-close" aria-label="Menu">${I.menu}</button>
+        <a class="icon-btn ${r === '' ? 'active' : ''}" href="#/" aria-label="Strona główna">${I.home}</a>
+        <a class="icon-btn ${r === 'roulette' ? 'active' : ''}" href="#/roulette" aria-label="Ruletka">${I.roulette}</a>
+        <a class="icon-btn ${r === 'blackjack' ? 'active' : ''}" href="#/blackjack" aria-label="Blackjack">${I.spade}</a>
+      </div>
+      <nav class="side-group">
+        ${link('', 'casino', 'Kasyno', `<span class="chev">${I.right}</span>`)}
+        ${GAMES.map((g) => link(g.id, g.icon, g.name)).join('')}
+      </nav>
+      <nav class="side-group">
+        <div class="side-label">Nagrody</div>
+        ${link('promotions', 'gift', 'Promocje')}
+        ${link('leaderboard', 'trophy', 'TOP wygrane')}
+        ${link('vip', 'crown', 'Klub VIP')}
+        ${u ? `<div class="side-label">Konto</div>
+          ${link('history', 'history', 'Historia gier')}
+          ${link('profile', 'user', 'Profil')}
+          ${u.isAdmin ? link('admin', 'shield', 'Panel admina') : ''}` : ''}
+      </nav>
+      <nav class="side-group">
+        <a class="side-link" href="#" id="resp-link">${I.heart}<span>Graj odpowiedzialnie</span></a>
+      </nav>
+      <div class="side-foot">1 ŻK = ${pln(100)} · waluta w grze</div>`;
+
+    const shown = state.shownBalance ?? u?.balance ?? 0;
+    $('#topbar').innerHTML = `
+      <button class="icon-btn burger" id="burger" aria-label="Menu">${I.menu}</button>
+      ${logo()}
+      ${u ? `
+        <div class="wallet">
+          <div class="bal" title="≈ ${pln(u.balance)}">${coin()}<span id="bal-amount">${fmt(shown)}</span></div>
+          <button class="wallet-btn" id="wallet-btn">${I.wallet}<span>Portfel</span></button>
+        </div>
+        <div class="top-actions">
+          <a class="icon-btn hide-sm" href="#/leaderboard" aria-label="Ranking">${I.trophy}</a>
+          <div class="user-menu">
+            <button class="icon-btn" id="user-btn" aria-label="Konto">${I.user}</button>
+          </div>
+        </div>` : `
+        <div class="top-actions">
+          <button class="btn btn-outline-orange" id="login-btn">Zaloguj się</button>
+          <button class="btn btn-grad hide-sm" id="register-btn">Zarejestruj się</button>
+        </div>`}`;
+
+    $('#mobile-nav').innerHTML = `
+      <button id="m-menu">${I.menu}<span>Menu</span></button>
+      <a href="#/" class="${r === '' ? 'active' : ''}">${I.casino}<span>Kasyno</span></a>
+      <a href="#/roulette" class="${r === 'roulette' ? 'active' : ''}">${I.roulette}<span>Ruletka</span></a>
+      <a href="#/blackjack" class="${r === 'blackjack' ? 'active' : ''}">${I.spade}<span>Blackjack</span></a>
+      ${u ? `<a href="#/profile" class="${r === 'profile' ? 'active' : ''}">${I.user}<span>Profil</span></a>`
+          : `<button id="m-login">${I.user}<span>Zaloguj</span></button>`}`;
+
+    const toggleNav = () => document.body.classList.toggle('nav-open');
+    $('#burger').onclick = toggleNav;
+    $('#nav-close').onclick = () => document.body.classList.remove('nav-open');
+    $('#m-menu').onclick = toggleNav;
+    $('#scrim').onclick = () => document.body.classList.remove('nav-open');
+    $('#resp-link').onclick = (e) => { e.preventDefault(); responsibleModal(); };
+    if (u) {
+      $('#wallet-btn').onclick = walletModal;
+      $('#user-btn').onclick = (e) => { e.stopPropagation(); toggleUserMenu(); };
+    } else {
+      $('#login-btn').onclick = () => authModal('login');
+      $('#register-btn').onclick = () => authModal('register');
+      $('#m-login').onclick = () => authModal('login');
+    }
+  }
+
+  function toggleUserMenu() {
+    const host = $('.user-menu');
+    const existing = $('.dropdown', host);
+    if (existing) return existing.remove();
+    const u = state.user;
+    const dd = document.createElement('div');
+    dd.className = 'dropdown';
+    dd.innerHTML = `
+      <div class="dd-head"><b>${esc(u.username)}</b>VIP: ${esc(u.vip.level)}${u.isAdmin ? ' · Administrator' : ''}</div>
+      <a href="#/profile">${I.user}Profil</a>
+      <button data-a="wallet">${I.wallet}Portfel</button>
+      <a href="#/history">${I.history}Historia gier</a>
+      <a href="#/vip">${I.crown}Klub VIP</a>
+      ${u.isAdmin ? `<a href="#/admin">${I.shield}Panel admina</a>` : ''}
+      <button data-a="password">${I.key}Zmień hasło</button>
+      <button data-a="logout">${I.logout}Wyloguj</button>`;
+    host.append(dd);
+    dd.onclick = (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      dd.remove();
+      if (a === 'wallet') walletModal();
+      if (a === 'password') passwordModal();
+      if (a === 'logout') logout();
+    };
+    setTimeout(() => document.addEventListener('click', function off(ev) {
+      if (!dd.contains(ev.target)) dd.remove();
+      document.removeEventListener('click', off);
+    }), 0);
+  }
+
+  // ───────────────────────── routing ─────────────────────────
+  function route(name, fn) { routes[name] = fn; }
+  function onLeave(fn) { leaveHandlers.push(fn); }
+
+  function render() {
+    leaveHandlers.forEach((fn) => { try { fn(); } catch { /* ignoruj */ } });
+    leaveHandlers = [];
+    const name = location.hash.replace(/^#\/?/, '').split('?')[0];
+    state.route = routes[name] ? name : '';
+    document.body.classList.remove('nav-open');
+    renderChrome();
+    const view = $('#view');
+    view.innerHTML = '';
+    window.scrollTo(0, 0);
+    (routes[state.route])(view);
+  }
+
+  // ───────────────────────── strona główna ─────────────────────────
+  const SLIDES = [
+    { tag: '#WITAJ', title: 'Kasyno tylko dla znajomych. Graj o żetony kalcyjne!', cta: 'Zagraj teraz', href: '#/roulette',
+      big: '1 ŻK<br>= 0,50 zł', bg: 'radial-gradient(circle at 75% 40%, #6a3cf5 0%, #3a1fa0 30%, #1a0f55 60%, #0e0830 100%)' },
+    { tag: '#BONUS', title: 'Odbieraj darmowe żetony codziennie!', cta: 'Sprawdź', href: '#/promotions',
+      big: 'BONUS<br>CO 24H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #0e0830 100%)' },
+    { tag: '#BLACKJACK', title: 'Pokonaj krupiera — blackjack płaci 3 do 2', cta: 'Usiądź przy stole', href: '#/blackjack',
+      big: '21', bg: 'radial-gradient(circle at 72% 45%, #1fbf75 0%, #0b6b45 35%, #0b2f3a 65%, #0e0830 100%)' },
+  ];
+
+  function homeView(view) {
+    const u = state.user;
+    view.innerHTML = `
+      <section class="hero" id="hero">
+        <div class="hero-track">${SLIDES.map((s) => `
+          <div class="slide" style="--slide-bg:${s.bg}">
+            <div class="slide-art"><div class="big">${s.big}</div></div>
+            <div class="slide-text"><div class="tag">${s.tag}</div><h2>${s.title}</h2>
+              <a class="btn btn-white" href="${s.href}">${s.cta}</a></div>
+          </div>`).join('')}</div>
+        <button class="hero-arrow prev" aria-label="Poprzedni">${I.left}</button>
+        <button class="hero-arrow next" aria-label="Następny">${I.right}</button>
+        <div class="hero-dots">${SLIDES.map((_, i) => `<button data-i="${i}" aria-label="Slajd ${i + 1}"></button>`).join('')}</div>
+      </section>
+
+      <section class="wins-strip">
+        <button class="strip-arrow prev" aria-label="Wstecz">${I.left}</button>
+        <div class="wins-viewport"><div class="wins-track" id="wins-track"><div class="wins-empty">Ładowanie ostatnich wygranych…</div></div></div>
+        <button class="strip-arrow next" aria-label="Dalej">${I.right}</button>
+      </section>
+
+      ${u ? `<section class="section">
+        <div class="section-head"><h2>${I.crown}<a href="#/vip">Postęp VIP</a></h2></div>
+        ${vipCard(u)}
+      </section>` : ''}
+
+      <section class="section">
+        <div class="cat-cards">
+          <a class="cat-card" href="#/roulette">
+            <div class="cc-art" style="--cc-bg:linear-gradient(135deg,#1a6be0,#4fa3ff)"><h3>Stoły</h3>${wheelArt()}</div>
+            <div class="cc-foot">${I.casino}Ruletka i Blackjack<span class="right"><i class="dot"></i><b id="online-n">–</b> online</span></div>
+          </a>
+          <a class="cat-card" href="#/slots">
+            <div class="cc-art" style="--cc-bg:linear-gradient(135deg,#6a3cf5,#c2185b)"><h3>Losowe</h3>${slotsArt()}</div>
+            <div class="cc-foot">${I.slots}Automat i Kości<span class="right">${I.flame}gorące</span></div>
+          </a>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="filters">
+          <label class="search">${I.search}<input id="g-search" placeholder="Szukaj gry…" autocomplete="off"></label>
+          <div class="tabs" id="g-tabs">
+            <button data-c="all" class="active">${I.casino}Wszystkie</button>
+            <button data-c="table">${I.spade}Stołowe</button>
+            <button data-c="slots">${I.slots}Automaty</button>
+            <button data-c="random">${I.dice}Losowe</button>
+          </div>
+          <button class="btn btn-green" id="random-game" style="border-radius:999px">${I.shuffle}Losowa gra</button>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>${I.flame}Najpopularniejsze</h2></div>
+        <div class="games-grid" id="games-grid"></div>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>${I.roulette}Ostatnie numery ruletki</h2></div>
+        <div class="card"><div class="last-nums" id="home-nums" style="max-width:none"><span class="muted">Brak spinów — zakręć jako pierwszy!</span></div></div>
+      </section>`;
+
+    // karuzela
+    const track = $('.hero-track', view);
+    const dots = $$('.hero-dots button', view);
+    let idx = 0;
+    const go = (i) => {
+      idx = (i + SLIDES.length) % SLIDES.length;
+      track.style.transform = `translateX(-${idx * 100}%)`;
+      dots.forEach((d, j) => d.classList.toggle('active', j === idx));
+    };
+    go(0);
+    let timer = setInterval(() => go(idx + 1), 6000);
+    const resetTimer = () => { clearInterval(timer); timer = setInterval(() => go(idx + 1), 6000); };
+    $('.hero-arrow.prev', view).onclick = () => { go(idx - 1); resetTimer(); };
+    $('.hero-arrow.next', view).onclick = () => { go(idx + 1); resetTimer(); };
+    dots.forEach((d) => (d.onclick = () => { go(+d.dataset.i); resetTimer(); }));
+    onLeave(() => clearInterval(timer));
+
+    // gry + filtr
+    let cat = 'all';
+    const drawGames = () => {
+      const q = $('#g-search').value.trim().toLowerCase();
+      const list = GAMES.filter((g) => (cat === 'all' || g.cat === cat) && (!q || (g.name + ' ' + g.sub).toLowerCase().includes(q)));
+      $('#games-grid').innerHTML = list.length ? list.map(gameTile).join('') : '<div class="empty">Brak gier pasujących do wyszukiwania.</div>';
+    };
+    drawGames();
+    $('#g-search').oninput = drawGames;
+    $$('#g-tabs button').forEach((b) => (b.onclick = () => {
+      cat = b.dataset.c;
+      $$('#g-tabs button').forEach((x) => x.classList.toggle('active', x === b));
+      drawGames();
+    }));
+    $('#random-game').onclick = () => { location.hash = '#/' + GAMES[Math.floor(Math.random() * GAMES.length)].id; };
+
+    // pasek wygranych
+    let winIdx = 0;
+    const strip = () => {
+      const t = $('#wins-track');
+      const card = t?.querySelector('.win-card');
+      if (!card) return;
+      const w = card.offsetWidth + 12;
+      const vis = Math.max(1, Math.floor(t.parentElement.offsetWidth / w));
+      const max = Math.max(0, t.children.length - vis);
+      winIdx = Math.min(Math.max(winIdx, 0), max);
+      t.style.transform = `translateX(-${winIdx * w}px)`;
+    };
+    $('.strip-arrow.prev', view).onclick = () => { winIdx--; strip(); };
+    $('.strip-arrow.next', view).onclick = () => { winIdx++; strip(); };
+
+    const load = async () => {
+      try {
+        state.lobby = await api('/lobby');
+      } catch { return; }
+      const L = state.lobby;
+      const on = $('#online-n'); if (on) on.textContent = L.online;
+      drawGames();
+      const t = $('#wins-track');
+      if (t) {
+        t.innerHTML = L.wins.length ? L.wins.map((w) => `
+          <div class="win-card">${gameThumb(w.game)}
+            <div style="min-width:0"><div class="who">${esc(w.username)} wygrał(a)</div>
+            <div class="amt">${fmt(w.payout)} ŻK</div>
+            <div class="game">w grze ${esc(gameName(w.game))} · ${(w.payout / w.bet).toFixed(2)}×</div></div>
+          </div>`).join('') : '<div class="wins-empty">Jeszcze nikt nic nie wygrał. Może Ty będziesz pierwszy?</div>';
+        strip();
+      }
+      const nums = $('#home-nums');
+      if (nums && L.lastNumbers.length) nums.innerHTML = L.lastNumbers.map(numChip).join('');
+    };
+    load();
+    const lt = setInterval(() => { winIdx++; strip(); }, 4000);
+    const lr = setInterval(load, 20000);
+    onLeave(() => { clearInterval(lt); clearInterval(lr); });
+  }
+
+  const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+  const colorOf = (n) => (n === 0 ? 'green' : RED.has(n) ? 'red' : 'black');
+  const numChip = (n) => `<span class="num-chip ${colorOf(n)}">${n}</span>`;
+
+  function vipCard(u) {
+    return `<div class="card vip-card">
+      <svg class="star" viewBox="0 0 64 64"><path d="M32 6l7.6 16.2 17.4 2.3-12.8 12.2 3.2 17.6L32 45.6l-15.4 8.7 3.2-17.6L7 24.5l17.4-2.3z" fill="none" stroke="#c69c6d" stroke-width="5" stroke-linejoin="round"/></svg>
+      <div class="vip-body">
+        <div class="vip-row"><span>${esc(u.username)}</span><span class="pct">${u.vip.progress.toFixed(2).replace('.', ',')}%</span></div>
+        <div class="bar"><i style="width:${u.vip.progress}%"></i></div>
+        <div class="vip-row levels"><span>${esc(u.vip.level)}</span><span>${esc(u.vip.next ?? 'Maksymalny poziom')}</span></div>
+      </div></div>`;
+  }
+
+  // ───────────────────────── promocje / VIP ─────────────────────────
+  function promotionsView(view) {
+    const u = state.user;
+    const c = state.config;
+    const ready = u && u.bonus.availableAt !== null && u.bonus.availableAt <= Date.now();
+    view.innerHTML = `
+      <h1 class="page-title">${I.gift}Promocje</h1>
+      <div class="promo-card">
+        <div style="flex:1;min-width:240px">
+          <div class="tag">#BONUS DZIENNY</div>
+          <h3>${c.dailyBonus > 0 ? `${fmt(c.dailyBonus * 100)} ŻK za darmo co 24 godziny` : 'Bonus dzienny jest obecnie wyłączony'}</h3>
+          <p class="muted" style="margin:0 0 16px">Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.</p>
+          ${!u ? '<button class="btn btn-white" id="p-login" style="background:#fff;color:#120a3a;border-radius:999px">Zaloguj się, aby odebrać</button>'
+            : c.dailyBonus > 0 ? `<button class="btn btn-green btn-lg" id="p-claim" ${ready ? '' : 'disabled'}>${I.gift}${ready ? 'Odbierz bonus' : 'Następny bonus: ' + dateTime(u.bonus.availableAt)}</button>` : ''}
+        </div>
+        <svg class="big-coin" viewBox="0 0 24 24">${coin().replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>
+      </div>
+      <div class="section">
+        <div class="section-head"><h2>${I.crown}Poziomy VIP</h2></div>
+        ${vipTable()}
+      </div>`;
+    $('#p-login')?.addEventListener('click', () => authModal('login'));
+    $('#p-claim')?.addEventListener('click', claimBonus);
+  }
+
+  function vipTable() {
+    const levels = state.config.vipLevels;
+    const cur = state.user?.vip.level;
+    return `<div class="table-wrap"><table class="tbl"><thead><tr><th>Poziom</th><th class="num">Wymagane obroty</th><th></th></tr></thead><tbody>
+      ${levels.map((l) => `<tr><td><b>${esc(l.name)}</b></td><td class="num">${amt(l.from * 100)}</td>
+        <td>${l.name === cur ? '<span class="badge online">Twój poziom</span>' : ''}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="muted" style="font-size:14px">Poziom rośnie wraz z sumą postawionych żetonów (obrotem) we wszystkich grach.</p>`;
+  }
+
+  function vipView(view) {
+    view.innerHTML = `<h1 class="page-title">${I.crown}Klub VIP</h1>
+      ${state.user ? vipCard(state.user) : '<div class="card">Zaloguj się, aby zobaczyć swój postęp.</div>'}
+      <div class="section">${vipTable()}</div>`;
+  }
+
+  // ───────────────────────── ranking ─────────────────────────
+  function leaderboardView(view) {
+    view.innerHTML = `<h1 class="page-title">${I.trophy}TOP wygrane</h1>
+      <div class="tabs" id="lb-tabs" style="margin-bottom:16px;width:max-content;max-width:100%">
+        <button data-t="biggestWins" class="active">Największe wygrane</button>
+        <button data-t="topMultipliers">Najwyższe mnożniki</button>
+        <button data-t="richest">Najbogatsi</button>
+      </div>
+      <div id="lb-body"><div class="empty">Ładowanie…</div></div>`;
+    let data = null;
+    let tab = 'biggestWins';
+    const draw = () => {
+      if (!data) return;
+      const rows = data[tab];
+      const rk = (i) => `<span class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</span>`;
+      let html;
+      if (!rows.length) html = '<div class="empty">Brak danych — zagraj, żeby trafić do rankingu!</div>';
+      else if (tab === 'richest') {
+        html = `<table class="tbl"><thead><tr><th>#</th><th>Gracz</th><th class="num">Saldo</th><th class="num">Obrót</th></tr></thead><tbody>
+          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><b>${esc(r.username)}</b></td><td class="num">${amt(r.balance)}</td><td class="num">${amt(r.wagered)}</td></tr>`).join('')}</tbody></table>`;
+      } else {
+        html = `<table class="tbl"><thead><tr><th>#</th><th>Gracz</th><th>Gra</th><th class="num">Stawka</th><th class="num">Mnożnik</th><th class="num">Wygrana</th><th>Kiedy</th></tr></thead><tbody>
+          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><b>${esc(r.username)}</b></td><td>${esc(gameName(r.game))}</td>
+            <td class="num">${amt(r.bet)}</td><td class="num">${(r.payout / r.bet).toFixed(2)}×</td>
+            <td class="num pos">${amt(r.payout)}</td><td class="muted">${ago(r.created_at)}</td></tr>`).join('')}</tbody></table>`;
+      }
+      $('#lb-body').innerHTML = `<div class="table-wrap">${html}</div>`;
+    };
+    $$('#lb-tabs button').forEach((b) => (b.onclick = () => {
+      tab = b.dataset.t;
+      $$('#lb-tabs button').forEach((x) => x.classList.toggle('active', x === b));
+      draw();
+    }));
+    api('/leaderboard').then((d) => { data = d; draw(); }).catch((e) => toast(e.message, 'err'));
+  }
+
+  // ───────────────────────── historia ─────────────────────────
+  function betDesc(b) {
+    const d = b.details || {};
+    if (b.game === 'roulette') return `Wypadło ${numChip(d.number)}`;
+    if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
+    if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
+    if (b.game === 'blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
+    return '';
+  }
+  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', bet: 'Zakład', win: 'Wygrana' };
+
+  function historyView(view) {
+    if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć historię.</div>'; return; }
+    view.innerHTML = `<h1 class="page-title">${I.history}Historia gier</h1><div id="h-body"><div class="empty">Ładowanie…</div></div>`;
+    api('/history').then(({ bets, transactions }) => {
+      $('#h-body').innerHTML = `
+        <div class="table-wrap">${bets.length ? `<table class="tbl"><thead><tr><th>Gra</th><th>Wynik</th><th class="num">Stawka</th><th class="num">Mnożnik</th><th class="num">Zysk</th><th>Kiedy</th></tr></thead><tbody>
+          ${bets.map((b) => `<tr><td><b>${esc(gameName(b.game))}</b></td><td>${betDesc(b)}</td><td class="num">${amt(b.bet)}</td>
+            <td class="num">${(b.payout / b.bet).toFixed(2)}×</td>
+            <td class="num ${b.payout - b.bet >= 0 ? 'pos' : 'neg'}">${b.payout - b.bet >= 0 ? '+' : ''}${fmt(b.payout - b.bet)}</td>
+            <td class="muted">${dateTime(b.created_at)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Nie rozegrałeś jeszcze żadnej gry.</div>'}</div>
+        <div class="section"><div class="section-head"><h2>${I.wallet}Wpłaty i korekty salda</h2></div>
+          <div class="table-wrap">${transactions.length ? `<table class="tbl"><thead><tr><th>Typ</th><th>Opis</th><th class="num">Kwota</th><th class="num">Saldo po</th><th>Kiedy</th></tr></thead><tbody>
+          ${transactions.map((t) => `<tr><td><b>${TX_TYPES[t.type] ?? esc(t.type)}</b></td><td class="muted">${esc(t.note ?? '')}</td>
+            <td class="num ${t.amount >= 0 ? 'pos' : 'neg'}">${t.amount >= 0 ? '+' : ''}${fmt(t.amount)}</td>
+            <td class="num">${amt(t.balance_after)}</td><td class="muted">${dateTime(t.created_at)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Brak wpisów.</div>'}</div></div>`;
+    }).catch((e) => toast(e.message, 'err'));
+  }
+
+  // ───────────────────────── profil ─────────────────────────
+  async function profileView(view) {
+    if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć profil.</div>'; return; }
+    try { const { user } = await api('/me'); if (user) setUser(user); } catch { /* ignoruj */ }
+    const u = state.user;
+    if (!u) return;
+    const profit = u.won - u.wagered;
+    view.innerHTML = `<h1 class="page-title">${I.user}${esc(u.username)} ${u.isAdmin ? '<span class="badge admin">Administrator</span>' : ''}</h1>
+      <div class="stats-grid">
+        <div class="stat"><div class="k">Saldo</div><div class="v">${coin()}${fmt(u.balance)}</div><div class="s">≈ ${pln(u.balance)}</div></div>
+        <div class="stat"><div class="k">Łączny obrót</div><div class="v">${coin()}${fmt(u.wagered)}</div></div>
+        <div class="stat"><div class="k">Łącznie wygrane</div><div class="v">${coin()}${fmt(u.won)}</div></div>
+        <div class="stat"><div class="k">Bilans gier</div><div class="v ${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</div><div class="s">≈ ${pln(profit)}</div></div>
+      </div>
+      <div class="section"><div class="section-head"><h2>${I.crown}Postęp VIP</h2></div>${vipCard(u)}</div>
+      <div class="section" style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn" id="pf-pass">${I.key}Zmień hasło</button>
+        <a class="btn" href="#/history">${I.history}Historia gier</a>
+        ${u.isAdmin ? `<a class="btn btn-blue" href="#/admin">${I.shield}Panel admina</a>` : ''}
+        <button class="btn btn-ghost" id="pf-logout">${I.logout}Wyloguj</button>
+      </div>
+      <p class="dim" style="font-size:13px">Konto założone ${new Date(u.createdAt).toLocaleDateString('pl-PL')}.</p>`;
+    $('#pf-pass').onclick = passwordModal;
+    $('#pf-logout').onclick = logout;
+  }
+
+  // ───────────────────────── start ─────────────────────────
+  async function start() {
+    route('', homeView);
+    route('promotions', promotionsView);
+    route('vip', vipView);
+    route('leaderboard', leaderboardView);
+    route('history', historyView);
+    route('profile', profileView);
+    try {
+      const [config, me] = await Promise.all([api('/config'), api('/me')]);
+      state.config = config;
+      state.user = me.user;
+    } catch (e) {
+      $('#view').innerHTML = `<div class="card">Nie udało się połączyć z serwerem: ${esc(e.message)}</div>`;
+      return;
+    }
+    window.addEventListener('hashchange', render);
+    render();
+  }
+
+  return {
+    state, I, api, toast, openModal, authModal, walletModal, setUser, showBalance, requireLogin,
+    route, onLeave, render, start, coin, logoSvg, fmt, amt, pln, esc, ago, dateTime, $, $$,
+    GAMES, gameName, colorOf, numChip, TX_TYPES, betDesc,
+  };
+})();
