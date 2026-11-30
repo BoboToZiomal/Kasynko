@@ -452,34 +452,72 @@ begin
 end $$;
 
 -- ═══════════════════════════ GRA: ruletka ═══════════════════════════
+/** Czy zestaw liczb to poprawny zakład wewnętrzny na stole (split, street, corner, linia, z zerem). */
+create or replace function kasyno.roulette_inside_ok(t text, p_nums int[]) returns boolean
+language plpgsql immutable set search_path = '' as $$
+declare nums int[]; n int; a int;
+begin
+  n := cardinality(p_nums);
+  if n is null or n = 0 then return false; end if;
+  if (select count(distinct x) from unnest(p_nums) x) <> n then return false; end if;
+  if exists (select 1 from unnest(p_nums) x where x is null or x < 0 or x > 36) then return false; end if;
+  nums := array(select x from unnest(p_nums) x order by x);
+  a := nums[1];
+  case t
+    when 'split' then   -- 2 sąsiednie liczby (17:1)
+      return n = 2 and (
+        (a = 0 and nums[2] between 1 and 3)
+        or (a >= 1 and nums[2] = a + 3)
+        or (a >= 1 and nums[2] = a + 1 and a % 3 <> 0));
+    when 'street' then  -- 3 liczby w kolumnie stołu (11:1)
+      return n = 3 and a >= 1 and a % 3 = 1 and nums = array[a, a + 1, a + 2];
+    when 'trio' then    -- 0-1-2 lub 0-2-3 (11:1)
+      return nums = array[0, 1, 2] or nums = array[0, 2, 3];
+    when 'corner' then  -- 4 liczby w rogu (8:1)
+      return n = 4 and a >= 1 and a % 3 <> 0 and a <= 32 and nums = array[a, a + 1, a + 3, a + 4];
+    when 'basket' then  -- 0-1-2-3 (8:1)
+      return nums = array[0, 1, 2, 3];
+    when 'line' then    -- 6 liczb, dwa sąsiednie streety (5:1)
+      return n = 6 and a >= 1 and a % 3 = 1 and a <= 31 and nums = array[a, a + 1, a + 2, a + 3, a + 4, a + 5];
+    else
+      return false;
+  end case;
+end $$;
+
 create or replace function public.dk_roulette_spin(p_token text default null, p_bets jsonb default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   u kasyno.users := kasyno.auth(p_token);
   reds int[] := array[1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36];
-  b jsonb; t text; v int; a bigint; total bigint := 0; payout bigint := 0;
-  norm jsonb := '[]'; n int; col text; won boolean;
+  b jsonb; t text; v int; nums int[]; a bigint; total bigint := 0; payout bigint := 0;
+  norm jsonb := '[]'; n int; col text; won boolean; mult int;
 begin
   if p_bets is null or jsonb_typeof(p_bets) <> 'array' or jsonb_array_length(p_bets) = 0 then
     perform kasyno.fail('Postaw przynajmniej jeden zakład');
   end if;
-  if jsonb_array_length(p_bets) > 200 then perform kasyno.fail('Za dużo zakładów naraz'); end if;
+  if jsonb_array_length(p_bets) > 300 then perform kasyno.fail('Za dużo zakładów naraz'); end if;
   for b in select * from jsonb_array_elements(p_bets) loop
     t := b->>'type';
-    if t is null or t not in ('straight','red','black','odd','even','low','high','dozen','column') then
+    if t is null or t not in ('straight','split','street','trio','corner','basket','line',
+                              'red','black','odd','even','low','high','dozen','column') then
       perform kasyno.fail('Nieznany typ zakładu');
     end if;
-    v := null;
+    v := null; nums := null;
     if t = 'straight' then
       v := (b->>'value')::int;
       if v is null or v < 0 or v > 36 then perform kasyno.fail('Nieprawidłowy numer'); end if;
+      nums := array[v];
     elsif t in ('dozen', 'column') then
       v := (b->>'value')::int;
       if v is null or v not in (1, 2, 3) then perform kasyno.fail('Nieprawidłowy zakład'); end if;
+    elsif t in ('split','street','trio','corner','basket','line') then
+      if jsonb_typeof(b->'numbers') is distinct from 'array' then perform kasyno.fail('Nieprawidłowy zakład'); end if;
+      nums := array(select x::int from jsonb_array_elements_text(b->'numbers') x order by x::int);
+      if not kasyno.roulette_inside_ok(t, nums) then perform kasyno.fail('Nieprawidłowe pola zakładu'); end if;
     end if;
     a := kasyno.cents((b->>'amount')::numeric);
     if a <= 0 then perform kasyno.fail('Kwota zakładu musi być dodatnia'); end if;
-    norm := norm || jsonb_build_array(jsonb_build_object('type', t, 'value', v, 'amount', a));
+    norm := norm || jsonb_build_array(jsonb_build_object('type', t, 'value', v, 'numbers', to_jsonb(nums), 'amount', a));
     total := total + a;
   end loop;
 
@@ -490,8 +528,9 @@ begin
   col := case when n = 0 then 'green' when n = any(reds) then 'red' else 'black' end;
   for b in select * from jsonb_array_elements(norm) loop
     t := b->>'type'; v := (b->>'value')::int; a := (b->>'amount')::bigint;
+    nums := case when jsonb_typeof(b->'numbers') = 'array'
+                 then array(select x::int from jsonb_array_elements_text(b->'numbers') x) end;
     won := case t
-      when 'straight' then n = v
       when 'red' then col = 'red'
       when 'black' then col = 'black'
       when 'odd' then n > 0 and n % 2 = 1
@@ -500,10 +539,14 @@ begin
       when 'high' then n between 19 and 36
       when 'dozen' then n > 0 and (n - 1) / 12 + 1 = v
       when 'column' then n > 0 and (n - 1) % 3 + 1 = v
+      else n = any(nums)                               -- straight i zakłady wewnętrzne
     end;
-    if won then
-      payout := payout + a * (case t when 'straight' then 36 when 'dozen' then 3 when 'column' then 3 else 2 end);
-    end if;
+    -- Łączny zwrot (ze stawką): wewnętrzne 36 / liczba pól, tuzin/kolumna 3, proste 2.
+    mult := case
+      when nums is not null then 36 / cardinality(nums)
+      when t in ('dozen', 'column') then 3
+      else 2 end;
+    if won then payout := payout + a * mult; end if;
   end loop;
 
   perform kasyno.pay_win(u.id, payout, 'roulette');
