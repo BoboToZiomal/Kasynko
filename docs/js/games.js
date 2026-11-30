@@ -79,6 +79,8 @@ const Games = (() => {
     { v: 50, c: '#7a8ba0' }, { v: 100, c: '#1475e1' }, { v: 500, c: '#e3264f' },
     { v: 1000, c: '#13a05a' }, { v: 2500, c: '#8c3cf0' }, { v: 10000, c: '#1b1b22' },
   ];
+  const INSIDE = new Set(['split', 'street', 'trio', 'corner', 'basket', 'line']);
+  const BET_NAMES = { split: 'Split 17:1', street: 'Street 11:1', trio: 'Trio 11:1', corner: 'Corner 8:1', basket: 'Pierwsza czwórka 8:1', line: 'Linia 5:1' };
   const chipColor = (cents) => [...CHIPS].reverse().find((c) => cents >= c.v)?.c ?? CHIPS[0].c;
   const shortAmt = (cents) => {
     const v = cents / 100;
@@ -86,61 +88,221 @@ const Games = (() => {
     return String(Math.round(v * 100) / 100).replace('.', ',');
   };
 
-  function drawWheel(canvas) {
-    const S = 600, R = S / 2;
-    canvas.width = S; canvas.height = S;
+  /**
+   * Koło ruletki rysowane na canvasie w każdej klatce.
+   * Koło kręci się bez przerwy; kulka toczy się po torze w przeciwną stronę, zwalnia,
+   * spada, odbija się od przegródek i ląduje w wylosowanej kieszeni (wynik zna już baza).
+   */
+  function createWheel(canvas, wrap) {
     const ctx = canvas.getContext('2d');
-    const seg = (Math.PI * 2) / 37;
-    ctx.translate(R, R);
-    // rant
-    const rim = ctx.createRadialGradient(0, 0, R * 0.85, 0, 0, R);
-    rim.addColorStop(0, '#3b2414'); rim.addColorStop(0.6, '#7a4a26'); rim.addColorStop(1, '#2a170b');
-    ctx.fillStyle = rim; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#c9a24b'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, R * 0.93, 0, Math.PI * 2); ctx.stroke();
-    // kieszenie
-    WHEEL.forEach((n, i) => {
-      const a = -Math.PI / 2 + i * seg;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, R * 0.92, a - seg / 2, a + seg / 2);
-      ctx.closePath();
-      ctx.fillStyle = n === 0 ? '#13a05a' : App.colorOf(n) === 'red' ? '#d81f45' : '#1c2229';
-      ctx.fill();
-      ctx.strokeStyle = '#c9a24b'; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.save();
-      ctx.rotate(a + Math.PI / 2);
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 24px Rubik, Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(String(n), 0, -R * 0.8);
-      ctx.restore();
-    });
-    // wnętrze
-    ctx.fillStyle = '#4a2c17'; ctx.beginPath(); ctx.arc(0, 0, R * 0.62, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#c9a24b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, R * 0.62, 0, Math.PI * 2); ctx.stroke();
-    const cone = ctx.createRadialGradient(-40, -40, 10, 0, 0, R * 0.55);
-    cone.addColorStop(0, '#9a6a3a'); cone.addColorStop(1, '#3a2010');
-    ctx.fillStyle = cone; ctx.beginPath(); ctx.arc(0, 0, R * 0.55, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#e0bd6a'; ctx.lineWidth = 8; ctx.lineCap = 'round';
-    for (let k = 0; k < 4; k++) {
-      ctx.save(); ctx.rotate((k * Math.PI) / 2);
-      ctx.beginPath(); ctx.moveTo(0, -R * 0.15); ctx.lineTo(0, -R * 0.45); ctx.stroke();
-      ctx.restore();
+    const TAU = Math.PI * 2;
+    const SEG = TAU / 37;
+    const OMEGA = 0.55;                 // prędkość koła [rad/s], zgodnie z ruchem wskazówek zegara
+    const R_TRACK = 0.865, R_REST = 0.625, R_BALL = 0.037;
+    const SPIN_MS = 7200, TURNS = 6;
+    const off = (s) => { const c = document.createElement('canvas'); c.width = c.height = s; return c; };
+    const mod = (a, m) => ((a % m) + m) % m;
+    const bounce = (p) => {
+      const n = 7.5625, d = 2.75;
+      if (p < 1 / d) return n * p * p;
+      if (p < 2 / d) return n * (p -= 1.5 / d) * p + 0.75;
+      if (p < 2.5 / d) return n * (p -= 2.25 / d) * p + 0.9375;
+      return n * (p -= 2.625 / d) * p + 0.984375;
+    };
+
+    let size = 0, R = 0, stat = null, rotor = null, glare = null;
+    let theta = Math.random() * TAU;    // kąt koła
+    let rest = null;                    // indeks kieszeni, w której leży kulka
+    let spin = null;                    // trwający rzut kulki
+    let last = performance.now(), raf = 0, alive = true;
+
+    function render() {
+      const css = wrap.clientWidth || 300;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      size = Math.round(css * dpr);
+      R = size / 2;
+      canvas.width = canvas.height = size;
+
+      // część nieruchoma: drewniana obudowa, tor kulki, rombowe odbijacze
+      stat = off(size);
+      let c = stat.getContext('2d');
+      c.translate(R, R);
+      let g = c.createRadialGradient(0, 0, R * 0.9, 0, 0, R);
+      g.addColorStop(0, '#5a3418'); g.addColorStop(0.5, '#8a5428'); g.addColorStop(1, '#2a160a');
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
+      g = c.createRadialGradient(0, 0, R * 0.79, 0, 0, R * 0.93);
+      g.addColorStop(0, '#1c120b'); g.addColorStop(0.55, '#4b2f1b'); g.addColorStop(1, '#20130a');
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, R * 0.93, 0, TAU); c.fill();
+      c.strokeStyle = '#d6b05a'; c.lineWidth = R * 0.014; c.beginPath(); c.arc(0, 0, R * 0.93, 0, TAU); c.stroke();
+      for (let k = 0; k < 8; k++) {
+        c.save(); c.rotate((k * TAU) / 8 + TAU / 16);
+        c.translate(0, -R * 0.83);
+        c.fillStyle = '#e8c56a';
+        c.beginPath(); c.moveTo(0, -R * 0.035); c.lineTo(R * 0.018, 0); c.lineTo(0, R * 0.035); c.lineTo(-R * 0.018, 0); c.closePath(); c.fill();
+        c.restore();
+      }
+
+      // część obrotowa: pola z numerami, kieszenie, przegródki, stożek i krzyżak
+      rotor = off(size);
+      c = rotor.getContext('2d');
+      c.translate(R, R);
+      c.fillStyle = '#d6b05a'; c.beginPath(); c.arc(0, 0, R * 0.8, 0, TAU); c.fill();
+      WHEEL.forEach((n, i) => {
+        const a0 = -Math.PI / 2 + i * SEG - SEG / 2, a1 = a0 + SEG;
+        const col = n === 0 ? 'green' : App.colorOf(n);
+        const band = { green: '#16a35c', red: '#d81f45', black: '#1d242b' }[col];
+        const pocket = { green: '#0c7a43', red: '#a3122f', black: '#11161b' }[col];
+        c.fillStyle = band;
+        c.beginPath(); c.arc(0, 0, R * 0.79, a0, a1); c.arc(0, 0, R * 0.69, a1, a0, true); c.closePath(); c.fill();
+        c.fillStyle = pocket;
+        c.beginPath(); c.arc(0, 0, R * 0.69, a0, a1); c.arc(0, 0, R * 0.56, a1, a0, true); c.closePath(); c.fill();
+        c.save();
+        c.rotate(a0 + SEG / 2 + Math.PI / 2);
+        c.fillStyle = '#fff';
+        c.font = `700 ${Math.round(R * 0.066)}px Rubik, Arial, sans-serif`;
+        c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(String(n), 0, -R * 0.742);
+        c.restore();
+      });
+      c.strokeStyle = '#e2bf68';
+      for (let i = 0; i < 37; i++) {
+        const a = -Math.PI / 2 + i * SEG - SEG / 2;
+        const cs = Math.cos(a), sn = Math.sin(a);
+        c.lineWidth = R * 0.006;
+        c.beginPath(); c.moveTo(cs * R * 0.69, sn * R * 0.69); c.lineTo(cs * R * 0.79, sn * R * 0.79); c.stroke();
+        c.lineWidth = R * 0.013;
+        c.beginPath(); c.moveTo(cs * R * 0.56, sn * R * 0.56); c.lineTo(cs * R * 0.69, sn * R * 0.69); c.stroke();
+      }
+      c.lineWidth = R * 0.01; c.beginPath(); c.arc(0, 0, R * 0.69, 0, TAU); c.stroke();
+      c.lineWidth = R * 0.016; c.beginPath(); c.arc(0, 0, R * 0.56, 0, TAU); c.stroke();
+      g = c.createRadialGradient(-R * 0.15, -R * 0.2, R * 0.05, 0, 0, R * 0.56);
+      g.addColorStop(0, '#c48a4e'); g.addColorStop(0.6, '#7a4622'); g.addColorStop(1, '#3d2210');
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, R * 0.552, 0, TAU); c.fill();
+      for (let k = 0; k < 4; k++) {
+        c.save(); c.rotate((k * TAU) / 4);
+        c.strokeStyle = '#e8c56a'; c.lineWidth = R * 0.032; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(0, -R * 0.1); c.lineTo(0, -R * 0.36); c.stroke();
+        c.fillStyle = '#f3d98a'; c.beginPath(); c.arc(0, -R * 0.38, R * 0.04, 0, TAU); c.fill();
+        c.restore();
+      }
+      g = c.createRadialGradient(-R * 0.03, -R * 0.03, R * 0.01, 0, 0, R * 0.11);
+      g.addColorStop(0, '#fff3c4'); g.addColorStop(1, '#b8862e');
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, R * 0.11, 0, TAU); c.fill();
+
+      // odblask i cień krawędzi
+      glare = off(size);
+      c = glare.getContext('2d');
+      c.translate(R, R);
+      g = c.createRadialGradient(-R * 0.4, -R * 0.5, 0, -R * 0.4, -R * 0.5, R * 1.1);
+      g.addColorStop(0, 'rgba(255,255,255,.14)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
+      g = c.createRadialGradient(0, 0, R * 0.88, 0, 0, R);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.45)');
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
     }
+
+    /** Położenie kulki względem koła: phi (kąt względem koła) i r (promień jako ułamek R). */
+    function ballState(now) {
+      if (spin) {
+        const u = (now - spin.t0) / spin.T;
+        if (u >= 1) {
+          rest = spin.pocket;
+          const done = spin.resolve;
+          spin = null;
+          done();
+        } else {
+          let phi = spin.phi0 + spin.D * (1 - Math.pow(1 - u, 3));
+          let r;
+          const UP = 0.07, DROP = 0.6;
+          if (u < UP) {
+            const p = u / UP;
+            r = spin.r0 + (R_TRACK - spin.r0) * (1 - (1 - p) * (1 - p));
+          } else if (u < DROP) {
+            r = R_TRACK + Math.sin(u * 40) * 0.004;          // drobne drgania na torze
+          } else {
+            const p = (u - DROP) / (1 - DROP);
+            r = R_TRACK - (R_TRACK - R_REST) * bounce(p);
+            phi += SEG * 0.7 * Math.sin(p * Math.PI * 7) * (1 - p) * (1 - p); // odbicia od przegródek
+          }
+          return { phi, r };
+        }
+      }
+      return rest === null ? null : { phi: rest * SEG, r: R_REST };
+    }
+
+    function drawBall(now) {
+      const b = ballState(now);
+      if (!b) return;
+      const a = theta + b.phi;
+      const x = R + Math.sin(a) * b.r * R;
+      const y = R - Math.cos(a) * b.r * R;
+      const br = R * R_BALL;
+      ctx.fillStyle = 'rgba(0,0,0,.4)';
+      ctx.beginPath(); ctx.arc(x + br * 0.35, y + br * 0.5, br * 1.05, 0, TAU); ctx.fill();
+      const g = ctx.createRadialGradient(x - br * 0.35, y - br * 0.4, br * 0.1, x, y, br);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#dfe5ee'); g.addColorStop(1, '#8e9aab');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, br, 0, TAU); ctx.fill();
+    }
+
+    function frame(now) {
+      if (!alive) return;
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      theta = (theta + OMEGA * dt) % TAU;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(stat, 0, 0);
+      ctx.save(); ctx.translate(R, R); ctx.rotate(theta); ctx.drawImage(rotor, -R, -R); ctx.restore();
+      drawBall(now);
+      ctx.drawImage(glare, 0, 0);
+      raf = requestAnimationFrame(frame);
+    }
+
+    const ro = new ResizeObserver(() => { if (Math.round((wrap.clientWidth || 300) * Math.min(window.devicePixelRatio || 1, 2)) !== size) render(); });
+    ro.observe(wrap);
+    render();
+    raf = requestAnimationFrame(frame);
+
+    return {
+      /** Kładzie kulkę od razu w kieszeni z danym numerem. */
+      setRest(number) { if (!spin) rest = WHEEL.indexOf(number); },
+      /** Rzuca kulkę; obietnica spełnia się, gdy kulka wyląduje w kieszeni z numerem `number`. */
+      spin(number) {
+        return new Promise((resolve) => {
+          const now = performance.now();
+          const cur = ballState(now);
+          const phi0 = cur ? cur.phi : Math.random() * TAU;
+          const r0 = cur ? cur.r : R_TRACK;
+          const pocket = WHEEL.indexOf(number);
+          const D = mod(pocket * SEG - phi0, TAU) - TAU * TURNS;   // kilka obrotów w przeciwną stronę
+          spin = { t0: now, T: SPIN_MS, phi0, r0, D, pocket, resolve };
+        });
+      },
+      destroy() {
+        alive = false;
+        cancelAnimationFrame(raf);
+        ro.disconnect();
+        if (spin) { const done = spin.resolve; spin = null; done(); }
+      },
+    };
   }
 
-  function covers(type, value, n) {
-    const RED = (x) => App.colorOf(x) === 'red';
+  /** Czy zakład (klucz "typ:wartość") obejmuje numer n. */
+  function covers(key, n) {
+    const [type, val] = key.split(':');
+    if (type === 'straight') return n === +val;
+    if (INSIDE.has(type)) return val.split('-').map(Number).includes(n);
+    const v = val === '' ? null : +val;
+    const red = App.colorOf(n) === 'red';
     switch (type) {
-      case 'straight': return n === value;
-      case 'red': return n !== 0 && RED(n);
-      case 'black': return n !== 0 && !RED(n);
+      case 'red': return n !== 0 && red;
+      case 'black': return n !== 0 && !red;
       case 'odd': return n !== 0 && n % 2 === 1;
       case 'even': return n !== 0 && n % 2 === 0;
       case 'low': return n >= 1 && n <= 18;
       case 'high': return n >= 19;
-      case 'dozen': return n !== 0 && Math.ceil(n / 12) === value;
-      case 'column': return n !== 0 && ((n - 1) % 3) + 1 === value;
+      case 'dozen': return n !== 0 && Math.ceil(n / 12) === v;
+      case 'column': return n !== 0 && ((n - 1) % 3) + 1 === v;
       default: return false;
     }
   }
@@ -167,6 +329,52 @@ const Games = (() => {
     return h;
   }
 
+  /**
+   * Strefy zakładów na kilka pól: krawędź między 2 numerami (split), róg 4 numerów (corner),
+   * dolna krawędź kolumny = 3 numery w górę (street), dolny róg między kolumnami = 6 numerów (linia),
+   * oraz zakłady z zerem. Pozycje liczone z rzeczywistego układu pól.
+   */
+  function buildHotspots(board) {
+    $$('.hs', board).forEach((e) => e.remove());
+    const box = (n) => {
+      const el = $(`.rc[data-k="straight:${n}"]`, board);
+      return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+    };
+    const T = 16; // grubość strefy
+    const spots = [];
+    const add = (type, nums, cx, cy, w, h) => spots.push({ key: `${type}:${[...nums].sort((a, b) => a - b).join('-')}`, cx, cy, w, h });
+    for (let c = 0; c < 12; c++) {
+      for (let r = 0; r < 3; r++) {
+        const n = c * 3 + (3 - r);
+        const b = box(n);
+        const right = c < 11 ? box(n + 3) : null;
+        const below = r < 2 ? box(n - 1) : null;
+        const gx = right ? (b.x + b.w + right.x) / 2 : 0;
+        const gy = below ? (b.y + b.h + below.y) / 2 : b.y + b.h + 2;
+        if (right) add('split', [n, n + 3], gx, b.y + b.h / 2, T, b.h * 0.5);
+        if (below) add('split', [n, n - 1], b.x + b.w / 2, gy, b.w * 0.5, T);
+        if (right && below) add('corner', [n, n - 1, n + 3, n + 2], gx, gy, T + 6, T + 6);
+        if (r === 2) {
+          add('street', [n, n + 1, n + 2], b.x + b.w / 2, gy, b.w * 0.6, T);
+          if (right) add('line', [n, n + 1, n + 2, n + 3, n + 4, n + 5], gx, gy, T + 6, T);
+        }
+      }
+    }
+    const zero = $('.rc[data-k="straight:0"]', board);
+    const zx = zero.offsetLeft + zero.offsetWidth;
+    const b3 = box(3), b2 = box(2), b1 = box(1);
+    const gx0 = (zx + b3.x) / 2;
+    [[3, b3], [2, b2], [1, b1]].forEach(([n, b]) => add('split', [0, n], gx0, b.y + b.h / 2, T, b.h * 0.5));
+    add('trio', [0, 2, 3], gx0, (b3.y + b3.h + b2.y) / 2, T + 6, T + 6);
+    add('trio', [0, 1, 2], gx0, (b2.y + b2.h + b1.y) / 2, T + 6, T + 6);
+    add('basket', [0, 1, 2, 3], gx0, b1.y + b1.h + 2, T + 6, T);
+    board.insertAdjacentHTML('beforeend', spots.map((s) => {
+      const type = s.key.split(':')[0];
+      return `<div class="hs" data-k="${s.key}" title="${BET_NAMES[type]}: ${s.key.split(':')[1].replace(/-/g, ', ')}"
+        style="left:${s.cx - s.w / 2}px;top:${s.cy - s.h / 2}px;width:${s.w}px;height:${s.h}px"></div>`;
+    }).join(''));
+  }
+
   route('roulette', (view) => {
     view.innerHTML = `
       <div class="game-shell">
@@ -181,15 +389,22 @@ const Games = (() => {
             <button class="btn btn-sm" id="r-clear">Wyczyść</button>
           </div>
           <button class="btn btn-green btn-lg btn-block" id="r-spin">${I.roulette}Zakręć</button>
-          <p class="dim" style="font-size:13px;margin:0">Kliknij pole na stole, aby postawić żeton. Prawy przycisk myszy zdejmuje żeton. Wypłaty: numer 35:1, tuzin/kolumna 2:1, pozostałe 1:1.</p>
+          <div class="dim r-help">
+            <b>Jak stawiać żetony:</b>
+            <span>środek pola — numer <b>35:1</b></span>
+            <span>krawędź między 2 numerami — split <b>17:1</b></span>
+            <span>dolna krawędź kolumny (3 numery w górę) — street <b>11:1</b></span>
+            <span>róg 4 numerów — corner <b>8:1</b></span>
+            <span>dolny róg między kolumnami (6 numerów) — linia <b>5:1</b></span>
+            <span>tuzin / kolumna <b>2:1</b>, kolor / parzyste / połowa <b>1:1</b></span>
+            <span>Prawy przycisk myszy zdejmuje żeton.</span>
+          </div>
         </div>
         <div class="game-stage" id="r-stage">
           <div class="recent-results"></div>
           <div class="roulette-stage">
-            <div class="wheel-wrap">
-              <div class="pointer"></div>
+            <div class="wheel-wrap" id="wheel-wrap">
               <canvas id="wheel"></canvas>
-              <div class="ball-orbit" id="ball-orbit"><div class="ball"></div></div>
               <div class="hub-num" id="hub-num">–</div>
             </div>
             <div class="wheel-side">
@@ -202,11 +417,11 @@ const Games = (() => {
       </div>
       ${gameFooter('Ruletka europejska')}`;
 
-    const canvas = $('#wheel');
-    drawWheel(canvas);
-    const orbit = $('#ball-orbit');
+    const wheel = createWheel($('#wheel'), $('#wheel-wrap'));
+    let alive = true;
+    onLeave(() => { alive = false; wheel.destroy(); });
     const hub = $('#hub-num');
-    let wheelRot = 0, ballRot = 0, spinning = false;
+    let spinning = false;
 
     let chip = store.get('chip', 100);
     if (!CHIPS.some((c) => c.v === chip)) chip = 100;
@@ -219,16 +434,22 @@ const Games = (() => {
     $$('#chips .chip-btn').forEach((b) => (b.onclick = () => { chip = +b.dataset.v; store.set('chip', chip); drawChips(); }));
     drawChips();
 
+    const board = $('#board');
     const total = () => [...bets.values()].reduce((a, b) => a + b, 0);
     const drawBets = () => {
-      $$('#board .rc').forEach((cell) => {
-        $('.chip-on', cell)?.remove();
-        const v = bets.get(cell.dataset.k);
-        if (v) cell.insertAdjacentHTML('beforeend', `<span class="chip-on" style="--chip-c:${chipColor(v)}">${shortAmt(v)}</span>`);
+      $$('[data-k]', board).forEach((el) => {
+        $('.chip-on', el)?.remove();
+        const v = bets.get(el.dataset.k);
+        if (v) el.insertAdjacentHTML('beforeend', `<span class="chip-on" style="--chip-c:${chipColor(v)}">${shortAmt(v)}</span>`);
       });
       $('#r-total').innerHTML = amt(total());
     };
-    const clearWin = () => $$('#board .rc.win').forEach((c) => c.classList.remove('win'));
+    const clearWin = () => $$('.rc.win', board).forEach((c) => c.classList.remove('win'));
+
+    buildHotspots(board);
+    const ro = new ResizeObserver(() => { buildHotspots(board); drawBets(); });
+    ro.observe(board);
+    onLeave(() => ro.disconnect());
 
     const place = (key, amount) => {
       if (spinning) return;
@@ -239,29 +460,27 @@ const Games = (() => {
       drawBets();
     };
 
-    const board = $('#board');
     board.addEventListener('click', (e) => {
-      const cell = e.target.closest('.rc');
-      if (cell) place(cell.dataset.k, chip);
+      const el = e.target.closest('[data-k]');
+      if (el) place(el.dataset.k, chip);
     });
     board.addEventListener('contextmenu', (e) => {
-      const cell = e.target.closest('.rc');
-      if (!cell) return;
+      const el = e.target.closest('[data-k]');
+      if (!el) return;
       e.preventDefault();
-      const cur = bets.get(cell.dataset.k);
-      if (cur) place(cell.dataset.k, -Math.min(cur, chip));
+      const cur = bets.get(el.dataset.k);
+      if (cur) place(el.dataset.k, -Math.min(cur, chip));
     });
+    const clearHl = () => $$('.rc.hl', board).forEach((c) => c.classList.remove('hl'));
     board.addEventListener('mouseover', (e) => {
-      const cell = e.target.closest('.rc.outside');
-      $$('#board .rc.hl').forEach((c) => c.classList.remove('hl'));
-      if (!cell) return;
-      const [type, v] = cell.dataset.k.split(':');
-      $$('#board .rc:not(.outside)').forEach((c) => {
-        const n = +c.dataset.k.split(':')[1];
-        if (covers(type, v ? +v : null, n)) c.classList.add('hl');
+      clearHl();
+      const el = e.target.closest('.hs, .rc.outside');
+      if (!el) return;
+      $$('.rc:not(.outside)', board).forEach((c) => {
+        if (covers(el.dataset.k, +c.dataset.k.split(':')[1])) c.classList.add('hl');
       });
     });
-    board.addEventListener('mouseleave', () => $$('#board .rc.hl').forEach((c) => c.classList.remove('hl')));
+    board.addEventListener('mouseleave', clearHl);
 
     $('#r-undo').onclick = () => {
       if (spinning) return;
@@ -283,9 +502,12 @@ const Games = (() => {
       $('#r-last').innerHTML = nums.length ? nums.slice(0, 15).map(App.numChip).join('') : '<span class="muted">Brak</span>';
     };
     let lastNums = [];
-    api('/lobby').then((l) => { lastNums = l.lastNumbers; drawLast(lastNums); }).catch(() => {});
+    api('/lobby').then((l) => {
+      lastNums = l.lastNumbers;
+      drawLast(lastNums);
+      if (lastNums.length) wheel.setRest(lastNums[0]);
+    }).catch(() => {});
 
-    const mod = (a, m) => ((a % m) + m) % m;
     const spinBtn = $('#r-spin');
     spinBtn.onclick = async () => {
       if (spinning || !requireLogin()) return;
@@ -296,7 +518,9 @@ const Games = (() => {
       clearPop($('#r-stage'));
       const payload = [...bets].map(([k, v]) => {
         const [type, val] = k.split(':');
-        return { type, value: val === '' ? null : +val, amount: v / 100 };
+        const amount = v / 100;
+        if (INSIDE.has(type)) return { type, numbers: val.split('-').map(Number), amount };
+        return { type, value: val === '' ? null : +val, amount };
       });
       let r;
       try {
@@ -307,27 +531,22 @@ const Games = (() => {
         return;
       }
       showBalance(r.user.balance - r.payout);
-      hub.textContent = '…';
-      const seg = 360 / 37;
-      const idx = WHEEL.indexOf(r.number);
-      wheelRot = wheelRot + 360 * 5 + mod(-idx * seg - wheelRot, 360);
-      ballRot = ballRot - 360 * 8 - mod(ballRot, 360);
-      canvas.style.transform = `rotate(${wheelRot}deg)`;
-      orbit.style.transform = `rotate(${ballRot}deg)`;
-      const t = setTimeout(() => {
-        spinning = false;
-        spinBtn.disabled = false;
-        hub.textContent = r.number;
-        hub.style.color = r.color === 'red' ? '#ff5a78' : r.color === 'green' ? '#2fd08a' : '#fff';
-        $(`#board .rc[data-k="straight:${r.number}"]`)?.classList.add('win');
-        lastNums = [r.number, ...lastNums].slice(0, 15);
-        drawLast(lastNums);
-        setUser(r.user);
-        const won = r.payout > 0;
-        resultPop($('#r-stage'), { mult: r.payout / r.bet, payout: r.payout, kind: r.payout > r.bet ? 'win' : won ? 'push' : 'lose' });
-        pushRecent($('#r-stage'), String(r.number), r.payout > r.bet);
-      }, 5600);
-      onLeave(() => clearTimeout(t));
+      hub.textContent = '';
+      hub.classList.add('spinning');
+      await wheel.spin(r.number);
+      if (!alive) return;
+      spinning = false;
+      spinBtn.disabled = false;
+      hub.classList.remove('spinning');
+      hub.textContent = r.number;
+      hub.style.color = r.color === 'red' ? '#ff5a78' : r.color === 'green' ? '#2fd08a' : '#fff';
+      $(`.rc[data-k="straight:${r.number}"]`, board)?.classList.add('win');
+      lastNums = [r.number, ...lastNums].slice(0, 15);
+      drawLast(lastNums);
+      setUser(r.user);
+      const won = r.payout > 0;
+      resultPop($('#r-stage'), { mult: r.payout / r.bet, payout: r.payout, kind: r.payout > r.bet ? 'win' : won ? 'push' : 'lose' });
+      pushRecent($('#r-stage'), String(r.number), r.payout > r.bet);
     };
   });
 
