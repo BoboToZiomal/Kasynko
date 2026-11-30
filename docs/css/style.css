@@ -411,6 +411,15 @@ svg { display: block; }
 .result-pop .mult { font-size: 30px; font-weight: 800; color: var(--green); }
 .result-pop .won { font-weight: 700; display: flex; gap: 6px; align-items: center; justify-content: center; margin-top: 2px; }
 .result-pop .won svg { width: 18px; height: 18px; }
+.result-pop .note { font-size: 12px; color: var(--muted); font-weight: 600; margin-top: -2px; }
+.result-pop .lines { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); text-align: left; font-size: 13px; }
+.bd { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-size: 13px; }
+.bd-head { display: flex; align-items: center; gap: 8px; }
+.bd-row { white-space: nowrap; }
+.bd-row b { color: inherit; }
+.bd details { margin-top: 2px; }
+.bd summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.bd details .bd-row { padding-left: 12px; }
 .result-pop.lose { border-color: var(--red); box-shadow: 0 0 40px rgba(237, 65, 99, .25); }
 .result-pop.lose .mult { color: var(--red); }
 .result-pop.push { border-color: var(--gold); box-shadow: 0 0 40px rgba(246, 197, 68, .2); }

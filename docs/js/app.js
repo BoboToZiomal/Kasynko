@@ -776,7 +776,7 @@ const App = (() => {
   // ───────────────────────── historia ─────────────────────────
   function betDesc(b) {
     const d = b.details || {};
-    if (b.game === 'roulette') return `Wypadło ${numChip(d.number)}`;
+    if (b.game === 'roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
     if (b.game === 'blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
@@ -790,7 +790,7 @@ const App = (() => {
     view.innerHTML = `<h1 class="page-title">${I.history}Historia gier</h1><div id="h-body"><div class="empty">Ładowanie…</div></div>`;
     api('/history').then(({ bets, transactions }) => {
       $('#h-body').innerHTML = `
-        <div class="table-wrap">${bets.length ? `<table class="tbl"><thead><tr><th>Gra</th><th>Wynik</th><th class="num">Stawka</th><th class="num">Mnożnik</th><th class="num">Zysk</th><th>Kiedy</th></tr></thead><tbody>
+        <div class="table-wrap">${bets.length ? `<table class="tbl"><thead><tr><th>Gra</th><th>Wynik</th><th class="num">Stawka</th><th class="num" title="Wszystkie wypłaty ÷ wszystkie stawki w tej rundzie">Mnożnik łączny</th><th class="num">Zysk</th><th>Kiedy</th></tr></thead><tbody>
           ${bets.map((b) => `<tr><td><b>${esc(gameName(b.game))}</b></td><td>${betDesc(b)}</td><td class="num">${amt(b.bet)}</td>
             <td class="num">${(b.payout / b.bet).toFixed(2)}×</td>
             <td class="num ${b.payout - b.bet >= 0 ? 'pos' : 'neg'}">${b.payout - b.bet >= 0 ? '+' : ''}${fmt(b.payout - b.bet)}</td>
