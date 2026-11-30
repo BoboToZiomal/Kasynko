@@ -45,7 +45,8 @@ const App = (() => {
 
   /** Żeton kalcyjny – ikona waluty. */
   function coin() {
-    return `<svg viewBox="0 0 24 24" aria-label="ŻK"><circle cx="12" cy="12" r="11" fill="#5fb8ff"/><circle cx="12" cy="12" r="11" fill="none" stroke="#1475e1" stroke-width="1.5"/><circle cx="12" cy="12" r="7.6" fill="#eaf6ff"/><circle cx="12" cy="12" r="9.3" fill="none" stroke="#eaf6ff" stroke-width="1.4" stroke-dasharray="2.2 2.4"/><text x="12" y="15.4" text-anchor="middle" font-size="9" font-weight="800" font-family="Rubik,Arial,sans-serif" fill="#1475e1">Ca</text></svg>`;
+    // Żeton kalcyjny: czerwono-czarny żeton kasynowy, bez napisu w środku.
+    return `<svg viewBox="0 0 24 24" aria-label="ŻK"><circle cx="12" cy="12" r="11" fill="#d1153a"/><circle cx="12" cy="12" r="9.2" fill="none" stroke="#140d1e" stroke-width="3.6" stroke-dasharray="3.6 3.6"/><circle cx="12" cy="12" r="11" fill="none" stroke="#7a0a22" stroke-width="1"/><circle cx="12" cy="12" r="6.4" fill="#140d1e"/><circle cx="12" cy="12" r="6.4" fill="none" stroke="#ff4d6d" stroke-width="1.1"/><circle cx="12" cy="12" r="4.3" fill="none" stroke="#d1153a" stroke-width=".8" stroke-dasharray="1.2 1.2"/></svg>`;
   }
 
   /** Logo: żeton z diabelskimi rogami i widłami. */
