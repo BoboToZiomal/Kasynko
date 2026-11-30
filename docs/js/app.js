@@ -842,7 +842,7 @@ const App = (() => {
           <li>Załóż darmowe konto na <b>supabase.com</b> i utwórz nowy projekt.</li>
           <li>W projekcie otwórz <b>SQL Editor</b> → <b>New query</b>, wklej całą zawartość pliku <code>supabase/schema.sql</code> z repozytorium i kliknij <b>Run</b>.</li>
           <li>Wejdź w <b>Project Settings → API</b> (lub <b>Data API / API Keys</b>) i skopiuj <b>Project URL</b> oraz klucz <b>publishable</b> (dawniej <b>anon public</b>).</li>
-          <li>Na GitHubie edytuj plik <code>public/config.js</code> i wklej te dwie wartości. Zapisz (commit) — po minucie strona się odświeży.</li>
+          <li>Na GitHubie edytuj plik <code>docs/config.js</code> i wklej te dwie wartości. Zapisz (commit) — po minucie strona się odświeży.</li>
           <li>Wejdź na stronę i załóż konto. <b>Pierwsze konto automatycznie zostaje administratorem.</b></li>
         </ol>
         <p class="muted" style="font-size:14px">Klucz publishable/anon jest publiczny z założenia — można go bezpiecznie trzymać w repozytorium. Nigdy nie wklejaj klucza <b>secret / service_role</b>.</p>
