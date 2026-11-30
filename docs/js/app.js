@@ -118,7 +118,7 @@ const App = (() => {
     [/^\/auth\/logout$/, () => ['dk_logout', {}]],
     [/^\/me$/, () => ['dk_me', {}]],
     [/^\/me\/password$/, (m, b) => ['dk_change_password', { p_old: b.oldPassword, p_new: b.newPassword }]],
-    [/^\/bonus\/daily$/, () => ['dk_daily_bonus', {}]],
+    [/^\/bonus\/(daily|weekly|monthly)$/, (m) => ['dk_claim_bonus', { p_kind: m[1] }]],
     [/^\/config$/, () => ['dk_config', {}]],
     [/^\/lobby$/, () => ['dk_lobby', {}]],
     [/^\/leaderboard$/, () => ['dk_leaderboard', {}]],
@@ -283,7 +283,6 @@ const App = (() => {
   function walletModal() {
     if (!state.user) return authModal();
     const u = state.user;
-    const bonusReady = u.bonus.availableAt !== null && u.bonus.availableAt <= Date.now();
     openModal({
       title: 'Portfel', icon: I.wallet,
       body: `
@@ -292,25 +291,34 @@ const App = (() => {
           <div class="v" style="font-size:28px">${coin()}${fmt(u.balance)} ŻK</div>
           <div class="s">≈ ${pln(u.balance)} (wartość umowna, 1 ŻK = ${pln(100)})</div>
         </div>
-        ${u.bonus.availableAt !== null ? `
-          <div class="stat" style="background:var(--bg);margin-bottom:12px;display:flex;align-items:center;gap:12px">
-            <div style="flex:1"><div class="k">Bonus dzienny</div><div style="font-weight:800">${amt(u.bonus.amount)} ŻK</div>
-            <div class="s">${bonusReady ? 'Gotowy do odebrania!' : 'Następny: ' + dateTime(u.bonus.availableAt)}</div></div>
-            <button class="btn btn-green" id="claim" ${bonusReady ? '' : 'disabled'}>${I.gift}Odbierz</button>
-          </div>` : ''}
+        ${bonusRows(u)}
         <p class="muted" style="font-size:14px;margin:0">Żetony doładowuje administrator strony — napisz do niego, jeśli chcesz dokupić żetony lub rozliczyć się ze znajomymi.</p>`,
       onMount(modal, close) {
-        const b = $('#claim', modal);
-        if (b) b.onclick = async () => { await claimBonus(); close(); };
+        $$('[data-bonus]', modal).forEach((b) => (b.onclick = async () => { await claimBonus(b.dataset.bonus); close(); }));
       },
     });
   }
 
-  async function claimBonus() {
+  const BONUS_NAMES = { daily: 'Bonus dzienny', weekly: 'Bonus tygodniowy', monthly: 'Bonus miesięczny' };
+  const BONUS_EVERY = { daily: 'co 24 godziny', weekly: 'co 7 dni', monthly: 'co 30 dni' };
+  /** Wiersze bonusów (portfel) – tylko włączone bonusy. */
+  function bonusRows(u) {
+    const list = Object.entries(u.bonuses || { daily: u.bonus }).filter(([, b]) => b && b.availableAt !== null);
+    if (!list.length) return '';
+    return list.map(([k, b]) => {
+      const ready = b.availableAt <= Date.now();
+      return `<div class="stat" style="background:var(--bg);margin-bottom:10px;display:flex;align-items:center;gap:12px">
+        <div style="flex:1"><div class="k">${BONUS_NAMES[k]} <span class="dim">· ${BONUS_EVERY[k]}</span></div><div style="font-weight:800">${amt(b.amount)} ŻK</div>
+        <div class="s">${ready ? 'Gotowy do odebrania!' : 'Następny: ' + dateTime(b.availableAt)}</div></div>
+        <button class="btn btn-green" data-bonus="${k}" ${ready && u.approved !== false ? '' : 'disabled'}>${I.gift}Odbierz</button></div>`;
+    }).join('') + `<p class="dim" style="font-size:13px;margin:0 0 12px">Twój poziom VIP: <b>${esc(u.vip.level)}</b> – bonusy ×${String(u.vip.bonusMult ?? 1).replace('.', ',')}.</p>`;
+  }
+
+  async function claimBonus(kind = 'daily') {
     try {
-      const r = await api('/bonus/daily', {});
+      const r = await api('/bonus/' + kind, {});
       setUser(r.user);
-      toast(`Odebrano bonus: ${fmt(r.amount)} ŻK`, 'ok');
+      toast(`Odebrano ${BONUS_NAMES[kind].toLowerCase()}: ${fmt(r.amount)} ŻK`, 'ok');
       if (state.route === 'promotions') render();
     } catch (e) { toast(e.message, 'err'); }
   }
@@ -780,7 +788,8 @@ const App = (() => {
       <div class="vip-body">
         <div class="vip-row"><span>${esc(u.username)}</span><span class="pct">${u.vip.progress.toFixed(2).replace('.', ',')}%</span></div>
         <div class="bar"><i style="width:${u.vip.progress}%"></i></div>
-        <div class="vip-row levels"><span>${esc(u.vip.level)}</span><span>${esc(u.vip.next ?? 'Maksymalny poziom')}</span></div>
+        <div class="vip-row levels"><span>${esc(u.vip.level)} · bonusy ×${String(u.vip.bonusMult ?? 1).replace('.', ',')}</span><span>${esc(u.vip.next ?? 'Maksymalny poziom')}${u.vip.nextBonusMult ? ' · ×' + String(u.vip.nextBonusMult).replace('.', ',') : ''}</span></div>
+        ${u.vip.nextFrom ? `<div class="dim" style="font-size:13px;margin-top:4px">Do poziomu ${esc(u.vip.next)} brakuje ${fmt(Math.max(0, u.vip.nextFrom * 100 - u.wagered))} ŻK obrotu.</div>` : ''}
       </div></div>`;
   }
 
@@ -788,35 +797,50 @@ const App = (() => {
   function promotionsView(view) {
     const u = state.user;
     const c = state.config;
-    const ready = u && u.bonus.availableAt !== null && u.bonus.availableAt <= Date.now();
-    view.innerHTML = `
-      <h1 class="page-title">${I.gift}Promocje</h1>
-      <div class="promo-card">
-        <div style="flex:1;min-width:240px">
-          <div class="tag">#BONUS DZIENNY</div>
-          <h3>${c.dailyBonus > 0 ? `${fmt(c.dailyBonus * 100)} ŻK za darmo co 24 godziny` : 'Bonus dzienny jest obecnie wyłączony'}</h3>
-          <p class="muted" style="margin:0 0 16px">Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.</p>
-          ${!u ? '<button class="btn btn-white" id="p-login" style="background:#fff;color:#120a3a;border-radius:999px">Zaloguj się, aby odebrać</button>'
-            : c.dailyBonus > 0 ? `<button class="btn btn-green btn-lg" id="p-claim" ${ready ? '' : 'disabled'}>${I.gift}${ready ? 'Odbierz bonus' : 'Następny bonus: ' + dateTime(u.bonus.availableAt)}</button>` : ''}
+    const mult = u?.vip.bonusMult ?? 1;
+    const card = (k, tag, text, bg) => {
+      const base = Number(c[k + 'Bonus'] || 0);
+      const b = u?.bonuses?.[k];
+      const ready = b && b.availableAt !== null && b.availableAt <= Date.now();
+      return `<div class="promo-card" style="${bg}">
+        <div style="flex:1;min-width:220px">
+          <div class="tag">${tag}</div>
+          <h3>${base > 0 ? `${fmt((b ? b.amount : base * 100))} ŻK ${BONUS_EVERY[k]}` : BONUS_NAMES[k] + ' jest obecnie wyłączony'}</h3>
+          <p class="muted" style="margin:0 0 16px">${text}${base > 0 ? ` Podstawa ${fmt(base * 100)} ŻK × mnożnik VIP${u ? ` (Twój: ×${String(mult).replace('.', ',')})` : ''}.` : ''}</p>
+          ${!u ? '<button class="btn btn-white" data-login style="background:#fff;color:#120a3a;border-radius:999px">Zaloguj się, aby odebrać</button>'
+            : base > 0 ? `<button class="btn btn-green btn-lg" data-bonus="${k}" ${ready && u.approved !== false ? '' : 'disabled'}>${I.gift}${ready ? 'Odbierz bonus' : 'Następny: ' + dateTime(b.availableAt)}</button>` : ''}
         </div>
         <svg class="big-coin" viewBox="0 0 24 24">${coin().replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>
+      </div>`;
+    };
+    view.innerHTML = `
+      <h1 class="page-title">${I.gift}Promocje</h1>
+      <div class="promo-list">
+        ${card('daily', '#BONUS DZIENNY', 'Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.', '')}
+        ${card('weekly', '#BONUS TYGODNIOWY', 'Raz w tygodniu większa porcja żetonów.', 'background:radial-gradient(circle at 85% 30%, rgba(167,139,250,.35), transparent 45%), linear-gradient(120deg, #3b1d7a, #140a3a)')}
+        ${card('monthly', '#BONUS MIESIĘCZNY', 'Największy bonus – raz w miesiącu.', 'background:radial-gradient(circle at 85% 30%, rgba(246,197,68,.35), transparent 45%), linear-gradient(120deg, #6b1530, #1e0a20)')}
       </div>
       <div class="section">
         <div class="section-head"><h2>${I.crown}Poziomy VIP</h2></div>
         ${vipTable()}
       </div>`;
-    $('#p-login')?.addEventListener('click', () => authModal('login'));
-    $('#p-claim')?.addEventListener('click', claimBonus);
+    $$('[data-login]', view).forEach((b) => b.addEventListener('click', () => authModal('login')));
+    $$('[data-bonus]', view).forEach((b) => b.addEventListener('click', () => claimBonus(b.dataset.bonus)));
   }
 
   function vipTable() {
     const levels = state.config.vipLevels;
     const cur = state.user?.vip.level;
-    return `<div class="table-wrap"><table class="tbl"><thead><tr><th>Poziom</th><th class="num">Wymagane obroty</th><th></th></tr></thead><tbody>
+    const c = state.config;
+    const b = (k, l) => (Number(c[k] || 0) > 0 ? fmt(Math.round(Number(c[k]) * l.bonus * 100)) : '–');
+    return `<div class="table-wrap"><table class="tbl"><thead><tr><th>Poziom</th><th class="num">Wymagany obrót</th><th class="num">Mnożnik bonusów</th>
+      <th class="num">Dzienny</th><th class="num">Tygodniowy</th><th class="num">Miesięczny</th><th></th></tr></thead><tbody>
       ${levels.map((l) => `<tr><td><b>${esc(l.name)}</b></td><td class="num">${amt(l.from * 100)}</td>
+        <td class="num">×${String(l.bonus).replace('.', ',')}</td>
+        <td class="num">${b('dailyBonus', l)}</td><td class="num">${b('weeklyBonus', l)}</td><td class="num">${b('monthlyBonus', l)}</td>
         <td>${l.name === cur ? '<span class="badge online">Twój poziom</span>' : ''}</td></tr>`).join('')}
       </tbody></table></div>
-      <p class="muted" style="font-size:14px">Poziom rośnie wraz z sumą postawionych żetonów (obrotem) we wszystkich grach.</p>`;
+      <p class="muted" style="font-size:14px">Poziom rośnie wraz z sumą postawionych żetonów (obrotem) we wszystkich grach. Im wyższy poziom, tym większe bonusy dzienne, tygodniowe i miesięczne.</p>`;
   }
 
   function vipView(view) {

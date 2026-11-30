@@ -683,6 +683,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
   .game-footer { flex-wrap: wrap; }
 }
 
+.promo-list { display: flex; flex-direction: column; gap: 14px; }
 .notice { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 18px; padding: 14px 16px; border-radius: var(--radius-lg);
   background: rgba(246,197,68,.1); border: 1px solid rgba(246,197,68,.35); color: #ffe7a3; font-size: 14px; }
 .notice svg { width: 22px; height: 22px; flex: none; color: var(--gold); }

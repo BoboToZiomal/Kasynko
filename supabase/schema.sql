@@ -144,6 +144,8 @@ create index if not exists access_user on kasyno.access_log(user_id, id desc);
 
 -- Istniejące konta są zaakceptowane (domyślnie true); nowe dostają wartość zależną od ustawień.
 alter table kasyno.users add column if not exists is_approved boolean not null default true;
+alter table kasyno.users add column if not exists last_weekly timestamptz;
+alter table kasyno.users add column if not exists last_monthly timestamptz;
 
 create table if not exists kasyno.settings (
   key   text primary key,
@@ -197,7 +199,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"dailyBonus":10,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3}'::jsonb
+  select '{"startBalance":100,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -281,19 +283,65 @@ begin
   perform kasyno.log_tx(p_uid, p_type, c, null, p_note, p_admin);
 end $$;
 
+-- Poziomy VIP: próg łącznego obrotu (ŻK) i mnożnik bonusów dziennego/tygodniowego/miesięcznego.
+create or replace function kasyno.vip_levels() returns jsonb
+language sql immutable set search_path = '' as $$
+  select '[{"name":"Grzesznik","from":0,"bonus":1},
+           {"name":"Diablik","from":10000,"bonus":1.5},
+           {"name":"Czart","from":50000,"bonus":2},
+           {"name":"Bies","from":100000,"bonus":3},
+           {"name":"Demon","from":250000,"bonus":5},
+           {"name":"Lucyfer","from":500000,"bonus":8},
+           {"name":"Władca Piekieł","from":1000000,"bonus":12}]'::jsonb
+$$;
+
 create or replace function kasyno.vip(p_wagered bigint) returns jsonb
 language plpgsql immutable set search_path = '' as $$
 declare
-  names text[] := array['Grzesznik', 'Diablik', 'Czart', 'Bies', 'Lucyfer'];
-  froms numeric[] := array[0, 1000, 5000, 25000, 100000];
+  lv jsonb := kasyno.vip_levels();
+  n int := jsonb_array_length(lv);
   w numeric := p_wagered / 100.0;
-  i int := 1;
+  i int := 0; cur jsonb; nxt jsonb; f0 numeric; f1 numeric;
 begin
-  while i < 5 and w >= froms[i + 1] loop i := i + 1; end loop;
+  while i + 1 < n and w >= (lv -> (i + 1) ->> 'from')::numeric loop i := i + 1; end loop;
+  cur := lv -> i;
+  nxt := lv -> (i + 1);
+  f0 := (cur ->> 'from')::numeric;
+  f1 := (nxt ->> 'from')::numeric;
   return jsonb_build_object(
-    'level', names[i],
-    'next', case when i < 5 then names[i + 1] end,
-    'progress', case when i < 5 then round(least(100, (w - froms[i]) / (froms[i + 1] - froms[i]) * 100), 2) else 100 end);
+    'level', cur ->> 'name',
+    'index', i,
+    'bonusMult', (cur ->> 'bonus')::numeric,
+    'next', nxt ->> 'name',
+    'nextFrom', f1,
+    'nextBonusMult', (nxt ->> 'bonus')::numeric,
+    'progress', case when nxt is null then 100 else round(least(100, (w - f0) / (f1 - f0) * 100), 2) end);
+end $$;
+
+create or replace function kasyno.bonus_period(p_kind text) returns interval
+language sql immutable set search_path = '' as $$
+  select case p_kind when 'daily' then interval '24 hours' when 'weekly' then interval '7 days' when 'monthly' then interval '30 days' end
+$$;
+
+/** Kwota bonusu (w setnych ŻK): kwota bazowa z ustawień × mnożnik poziomu VIP. */
+create or replace function kasyno.bonus_amount(p_kind text, p_wagered bigint) returns bigint
+language sql stable set search_path = '' as $$
+  select round(coalesce((kasyno.settings_all() ->> (p_kind || 'Bonus'))::numeric, 0)
+               * (kasyno.vip(p_wagered) ->> 'bonusMult')::numeric * 100)::bigint
+$$;
+
+create or replace function kasyno.bonus_json(u kasyno.users) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare r jsonb := '{}'; k text; amt bigint; last timestamptz;
+begin
+  foreach k in array array['daily', 'weekly', 'monthly'] loop
+    amt := kasyno.bonus_amount(k, u.wagered);
+    last := case k when 'daily' then u.last_bonus when 'weekly' then u.last_weekly else u.last_monthly end;
+    r := r || jsonb_build_object(k, jsonb_build_object(
+      'amount', amt,
+      'availableAt', case when amt > 0 then coalesce(kasyno.ms(last + kasyno.bonus_period(k)), 0) end));
+  end loop;
+  return r;
 end $$;
 
 create or replace function kasyno.user_json(p_uid bigint) returns jsonb
@@ -305,10 +353,8 @@ begin
     'id', u.id, 'username', u.username, 'balance', u.balance, 'isAdmin', u.is_admin, 'approved', u.is_approved,
     'wagered', u.wagered, 'won', u.won, 'createdAt', kasyno.ms(u.created_at),
     'vip', kasyno.vip(u.wagered),
-    'bonus', jsonb_build_object(
-      'amount', round((s->>'dailyBonus')::numeric * 100),
-      'availableAt', case when (s->>'dailyBonus')::numeric > 0
-                          then coalesce(kasyno.ms(u.last_bonus + interval '24 hours'), 0) end));
+    'bonus', kasyno.bonus_json(u) -> 'daily',
+    'bonuses', kasyno.bonus_json(u));
 end $$;
 
 /** Sprawdza token sesji i zwraca gracza. */
@@ -508,19 +554,38 @@ begin
   return '{"ok":true}';
 end $$;
 
-create or replace function public.dk_daily_bonus(p_token text default null)
+create or replace function public.dk_claim_bonus(p_token text default null, p_kind text default 'daily')
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u kasyno.users := kasyno.auth(p_token);
-        amt bigint := round((kasyno.settings_all()->>'dailyBonus')::numeric * 100);
+declare u kasyno.users := kasyno.auth(p_token); amt bigint; per interval; v jsonb;
+        label text := case p_kind when 'daily' then 'Bonus dzienny' when 'weekly' then 'Bonus tygodniowy' when 'monthly' then 'Bonus miesięczny' end;
 begin
-  if amt <= 0 then perform kasyno.fail('Bonus dzienny jest wyłączony'); end if;
+  if label is null then perform kasyno.fail('Nieznany bonus'); end if;
   if not u.is_approved then perform kasyno.fail('Twoje konto czeka na akceptację administratora'); end if;
-  update kasyno.users set last_bonus = now()
-  where id = u.id and (last_bonus is null or last_bonus <= now() - interval '24 hours');
-  if not found then perform kasyno.fail('Bonus odebrany – wróć jutro!'); end if;
-  perform kasyno.adjust(u.id, amt, 'bonus', 'Bonus dzienny', null);
-  return jsonb_build_object('amount', amt, 'user', kasyno.user_json(u.id));
+  amt := kasyno.bonus_amount(p_kind, u.wagered);
+  if amt <= 0 then perform kasyno.fail(label || ' jest wyłączony'); end if;
+  per := kasyno.bonus_period(p_kind);
+  if p_kind = 'daily' then
+    update kasyno.users set last_bonus = now() where id = u.id and (last_bonus is null or last_bonus <= now() - per);
+  elsif p_kind = 'weekly' then
+    update kasyno.users set last_weekly = now() where id = u.id and (last_weekly is null or last_weekly <= now() - per);
+  else
+    update kasyno.users set last_monthly = now() where id = u.id and (last_monthly is null or last_monthly <= now() - per);
+  end if;
+  if not found then
+    perform kasyno.fail(case p_kind when 'daily' then 'Bonus dzienny już odebrany – wróć jutro!'
+                                    when 'weekly' then 'Bonus tygodniowy już odebrany – wróć za tydzień!'
+                                    else 'Bonus miesięczny już odebrany – wróć za miesiąc!' end);
+  end if;
+  v := kasyno.vip(u.wagered);
+  perform kasyno.adjust(u.id, amt, 'bonus', label || ' · VIP ' || (v ->> 'level') || ' ×' || replace(trim_scale((v ->> 'bonusMult')::numeric)::text, '.', ','), null);
+  return jsonb_build_object('amount', amt, 'kind', p_kind, 'user', kasyno.user_json(u.id));
 end $$;
+
+-- Zgodność ze starszą wersją strony.
+create or replace function public.dk_daily_bonus(p_token text default null)
+returns jsonb language sql security definer set search_path = '' as $$
+  select public.dk_claim_bonus(p_token, 'daily')
+$$;
 
 -- ═══════════════════════════ API: dane publiczne ═══════════════════════════
 create or replace function public.dk_config(p_token text default null)
@@ -530,9 +595,10 @@ begin
   return jsonb_build_object(
     'minBet', s->'minBet', 'maxBet', s->'maxBet', 'chipValuePln', s->'chipValuePln',
     'registrationOpen', s->'registrationOpen', 'dailyBonus', s->'dailyBonus',
+    'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus',
     'gameLimits', (select jsonb_object_agg(g, jsonb_build_object('minBet', l.min_bet, 'maxBet', l.max_bet))
                    from jsonb_object_keys(kasyno.game_names()) g, lateral kasyno.game_limits(g) l),
-    'vipLevels', '[{"name":"Grzesznik","from":0},{"name":"Diablik","from":1000},{"name":"Czart","from":5000},{"name":"Bies","from":25000},{"name":"Lucyfer","from":100000}]'::jsonb,
+    'vipLevels', kasyno.vip_levels(),
     'slotsPaytable', '[{"combo":["seven","seven","seven"],"multiplier":1000},{"combo":["diamond","diamond","diamond"],"multiplier":250},{"combo":["star","star","star"],"multiplier":100},{"combo":["bell","bell","bell"],"multiplier":50},{"combo":["grape","grape","grape"],"multiplier":20},{"combo":["lemon","lemon","lemon"],"multiplier":15},{"combo":["cherry","cherry","cherry"],"multiplier":10},{"combo":["cherry","cherry","any"],"multiplier":1.2}]'::jsonb);
 end $$;
 
@@ -1458,7 +1524,7 @@ begin
         n := round((v #>> '{}')::numeric);
         if n is null or n < 0 or n > 1000 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
-      elsif k in ('startBalance', 'dailyBonus', 'minBet', 'maxBet', 'chipValuePln') then
+      elsif k in ('startBalance', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln') then
         n := round((v #>> '{}')::numeric, 2);
         if n is null or n < 0 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
