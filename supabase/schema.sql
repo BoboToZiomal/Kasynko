@@ -248,8 +248,12 @@ create or replace function kasyno.auth(p_token text) returns kasyno.users
 language plpgsql set search_path = '' as $$
 declare u kasyno.users;
 begin
+  -- Blokujemy wiersz gracza NA POCZĄTKU każdego zapytania. Dzięki temu zapytania jednego gracza
+  -- (np. sprawdzanie Crasha i jednoczesna wypłata) wykonują się po kolei i zawsze blokują tabele
+  -- w tej samej kolejności – bez zakleszczeń (deadlock).
   select usr.* into u from kasyno.sessions s join kasyno.users usr on usr.id = s.user_id
-  where s.token = p_token and s.expires_at > now() and not usr.is_blocked;
+  where s.token = p_token and s.expires_at > now() and not usr.is_blocked
+  for no key update of usr;
   if not found then
     raise exception using message = 'Zaloguj się, aby kontynuować', errcode = 'PT401';
   end if;

@@ -1159,7 +1159,7 @@ const Games = (() => {
             t0 = (sent + recv) / 2 - s.game.elapsedMs;     // korekta zegara
           } else if (s.game) handleEnd(s);
         } catch { /* chwilowy błąd sieci – spróbujemy za moment */ } finally { polling = false; }
-      }, 250);
+      }, 350);
       setBtn(1);
     }
 
