@@ -44,6 +44,7 @@ const App = (() => {
     mute: svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>'),
     bomb: svg('<circle cx="10" cy="14" r="7"/><path d="M15 9l2-2M17 7c1-2 3-3 5-1"/>'),
     plinko: svg('<circle cx="12" cy="4" r="1.3" fill="currentColor"/><circle cx="8" cy="9" r="1.3" fill="currentColor"/><circle cx="16" cy="9" r="1.3" fill="currentColor"/><circle cx="4" cy="14" r="1.3" fill="currentColor"/><circle cx="12" cy="14" r="1.3" fill="currentColor"/><circle cx="20" cy="14" r="1.3" fill="currentColor"/><path d="M3 19h18v2H3z"/>'),
+    bank: svg('<path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20.5h18"/>'),
     tower: svg('<path d="M6 21V9l2-2V3h2v2h4V3h2v4l2 2v12z"/><path d="M10 21v-4a2 2 0 0 1 4 0v4M10 11h4"/>'),
     rocket: svg('<path d="M3 20l5-5M4 21l2-2M3 17l4-4"/><path d="M9 15l-2-2c2-6 7-10 14-10 0 7-4 12-10 14z"/><circle cx="15" cy="9" r="1.6"/>'),
   };
@@ -125,6 +126,14 @@ const App = (() => {
     [/^\/codes\/redeem$/, (m, b) => ['dk_redeem_code', { p_code: b.code }]],
     [/^\/admin\/codes$/, (m, b) => (b === undefined ? ['dk_admin_codes', {}] : ['dk_admin_code_save', {
       p_code: b.code, p_amount: b.amount, p_max_uses: b.maxUses ?? null, p_expires_at: b.expiresAt ?? null, p_active: b.active ?? true, p_note: b.note ?? null }])],
+    [/^\/credit$/, () => ['dk_credit_state', {}]],
+    [/^\/credit\/request$/, (m, b) => ['dk_credit_request', { p_amount: b.amount, p_days: b.days, p_note: b.note ?? null }]],
+    [/^\/credit\/cancel$/, () => ['dk_credit_cancel', {}]],
+    [/^\/credit\/accept$/, () => ['dk_credit_accept', {}]],
+    [/^\/credit\/repay$/, (m, b) => ['dk_credit_repay', { p_amount: b.amount ?? null }]],
+    [/^\/admin\/loans$/, () => ['dk_admin_loans', {}]],
+    [/^\/admin\/loans\/decide$/, (m, b) => ['dk_admin_loan_decide', { p_id: b.id, p_action: b.action, p_amount: b.amount ?? null, p_rate: b.rate ?? null, p_days: b.days ?? null, p_note: b.note ?? null }]],
+    [/^\/admin\/loans\/offer$/, (m, b) => ['dk_admin_loan_offer', { p_user_id: b.userId, p_amount: b.amount, p_rate: b.rate, p_days: b.days, p_note: b.note ?? null }]],
     [/^\/admin\/codes\/delete$/, (m, b) => ['dk_admin_code_delete', { p_code: b.code }]],
     [/^\/config$/, () => ['dk_config', {}]],
     [/^\/lobby$/, () => ['dk_lobby', {}]],
@@ -176,7 +185,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes']);
+    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -593,6 +602,8 @@ const App = (() => {
         ${link('promotions', 'gift', 'Promocje')}
         ${link('leaderboard', 'trophy', 'TOP wygrane')}
         ${link('vip', 'crown', 'Klub VIP')}
+        ${link('credit', 'bank', 'Kredyt', u?.loan?.status === 'offered' ? '<span class="side-badge ok">oferta</span>'
+          : u?.loan?.overdue ? '<span class="side-badge bad">po terminie</span>' : u?.loan?.status === 'active' ? `<span class="side-badge">${fmt(u.loan.remaining)}</span>` : '')}
         ${u ? `<div class="side-label">Konto</div>
           ${link('history', 'history', 'Historia gier')}
           ${link('profile', 'user', 'Profil')}
@@ -971,7 +982,7 @@ const App = (() => {
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }
-  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny' };
+  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', loan: 'Kredyt', repay: 'Spłata kredytu', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny' };
 
   function historyView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć historię.</div>'; return; }

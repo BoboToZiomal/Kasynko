@@ -18,6 +18,7 @@
         <button data-t="users">${I.users}Gracze</button>
         <button data-t="tx">${I.list}Transakcje</button>
         <button data-t="codes">${I.gift}Kody</button>
+        <button data-t="loans">${I.bank}Kredyty</button>
         <button data-t="settings">${I.cog}Ustawienia</button>
       </div>
       <div id="ad-body"></div>`;
@@ -25,7 +26,7 @@
       tab = t;
       $$('#ad-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.t === t));
       $('#ad-body').innerHTML = '<div class="empty">Ładowanie…</div>';
-      ({ overview, users, tx: transactions, codes, settings })[t]().catch((e) => toast(e.message, 'err'));
+      ({ overview, users, tx: transactions, codes, loans, settings })[t]().catch((e) => toast(e.message, 'err'));
     };
     $$('#ad-tabs button').forEach((b) => (b.onclick = () => show(b.dataset.t)));
     show(tab);
@@ -39,6 +40,9 @@
       const n = list.filter((u) => u.is_approved === false).length;
       const tabBtn = $('#ad-tabs [data-t="users"]');
       if (tabBtn) tabBtn.innerHTML = `${I.users}Gracze${n ? ` <span class="tab-count">${n}</span>` : ''}`;
+      const { stats } = await api('/admin/loans');
+      const lb = $('#ad-tabs [data-t="loans"]');
+      if (lb) lb.innerHTML = `${I.bank}Kredyty${stats.pending ? ` <span class="tab-count">${stats.pending}</span>` : ''}`;
     } catch { /* ignoruj */ }
   }
 
@@ -386,6 +390,123 @@
     }));
   }
 
+  // ───────── kredyty ─────────
+  async function loans() {
+    const [d, { users: ulist }] = await Promise.all([api('/admin/loans'), api('/admin/users')]);
+    const { STATUS, statusBadge, pct, left } = Credit;
+    const st = d.stats;
+    const stat = (k, v, sub = '') => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
+    const by = (s) => d.loans.filter((l) => l.status === s);
+    const pending = by('pending'), offered = by('offered'), active = by('active');
+    const closed = d.loans.filter((l) => !['pending', 'offered', 'active'].includes(l.status));
+    const who = (l) => `<div><b>${esc(l.username)}</b><div class="dim" style="font-size:12px;text-align:left">${esc(l.credit.level.name)} · ${l.credit.score} pkt · saldo ${fmt(l.balance)}</div></div>`;
+    const busyIds = new Set(d.loans.filter((l) => ['pending', 'offered', 'active'].includes(l.status)).map((l) => l.userId));
+    const terms = (l) => `${amt(l.amount)} · ${pct(l.rate)} · ${l.days} ${l.days === 1 ? 'dzień' : 'dni'}`;
+
+    body().innerHTML = `
+      <div class="stats-grid">
+        ${stat('Wnioski do rozpatrzenia', st.pending)}
+        ${stat('Aktywne kredyty', st.active, st.overdue ? `<span class="neg">${st.overdue} po terminie</span>` : 'wszystkie w terminie')}
+        ${stat('Do oddania przez graczy', coin() + fmt(st.outstanding), '≈ ' + pln(st.outstanding))}
+        ${stat('Pożyczone łącznie', coin() + fmt(st.lent))}
+        ${stat('Zarobione na odsetkach', coin() + fmt(st.interest))}
+      </div>
+
+      <div class="section"><div class="section-head"><h2>${I.history}Wnioski do rozpatrzenia (${pending.length})</h2></div>
+        ${pending.length ? pending.map((l) => `<div class="card loan-req" data-id="${l.id}">
+          <div class="lr-top">${who(l)}<div class="dim" style="font-size:13px">wniosek ${dateTime(l.createdAt)}<br>prosi o <b>${amt(l.requested)}</b> na ${l.days} ${l.days === 1 ? 'dzień' : 'dni'} · limit gracza ${fmt(l.credit.limit)} ŻK</div></div>
+          ${l.note ? `<div class="muted" style="margin:6px 0 10px">„${esc(l.note)}”</div>` : ''}
+          <div class="lr-grid">
+            <div class="field"><label>Kwota (ŻK)</label><input class="input" data-f="amount" type="number" min="1" step="any" value="${l.amount / 100}"></div>
+            <div class="field"><label>Oprocentowanie (%)</label><input class="input" data-f="rate" type="number" min="0" max="200" step="any" value="${l.rate}"></div>
+            <div class="field"><label>Okres (dni)</label><input class="input" data-f="days" type="number" min="1" max="90" step="1" value="${l.days}"></div>
+            <div class="field"><label>Wiadomość dla gracza</label><input class="input" data-f="note" maxlength="200" placeholder="opcjonalnie"></div>
+          </div>
+          <div class="row-actions"><button class="btn btn-green" data-l="approve" data-id="${l.id}">Zatwierdź i wyślij ofertę</button>
+            <button class="btn btn-ghost" data-l="reject" data-id="${l.id}" style="color:#ff8aa2">Odrzuć</button></div>
+        </div>`).join('') : '<div class="empty">Brak nowych wniosków.</div>'}
+      </div>
+
+      <div class="section"><div class="section-head"><h2>${I.bank}Aktywne kredyty (${active.length})</h2></div>
+        <div class="table-wrap"><table class="tbl"><thead><tr><th>Gracz</th><th>Warunki</th><th class="num">Spłacono</th><th class="num">Zostało</th><th>Termin</th><th>Akcje</th></tr></thead><tbody>
+        ${active.map((l) => `<tr><td>${who(l)}</td><td class="muted">${terms(l)}</td><td class="num">${amt(l.repaid)}</td><td class="num"><b>${amt(l.remaining)}</b></td>
+          <td>${l.overdue ? `<span class="badge blocked">po terminie</span><div class="dim" style="font-size:12px">${dateTime(l.dueAt)}</div>` : `${dateTime(l.dueAt)}<div class="dim" style="font-size:12px">za ${left(l.dueAt - Date.now())}</div>`}</td>
+          <td><div class="row-actions">
+            <button class="btn btn-sm" data-l="extend" data-id="${l.id}">Przedłuż</button>
+            <button class="btn btn-sm" data-l="collect" data-id="${l.id}" title="Zabiera z salda gracza tyle, ile się da">Ściągnij z salda</button>
+            <button class="btn btn-sm btn-ghost" data-l="forgive" data-id="${l.id}" style="color:#ff8aa2">Umorz</button></div></td></tr>`).join('')
+          || '<tr><td colspan="6" class="empty">Nikt nie ma teraz kredytu.</td></tr>'}
+        </tbody></table></div></div>
+
+      <div class="section"><div class="section-head"><h2>${I.gift}Oferty czekające na gracza (${offered.length})</h2></div>
+        <div class="table-wrap"><table class="tbl"><thead><tr><th>Gracz</th><th>Warunki</th><th class="num">Do spłaty</th><th>Wysłana</th><th></th></tr></thead><tbody>
+        ${offered.map((l) => `<tr><td>${who(l)}</td><td class="muted">${terms(l)}</td><td class="num">${amt(l.totalDue)}</td><td class="muted">${dateTime(l.createdAt)}</td>
+          <td><button class="btn btn-sm btn-ghost" data-l="cancel" data-id="${l.id}">Wycofaj ofertę</button></td></tr>`).join('')
+          || '<tr><td colspan="5" class="empty">Brak ofert czekających na przyjęcie.</td></tr>'}
+        </tbody></table></div></div>
+
+      <form class="card section" id="lo-form" style="max-width:760px">
+        <h3>${I.plus}Zaproponuj kredyt graczowi</h3>
+        <div class="lr-grid">
+          <div class="field"><label for="lo-user">Gracz</label><select class="select" id="lo-user" required>
+            <option value="">— wybierz —</option>
+            ${ulist.filter((u) => u.is_approved).map((u) => `<option value="${u.id}" ${busyIds.has(u.id) ? 'disabled' : ''}>${esc(u.username)}${busyIds.has(u.id) ? ' (ma otwarty kredyt)' : ''}</option>`).join('')}</select></div>
+          <div class="field"><label for="lo-amount">Kwota (ŻK)</label><input class="input" id="lo-amount" type="number" min="1" step="any" required placeholder="np. 200"></div>
+          <div class="field"><label for="lo-rate">Oprocentowanie (%)</label><input class="input" id="lo-rate" type="number" min="0" max="200" step="any" required value="10"></div>
+          <div class="field"><label for="lo-days">Okres (dni)</label><input class="input" id="lo-days" type="number" min="1" max="90" step="1" required value="7"></div>
+          <div class="field" style="grid-column:1/-1"><label for="lo-note">Wiadomość dla gracza <span class="dim">opcjonalnie</span></label><input class="input" id="lo-note" maxlength="200"></div>
+        </div>
+        <button class="btn btn-green" type="submit">Wyślij ofertę</button>
+        <p class="muted" style="font-size:13px;margin:12px 0 0">Gracz zobaczy ofertę w zakładce Kredyt i musi ją sam przyjąć – dopiero wtedy dostaje żetony. Kara za spóźnienie: ${pct(d.lateFeePct)} kwoty (zmienisz ją w Ustawieniach).</p>
+      </form>
+
+      <div class="section"><div class="section-head"><h2>${I.list}Historia kredytów</h2></div>
+        <div class="table-wrap"><table class="tbl"><thead><tr><th>Gracz</th><th>Warunki</th><th class="num">Spłacono</th><th>Status</th><th class="num">Punkty</th><th>Zakończony</th></tr></thead><tbody>
+        ${closed.map((l) => `<tr><td><b>${esc(l.username)}</b></td><td class="muted">${terms(l)}</td><td class="num">${l.repaid ? amt(l.repaid) : '–'}</td>
+          <td>${statusBadge(l.status)}${l.late ? ' <span class="badge blocked">po terminie</span>' : ''}</td>
+          <td class="num">${l.points ? `<span class="${l.points > 0 ? 'pos' : 'neg'}">${l.points > 0 ? '+' : ''}${l.points}</span>` : '–'}</td><td class="muted">${dateTime(l.closedAt)}</td></tr>`).join('')
+          || '<tr><td colspan="6" class="empty">Brak zakończonych kredytów.</td></tr>'}
+        </tbody></table></div></div>`;
+
+    const run = async (body, msg) => {
+      try { await api('/admin/loans/decide', body); toast(msg, 'ok'); loans(); refreshPendingBadge(); } catch (e) { toast(e.message, 'err'); }
+    };
+    $$('[data-l]', body()).forEach((b) => (b.onclick = () => {
+      const l = d.loans.find((x) => x.id === +b.dataset.id);
+      const a = b.dataset.l;
+      if (a === 'approve') {
+        const box = b.closest('.loan-req');
+        const v = (f) => $(`[data-f="${f}"]`, box).value;
+        run({ id: l.id, action: 'approve', amount: Number(v('amount')), rate: Number(v('rate')), days: Number(v('days')), note: v('note').trim() || null },
+          `Oferta wysłana do ${l.username} – gracz musi ją przyjąć`);
+      } else if (a === 'reject') {
+        const note = prompt(`Odrzucić wniosek gracza ${l.username}? Możesz podać powód (opcjonalnie):`, '');
+        if (note === null) return;
+        run({ id: l.id, action: 'reject', note: note.trim() || null }, 'Wniosek odrzucony');
+      } else if (a === 'cancel') {
+        if (confirm(`Wycofać ofertę dla ${l.username}?`)) run({ id: l.id, action: 'cancel' }, 'Oferta wycofana');
+      } else if (a === 'extend') {
+        const days = prompt(`O ile dni przedłużyć termin spłaty dla ${l.username}?`, '3');
+        if (days === null) return;
+        run({ id: l.id, action: 'extend', days: Math.round(Number(days)) }, 'Termin przedłużony');
+      } else if (a === 'collect') {
+        if (confirm(`Zabrać z salda gracza ${l.username} do ${fmt(l.remaining)} ŻK (tyle, ile ma)? Gracz nie dostanie za to punktów zdolności.`)) run({ id: l.id, action: 'collect' }, 'Ściągnięto z salda');
+      } else if (a === 'forgive') {
+        const note = prompt(`Umorzyć kredyt gracza ${l.username}? Pozostałe ${fmt(l.remaining)} ŻK przepadnie. Notatka (opcjonalnie):`, '');
+        if (note === null) return;
+        run({ id: l.id, action: 'forgive', note: note.trim() || null }, 'Kredyt umorzony');
+      }
+    }));
+    $('#lo-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('/admin/loans/offer', { userId: Number($('#lo-user').value), amount: Number($('#lo-amount').value), rate: Number($('#lo-rate').value), days: Number($('#lo-days').value), note: $('#lo-note').value.trim() || null });
+        toast('Oferta wysłana – gracz musi ją przyjąć w zakładce Kredyt', 'ok');
+        loans();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  }
+
   // ───────── ustawienia ─────────
   async function settings() {
     const { settings: s } = await api('/admin/settings');
@@ -412,6 +533,12 @@
           <input class="input" type="number" name="maxRegistrationsPerIp" min="0" step="1" value="${s.maxRegistrationsPerIp}"></div>
         <p class="muted" style="font-size:13px;margin:-4px 0 18px">Urządzenie rozpoznajemy po identyfikatorze zapisanym w przeglądarce (da się go obejść trybem prywatnym), dlatego najpewniejsza jest akceptacja kont. W zakładce „Gracze” konta z tym samym urządzeniem lub IP są oznaczone.</p>
 
+        <h3 style="margin-top:8px">Kredyty</h3>
+        <label class="check" style="margin:0 0 10px"><input type="checkbox" name="loansEnabled" ${s.loansEnabled ? 'checked' : ''}> Gracze mogą składać wnioski o kredyt</label>
+        <div class="field"><label>Kara za spóźnienie ze spłatą<span class="dim">% kwoty kredytu, doliczana raz</span></label>
+          <input class="input" type="number" name="loanLateFeePct" min="0" max="200" step="any" value="${s.loanLateFeePct}"></div>
+        <p class="muted" style="font-size:13px;margin:-4px 0 18px">Wnioski akceptujesz w zakładce „Kredyty”. Limit i oprocentowanie gracza zależą od jego zdolności kredytowej (punkty za szybkie spłaty).</p>
+
         <h3 style="margin-top:8px">Limity stawek w grach</h3>
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zostaw puste pole, żeby gra używała stawki domyślnej (${fmt(s.minBet * 100)} – ${fmt(s.maxBet * 100)} ŻK). W ruletce limit dotyczy łącznej stawki na stole w jednym spinie.</p>
         <div class="table-wrap" style="background:var(--bg);margin-bottom:18px"><table class="tbl limits-tbl">
@@ -428,7 +555,8 @@
       e.preventDefault();
       const f = e.target;
       const payload = {};
-      for (const k of ['startBalance', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'maxAccountsPerDevice', 'maxRegistrationsPerIp']) payload[k] = Number(f[k].value);
+      for (const k of ['startBalance', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
+      payload.loansEnabled = f.loansEnabled.checked;
       payload.requireApproval = f.requireApproval.checked;
       payload.registrationOpen = f.registrationOpen.checked;
       payload.gameLimits = {};
