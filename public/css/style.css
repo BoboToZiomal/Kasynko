@@ -1,4 +1,4 @@
-/* ───────────────────────── Kasynko – motyw ───────────────────────── */
+/* ───────────────────────── Diabełskie Kasyno – motyw ───────────────────────── */
 :root {
   --bg: #0f212e;
   --bg-2: #1a2c38;
@@ -9,8 +9,8 @@
   --text: #ffffff;
   --muted: #b1bad3;
   --dim: #7f8ea3;
-  --blue: #1475e1;
-  --blue-2: #105eb4;
+  --blue: #d42a4a;
+  --blue-2: #b51f3c;
   --green: #00e701;
   --green-2: #1fff20;
   --green-btn: #00c74d;
@@ -96,7 +96,10 @@ svg { display: block; }
 
 .logo { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 26px; letter-spacing: -.5px; font-style: italic; }
 .logo svg { width: 34px; height: 34px; }
-.logo .logo-text { background: linear-gradient(180deg, #fff 40%, #d8e3ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.logo { white-space: nowrap; font-size: 23px; }
+.logo .logo-text { background: linear-gradient(180deg, #fff 35%, #ffc2cc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.logo .logo-text { padding-right: 4px; }
+.logo .logo-text span { padding-right: 3px; background: linear-gradient(180deg, #ff6b81, #d1153a); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
 .wallet {
   margin: 0 auto;
@@ -298,7 +301,7 @@ svg { display: block; }
 .tabs button { height: 40px; padding: 0 14px; border-radius: 8px; font-weight: 700; color: var(--muted); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .tabs button svg { width: 18px; height: 18px; }
 .tabs button:hover { color: var(--text); }
-.tabs button.active { background: #7c95ff; background: linear-gradient(180deg, #8aa2ff, #6b84f5); color: #fff; }
+.tabs button.active { background: linear-gradient(180deg, #ff5a6e, #c8173d); color: #fff; }
 
 /* ───────── kafelki gier ───────── */
 .games-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px; }
@@ -666,3 +669,17 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
   .game-footer > span:nth-child(2) { display: none; }
   .game-footer { flex-wrap: wrap; }
 }
+
+/* ───────── Crash ───────── */
+.btn-orange { background: linear-gradient(90deg, #ff7a1a, #ff3d6e); color: #fff; }
+.btn-orange:hover { background: linear-gradient(90deg, #ff7a1a, #ff3d6e); filter: brightness(1.08); }
+.crash-stage { position: relative; flex: 1; min-height: 440px; background: radial-gradient(ellipse at 70% 30%, rgba(209,21,58,.18), transparent 60%); }
+.crash-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cr-center { position: absolute; left: 0; right: 0; top: 34%; transform: translateY(-50%); text-align: center; pointer-events: none; padding: 0 16px; }
+.cr-mult { font-size: clamp(48px, 8vw, 88px); font-weight: 800; letter-spacing: -1px; text-shadow: 0 4px 20px rgba(0,0,0,.5); font-variant-numeric: tabular-nums; }
+.cr-mult.crashed { color: var(--red); }
+.cr-sub { color: var(--muted); font-weight: 700; margin-top: 6px; }
+.cr-sub.ok { color: var(--green); }
+.cr-sub.bad { color: var(--red); }
+.recent-results span.w { background: var(--green); color: #04140a; }
+@media (max-width: 640px) { .crash-stage { min-height: 340px; } }

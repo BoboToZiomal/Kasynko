@@ -1,0 +1,1020 @@
+-- ═══════════════════════════════════════════════════════════════════════════
+--  Diabełskie Kasyno – baza danych dla Supabase
+--
+--  Jak użyć: Supabase → SQL Editor → New query → wklej CAŁY ten plik → Run.
+--  Plik można uruchamiać wielokrotnie (np. po aktualizacji) – dane graczy zostają.
+--
+--  Bezpieczeństwo:
+--   • Tabele leżą w schemacie "kasyno", którego API Supabase nie udostępnia.
+--   • Przeglądarka może tylko wywoływać funkcje public.dk_* (RPC).
+--   • Losowanie (crypto) i rozliczenia odbywają się w bazie – gracz nie ma na nie wpływu.
+--   • Kwoty trzymamy w setnych częściach żetonu (1 ŻK = 100).
+-- ═══════════════════════════════════════════════════════════════════════════
+
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
+create schema if not exists kasyno;
+revoke all on schema kasyno from public;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then execute 'revoke all on schema kasyno from anon'; end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'revoke all on schema kasyno from authenticated'; end if;
+end $$;
+
+-- ───────────────────────────── tabele ─────────────────────────────
+create table if not exists kasyno.users (
+  id            bigint generated always as identity primary key,
+  username      text not null,
+  pass_hash     text not null,
+  is_admin      boolean not null default false,
+  is_blocked    boolean not null default false,
+  balance       bigint not null default 0 check (balance >= 0),
+  wagered       bigint not null default 0,
+  won           bigint not null default 0,
+  last_bonus    timestamptz,
+  last_seen     timestamptz not null default now(),
+  failed_logins int not null default 0,
+  failed_at     timestamptz,
+  created_at    timestamptz not null default now()
+);
+create unique index if not exists users_username_lower on kasyno.users (lower(username));
+
+create table if not exists kasyno.sessions (
+  token      text primary key,
+  user_id    bigint not null references kasyno.users(id) on delete cascade,
+  expires_at timestamptz not null
+);
+create index if not exists sessions_user on kasyno.sessions(user_id);
+
+create table if not exists kasyno.transactions (
+  id            bigint generated always as identity primary key,
+  user_id       bigint not null references kasyno.users(id) on delete cascade,
+  type          text not null,            -- bet | win | admin | bonus | start
+  amount        bigint not null,
+  balance_after bigint not null,
+  game          text,
+  note          text,
+  admin_id      bigint,
+  created_at    timestamptz not null default now()
+);
+create index if not exists tx_user on kasyno.transactions(user_id, id desc);
+
+create table if not exists kasyno.bets (
+  id         bigint generated always as identity primary key,
+  user_id    bigint not null references kasyno.users(id) on delete cascade,
+  game       text not null,
+  bet        bigint not null,
+  payout     bigint not null,
+  details    jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+create index if not exists bets_user on kasyno.bets(user_id, id desc);
+create index if not exists bets_time on kasyno.bets(created_at);
+create index if not exists bets_game on kasyno.bets(game, id desc);
+
+create table if not exists kasyno.bj_games (
+  user_id   bigint primary key references kasyno.users(id) on delete cascade,
+  shoe      text[] not null,
+  dealer    text[] not null,
+  h1        text[] not null,
+  h2        text[],
+  bet1      bigint not null,
+  bet2      bigint,
+  doubled1  boolean not null default false,
+  doubled2  boolean not null default false,
+  done1     boolean not null default false,
+  done2     boolean not null default false,
+  active    int not null default 1,
+  phase     text not null,               -- player | done
+  result1   text,
+  result2   text,
+  payout1   bigint,
+  payout2   bigint,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists kasyno.crash_games (
+  user_id      bigint primary key references kasyno.users(id) on delete cascade,
+  bet          bigint not null,
+  crash_point  numeric(12,2) not null,
+  auto_cashout numeric(12,2),
+  started_at   timestamptz not null,
+  status       text not null,            -- running | cashed | crashed
+  cashout      numeric(12,2),
+  payout       bigint not null default 0
+);
+
+create table if not exists kasyno.settings (
+  key   text primary key,
+  value jsonb not null
+);
+
+-- Na wszelki wypadek: włączone RLS bez polityk = brak dostępu przez API.
+alter table kasyno.users enable row level security;
+alter table kasyno.sessions enable row level security;
+alter table kasyno.transactions enable row level security;
+alter table kasyno.bets enable row level security;
+alter table kasyno.bj_games enable row level security;
+alter table kasyno.crash_games enable row level security;
+alter table kasyno.settings enable row level security;
+
+-- Usuwamy stare wersje funkcji API (pozwala bezpiecznie zmieniać ich parametry).
+do $$ declare r record; begin
+  for r in select p.oid::regprocedure as f from pg_proc p
+           where p.pronamespace = 'public'::regnamespace and p.proname like 'dk\_%' loop
+    execute 'drop function ' || r.f;
+  end loop;
+end $$;
+
+-- ───────────────────────────── pomocnicze ─────────────────────────────
+create or replace function kasyno.ms(ts timestamptz) returns bigint
+language sql immutable set search_path = '' as $$
+  select (extract(epoch from ts) * 1000)::bigint
+$$;
+
+/** Kryptograficznie losowa liczba całkowita z przedziału [0, n). */
+create or replace function kasyno.rand_int(n int) returns int
+language plpgsql volatile set search_path = '' as $$
+declare lim bigint; v bigint; b bytea;
+begin
+  if n <= 1 then return 0; end if;
+  lim := (4294967296 / n) * n;
+  loop
+    b := extensions.gen_random_bytes(4);
+    v := (get_byte(b, 0)::bigint << 24) | (get_byte(b, 1)::bigint << 16) | (get_byte(b, 2)::bigint << 8) | get_byte(b, 3)::bigint;
+    exit when v < lim;
+  end loop;
+  return (v % n)::int;
+end $$;
+
+create or replace function kasyno.fail(msg text) returns void
+language plpgsql set search_path = '' as $$
+begin raise exception using message = msg, errcode = 'P0001'; end $$;
+
+create or replace function kasyno.settings_all() returns jsonb
+language sql stable set search_path = '' as $$
+  select '{"startBalance":100,"dailyBonus":10,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5}'::jsonb
+         || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
+$$;
+
+create or replace function kasyno.cents(v numeric) returns bigint
+language plpgsql immutable set search_path = '' as $$
+begin
+  if v is null then perform kasyno.fail('Nieprawidłowa kwota'); end if;
+  if abs(v) > 1e12 then perform kasyno.fail('Za duża kwota'); end if;
+  return round(v * 100)::bigint;
+end $$;
+
+create or replace function kasyno.validate_stake(c bigint) returns void
+language plpgsql stable set search_path = '' as $$
+declare s jsonb := kasyno.settings_all();
+begin
+  if c is null or c <= 0 then perform kasyno.fail('Stawka musi być większa od zera'); end if;
+  if c < round((s->>'minBet')::numeric * 100) then perform kasyno.fail('Minimalna stawka to ' || (s->>'minBet') || ' ŻK'); end if;
+  if c > round((s->>'maxBet')::numeric * 100) then perform kasyno.fail('Maksymalna stawka to ' || (s->>'maxBet') || ' ŻK'); end if;
+end $$;
+
+create or replace function kasyno.log_tx(p_uid bigint, p_type text, p_amount bigint, p_game text, p_note text, p_admin bigint)
+returns bigint language plpgsql set search_path = '' as $$
+declare bal bigint;
+begin
+  select balance into bal from kasyno.users where id = p_uid;
+  insert into kasyno.transactions(user_id, type, amount, balance_after, game, note, admin_id)
+  values (p_uid, p_type, p_amount, bal, p_game, p_note, p_admin);
+  return bal;
+end $$;
+
+create or replace function kasyno.take_bet(p_uid bigint, c bigint, p_game text) returns void
+language plpgsql set search_path = '' as $$
+begin
+  update kasyno.users set balance = balance - c, wagered = wagered + c where id = p_uid and balance >= c;
+  if not found then perform kasyno.fail('Masz za mało żetonów'); end if;
+  perform kasyno.log_tx(p_uid, 'bet', -c, p_game, null, null);
+end $$;
+
+create or replace function kasyno.pay_win(p_uid bigint, c bigint, p_game text) returns void
+language plpgsql set search_path = '' as $$
+begin
+  if c is null or c <= 0 then return; end if;
+  update kasyno.users set balance = balance + c, won = won + c where id = p_uid;
+  perform kasyno.log_tx(p_uid, 'win', c, p_game, null, null);
+end $$;
+
+create or replace function kasyno.record_bet(p_uid bigint, p_game text, p_bet bigint, p_payout bigint, p_details jsonb) returns void
+language sql set search_path = '' as $$
+  insert into kasyno.bets(user_id, game, bet, payout, details) values (p_uid, p_game, p_bet, p_payout, coalesce(p_details, '{}'));
+$$;
+
+create or replace function kasyno.adjust(p_uid bigint, c bigint, p_type text, p_note text, p_admin bigint) returns void
+language plpgsql set search_path = '' as $$
+begin
+  update kasyno.users set balance = balance + c where id = p_uid and balance + c >= 0;
+  if not found then perform kasyno.fail('Saldo nie może spaść poniżej zera'); end if;
+  perform kasyno.log_tx(p_uid, p_type, c, null, p_note, p_admin);
+end $$;
+
+create or replace function kasyno.vip(p_wagered bigint) returns jsonb
+language plpgsql immutable set search_path = '' as $$
+declare
+  names text[] := array['Grzesznik', 'Diablik', 'Czart', 'Bies', 'Lucyfer'];
+  froms numeric[] := array[0, 1000, 5000, 25000, 100000];
+  w numeric := p_wagered / 100.0;
+  i int := 1;
+begin
+  while i < 5 and w >= froms[i + 1] loop i := i + 1; end loop;
+  return jsonb_build_object(
+    'level', names[i],
+    'next', case when i < 5 then names[i + 1] end,
+    'progress', case when i < 5 then round(least(100, (w - froms[i]) / (froms[i + 1] - froms[i]) * 100), 2) else 100 end);
+end $$;
+
+create or replace function kasyno.user_json(p_uid bigint) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare u kasyno.users; s jsonb := kasyno.settings_all();
+begin
+  select * into u from kasyno.users where id = p_uid;
+  return jsonb_build_object(
+    'id', u.id, 'username', u.username, 'balance', u.balance, 'isAdmin', u.is_admin,
+    'wagered', u.wagered, 'won', u.won, 'createdAt', kasyno.ms(u.created_at),
+    'vip', kasyno.vip(u.wagered),
+    'bonus', jsonb_build_object(
+      'amount', round((s->>'dailyBonus')::numeric * 100),
+      'availableAt', case when (s->>'dailyBonus')::numeric > 0
+                          then coalesce(kasyno.ms(u.last_bonus + interval '24 hours'), 0) end));
+end $$;
+
+/** Sprawdza token sesji i zwraca gracza. */
+create or replace function kasyno.auth(p_token text) returns kasyno.users
+language plpgsql set search_path = '' as $$
+declare u kasyno.users;
+begin
+  select usr.* into u from kasyno.sessions s join kasyno.users usr on usr.id = s.user_id
+  where s.token = p_token and s.expires_at > now() and not usr.is_blocked;
+  if not found then
+    raise exception using message = 'Zaloguj się, aby kontynuować', errcode = 'PT401';
+  end if;
+  if u.last_seen < now() - interval '30 seconds' then
+    update kasyno.users set last_seen = now() where id = u.id;
+  end if;
+  return u;
+end $$;
+
+create or replace function kasyno.auth_admin(p_token text) returns kasyno.users
+language plpgsql set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token);
+begin
+  if not u.is_admin then raise exception using message = 'Brak uprawnień administratora', errcode = 'PT403'; end if;
+  return u;
+end $$;
+
+create or replace function kasyno.check_username(p text) returns text
+language plpgsql immutable set search_path = '' as $$
+declare u text := btrim(coalesce(p, ''));
+begin
+  if u !~ '^[A-Za-z0-9_.ąćęłńóśźżĄĆĘŁŃÓŚŹŻ-]{3,20}$' then
+    perform kasyno.fail('Nazwa użytkownika: 3–20 znaków (litery, cyfry, _ . -)');
+  end if;
+  return u;
+end $$;
+
+create or replace function kasyno.check_password(p text) returns text
+language plpgsql immutable set search_path = '' as $$
+begin
+  if p is null or length(p) < 4 then perform kasyno.fail('Hasło musi mieć co najmniej 4 znaki'); end if;
+  if length(p) > 200 then perform kasyno.fail('Hasło jest za długie'); end if;
+  return p;
+end $$;
+
+create or replace function kasyno.hash_password(p text) returns text
+language sql volatile set search_path = '' as $$
+  select extensions.crypt(p, extensions.gen_salt('bf', 8))
+$$;
+
+create or replace function kasyno.create_user(p_username text, p_password text, p_admin boolean) returns bigint
+language plpgsql set search_path = '' as $$
+declare uname text := kasyno.check_username(p_username); pw text := kasyno.check_password(p_password);
+        first boolean; uid bigint; start bigint;
+begin
+  perform pg_advisory_xact_lock(424242);
+  if exists (select 1 from kasyno.users where lower(username) = lower(uname)) then
+    perform kasyno.fail('Taka nazwa użytkownika jest już zajęta');
+  end if;
+  first := not exists (select 1 from kasyno.users);
+  insert into kasyno.users(username, pass_hash, is_admin)
+  values (uname, kasyno.hash_password(pw), p_admin or first)
+  returning id into uid;
+  start := round((kasyno.settings_all()->>'startBalance')::numeric * 100);
+  if start > 0 then perform kasyno.adjust(uid, start, 'start', 'Żetony powitalne', null); end if;
+  return uid;
+end $$;
+
+create or replace function kasyno.new_session(p_uid bigint) returns text
+language plpgsql set search_path = '' as $$
+declare t text := encode(extensions.gen_random_bytes(32), 'hex');
+begin
+  delete from kasyno.sessions where expires_at < now();
+  insert into kasyno.sessions(token, user_id, expires_at) values (t, p_uid, now() + interval '30 days');
+  return t;
+end $$;
+
+-- ═══════════════════════════ API: konto ═══════════════════════════
+create or replace function public.dk_register(p_token text default null, p_username text default null, p_password text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare uid bigint;
+begin
+  if not (kasyno.settings_all()->>'registrationOpen')::boolean and exists (select 1 from kasyno.users) then
+    perform kasyno.fail('Rejestracja jest wyłączona przez administratora');
+  end if;
+  uid := kasyno.create_user(p_username, p_password, false);
+  return jsonb_build_object('token', kasyno.new_session(uid), 'user', kasyno.user_json(uid));
+end $$;
+
+-- Błędne logowanie zwraca {error} zamiast wyjątku, żeby licznik prób się zapisał.
+create or replace function public.dk_login(p_token text default null, p_username text default null, p_password text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users;
+begin
+  select * into u from kasyno.users where lower(username) = lower(btrim(coalesce(p_username, '')));
+  if not found then
+    perform pg_sleep(0.3);
+    return jsonb_build_object('error', 'Nieprawidłowa nazwa użytkownika lub hasło');
+  end if;
+  if u.failed_logins >= 10 and u.failed_at > now() - interval '10 minutes' then
+    return jsonb_build_object('error', 'Za dużo nieudanych prób logowania. Spróbuj za kilka minut.');
+  end if;
+  if u.pass_hash <> extensions.crypt(coalesce(p_password, ''), u.pass_hash) then
+    update kasyno.users set
+      failed_logins = case when failed_at > now() - interval '10 minutes' then failed_logins + 1 else 1 end,
+      failed_at = now()
+    where id = u.id;
+    return jsonb_build_object('error', 'Nieprawidłowa nazwa użytkownika lub hasło');
+  end if;
+  if u.is_blocked then return jsonb_build_object('error', 'To konto zostało zablokowane przez administratora'); end if;
+  update kasyno.users set failed_logins = 0, last_seen = now() where id = u.id;
+  return jsonb_build_object('token', kasyno.new_session(u.id), 'user', kasyno.user_json(u.id));
+end $$;
+
+create or replace function public.dk_logout(p_token text default null)
+returns jsonb language sql security definer set search_path = '' as $$
+  delete from kasyno.sessions where token = p_token;
+  select '{"ok":true}'::jsonb;
+$$;
+
+create or replace function public.dk_me(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare uid bigint;
+begin
+  select s.user_id into uid from kasyno.sessions s join kasyno.users u on u.id = s.user_id
+  where s.token = p_token and s.expires_at > now() and not u.is_blocked;
+  if uid is null then return jsonb_build_object('user', null); end if;
+  update kasyno.users set last_seen = now() where id = uid;
+  return jsonb_build_object('user', kasyno.user_json(uid));
+end $$;
+
+create or replace function public.dk_change_password(p_token text default null, p_old text default null, p_new text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token);
+begin
+  if u.pass_hash <> extensions.crypt(coalesce(p_old, ''), u.pass_hash) then perform kasyno.fail('Obecne hasło jest nieprawidłowe'); end if;
+  update kasyno.users set pass_hash = kasyno.hash_password(kasyno.check_password(p_new)) where id = u.id;
+  delete from kasyno.sessions where user_id = u.id and token <> p_token;
+  return '{"ok":true}';
+end $$;
+
+create or replace function public.dk_daily_bonus(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token);
+        amt bigint := round((kasyno.settings_all()->>'dailyBonus')::numeric * 100);
+begin
+  if amt <= 0 then perform kasyno.fail('Bonus dzienny jest wyłączony'); end if;
+  update kasyno.users set last_bonus = now()
+  where id = u.id and (last_bonus is null or last_bonus <= now() - interval '24 hours');
+  if not found then perform kasyno.fail('Bonus odebrany – wróć jutro!'); end if;
+  perform kasyno.adjust(u.id, amt, 'bonus', 'Bonus dzienny', null);
+  return jsonb_build_object('amount', amt, 'user', kasyno.user_json(u.id));
+end $$;
+
+-- ═══════════════════════════ API: dane publiczne ═══════════════════════════
+create or replace function public.dk_config(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare s jsonb := kasyno.settings_all();
+begin
+  return jsonb_build_object(
+    'minBet', s->'minBet', 'maxBet', s->'maxBet', 'chipValuePln', s->'chipValuePln',
+    'registrationOpen', s->'registrationOpen', 'dailyBonus', s->'dailyBonus',
+    'vipLevels', '[{"name":"Grzesznik","from":0},{"name":"Diablik","from":1000},{"name":"Czart","from":5000},{"name":"Bies","from":25000},{"name":"Lucyfer","from":100000}]'::jsonb,
+    'slotsPaytable', '[{"combo":["seven","seven","seven"],"multiplier":1000},{"combo":["diamond","diamond","diamond"],"multiplier":250},{"combo":["star","star","star"],"multiplier":100},{"combo":["bell","bell","bell"],"multiplier":50},{"combo":["grape","grape","grape"],"multiplier":20},{"combo":["lemon","lemon","lemon"],"multiplier":15},{"combo":["cherry","cherry","cherry"],"multiplier":10},{"combo":["cherry","cherry","any"],"multiplier":1.2}]'::jsonb);
+end $$;
+
+create or replace function public.dk_lobby(p_token text default null)
+returns jsonb language sql security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'online', (select count(*) from kasyno.users where last_seen > now() - interval '5 minutes'),
+    'perGame', coalesce((select jsonb_object_agg(game, jsonb_build_object('players', players, 'rounds', rounds))
+                         from (select game, count(distinct user_id) players, count(*) rounds from kasyno.bets
+                               where created_at > now() - interval '24 hours' group by game) g), '{}'::jsonb),
+    'wins', coalesce((select jsonb_agg(w) from (
+               select b.id, u.username, b.game, b.bet, b.payout, kasyno.ms(b.created_at) created_at
+               from kasyno.bets b join kasyno.users u on u.id = b.user_id
+               where b.payout > b.bet order by b.id desc limit 20) w), '[]'::jsonb),
+    'lastNumbers', coalesce((select jsonb_agg((details->>'number')::int) from (
+               select details from kasyno.bets where game = 'roulette' order by id desc limit 15) r), '[]'::jsonb),
+    'lastCrashes', coalesce((select jsonb_agg((details->>'crash')::numeric) from (
+               select details from kasyno.bets where game = 'crash' order by id desc limit 15) c), '[]'::jsonb))
+$$;
+
+create or replace function public.dk_leaderboard(p_token text default null)
+returns jsonb language sql security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'richest', coalesce((select jsonb_agg(r) from (
+        select username, balance, wagered from kasyno.users where not is_blocked order by balance desc limit 20) r), '[]'::jsonb),
+    'biggestWins', coalesce((select jsonb_agg(r) from (
+        select u.username, b.game, b.bet, b.payout, kasyno.ms(b.created_at) created_at
+        from kasyno.bets b join kasyno.users u on u.id = b.user_id
+        where b.payout > b.bet order by b.payout - b.bet desc limit 20) r), '[]'::jsonb),
+    'topMultipliers', coalesce((select jsonb_agg(r) from (
+        select u.username, b.game, b.bet, b.payout, kasyno.ms(b.created_at) created_at
+        from kasyno.bets b join kasyno.users u on u.id = b.user_id
+        where b.payout > b.bet order by b.payout::numeric / b.bet desc limit 20) r), '[]'::jsonb))
+$$;
+
+create or replace function public.dk_history(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token);
+begin
+  return jsonb_build_object(
+    'bets', coalesce((select jsonb_agg(r) from (
+        select id, game, bet, payout, details, kasyno.ms(created_at) created_at from kasyno.bets
+        where user_id = u.id order by id desc limit 100) r), '[]'::jsonb),
+    'transactions', coalesce((select jsonb_agg(r) from (
+        select id, type, amount, balance_after, game, note, kasyno.ms(created_at) created_at from kasyno.transactions
+        where user_id = u.id and type not in ('bet', 'win') order by id desc limit 50) r), '[]'::jsonb));
+end $$;
+
+-- ═══════════════════════════ GRA: ruletka ═══════════════════════════
+create or replace function public.dk_roulette_spin(p_token text default null, p_bets jsonb default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  u kasyno.users := kasyno.auth(p_token);
+  reds int[] := array[1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36];
+  b jsonb; t text; v int; a bigint; total bigint := 0; payout bigint := 0;
+  norm jsonb := '[]'; n int; col text; won boolean;
+begin
+  if p_bets is null or jsonb_typeof(p_bets) <> 'array' or jsonb_array_length(p_bets) = 0 then
+    perform kasyno.fail('Postaw przynajmniej jeden zakład');
+  end if;
+  if jsonb_array_length(p_bets) > 200 then perform kasyno.fail('Za dużo zakładów naraz'); end if;
+  for b in select * from jsonb_array_elements(p_bets) loop
+    t := b->>'type';
+    if t is null or t not in ('straight','red','black','odd','even','low','high','dozen','column') then
+      perform kasyno.fail('Nieznany typ zakładu');
+    end if;
+    v := null;
+    if t = 'straight' then
+      v := (b->>'value')::int;
+      if v is null or v < 0 or v > 36 then perform kasyno.fail('Nieprawidłowy numer'); end if;
+    elsif t in ('dozen', 'column') then
+      v := (b->>'value')::int;
+      if v is null or v not in (1, 2, 3) then perform kasyno.fail('Nieprawidłowy zakład'); end if;
+    end if;
+    a := kasyno.cents((b->>'amount')::numeric);
+    if a <= 0 then perform kasyno.fail('Kwota zakładu musi być dodatnia'); end if;
+    norm := norm || jsonb_build_array(jsonb_build_object('type', t, 'value', v, 'amount', a));
+    total := total + a;
+  end loop;
+
+  perform kasyno.validate_stake(total);
+  perform kasyno.take_bet(u.id, total, 'roulette');
+
+  n := kasyno.rand_int(37);
+  col := case when n = 0 then 'green' when n = any(reds) then 'red' else 'black' end;
+  for b in select * from jsonb_array_elements(norm) loop
+    t := b->>'type'; v := (b->>'value')::int; a := (b->>'amount')::bigint;
+    won := case t
+      when 'straight' then n = v
+      when 'red' then col = 'red'
+      when 'black' then col = 'black'
+      when 'odd' then n > 0 and n % 2 = 1
+      when 'even' then n > 0 and n % 2 = 0
+      when 'low' then n between 1 and 18
+      when 'high' then n between 19 and 36
+      when 'dozen' then n > 0 and (n - 1) / 12 + 1 = v
+      when 'column' then n > 0 and (n - 1) % 3 + 1 = v
+    end;
+    if won then
+      payout := payout + a * (case t when 'straight' then 36 when 'dozen' then 3 when 'column' then 3 else 2 end);
+    end if;
+  end loop;
+
+  perform kasyno.pay_win(u.id, payout, 'roulette');
+  perform kasyno.record_bet(u.id, 'roulette', total, payout, jsonb_build_object('number', n, 'color', col, 'bets', norm));
+  return jsonb_build_object('number', n, 'color', col, 'payout', payout, 'bet', total, 'user', kasyno.user_json(u.id));
+end $$;
+
+-- ═══════════════════════════ GRA: kości ═══════════════════════════
+create or replace function public.dk_dice_roll(p_token text default null, p_amount numeric default null, p_target numeric default null, p_mode text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  u kasyno.users := kasyno.auth(p_token);
+  bet bigint := kasyno.cents(p_amount);
+  t numeric := round(p_target, 2);
+  winning int; chance numeric; mult numeric; roll numeric; won boolean; payout bigint;
+begin
+  perform kasyno.validate_stake(bet);
+  if t is null or t < 2 or t > 98 then perform kasyno.fail('Próg musi być w zakresie 2–98'); end if;
+  if p_mode is null or p_mode not in ('under', 'over') then perform kasyno.fail('Wybierz: poniżej lub powyżej'); end if;
+  winning := case when p_mode = 'under' then round(t * 100) else 9999 - round(t * 100) end;
+  chance := winning / 100.0;
+  mult := floor(99 / chance * 10000) / 10000;
+
+  perform kasyno.take_bet(u.id, bet, 'dice');
+  roll := kasyno.rand_int(10000) / 100.0;
+  won := case when p_mode = 'under' then roll < t else roll > t end;
+  payout := case when won then floor(bet * mult) else 0 end;
+  perform kasyno.pay_win(u.id, payout, 'dice');
+  perform kasyno.record_bet(u.id, 'dice', bet, payout,
+    jsonb_build_object('roll', roll, 'target', t, 'mode', p_mode, 'multiplier', mult));
+  return jsonb_build_object('roll', roll, 'target', t, 'mode', p_mode, 'chance', chance, 'multiplier', mult,
+    'won', won, 'payout', payout, 'bet', bet, 'user', kasyno.user_json(u.id));
+end $$;
+
+-- ═══════════════════════════ GRA: automat (RTP ≈ 96,6%) ═══════════════════════════
+create or replace function kasyno.slot_symbol() returns text
+language plpgsql volatile set search_path = '' as $$
+declare
+  names text[] := array['cherry','lemon','grape','bell','star','diamond','seven'];
+  weights int[] := array[8, 7, 6, 4, 3, 2, 1];
+  r int := kasyno.rand_int(31); i int;
+begin
+  for i in 1..7 loop
+    if r < weights[i] then return names[i]; end if;
+    r := r - weights[i];
+  end loop;
+  return 'cherry';
+end $$;
+
+create or replace function public.dk_slots_spin(p_token text default null, p_amount numeric default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  u kasyno.users := kasyno.auth(p_token);
+  bet bigint := kasyno.cents(p_amount);
+  grid jsonb := '[]'; line text[] := '{}'; reel jsonb; i int; mid text;
+  mult numeric := 0; payout bigint;
+begin
+  perform kasyno.validate_stake(bet);
+  perform kasyno.take_bet(u.id, bet, 'slots');
+  for i in 1..3 loop
+    mid := kasyno.slot_symbol();
+    reel := jsonb_build_array(kasyno.slot_symbol(), mid, kasyno.slot_symbol());
+    grid := grid || jsonb_build_array(reel);
+    line := line || mid;
+  end loop;
+  if line[1] = line[2] and line[2] = line[3] then
+    mult := case line[1] when 'cherry' then 10 when 'lemon' then 15 when 'grape' then 20 when 'bell' then 50
+                         when 'star' then 100 when 'diamond' then 250 when 'seven' then 1000 end;
+  elsif (select count(*) from unnest(line) s where s = 'cherry') = 2 then
+    mult := 1.2;
+  end if;
+  payout := floor(bet * mult);
+  perform kasyno.pay_win(u.id, payout, 'slots');
+  perform kasyno.record_bet(u.id, 'slots', bet, payout, jsonb_build_object('line', to_jsonb(line), 'multiplier', mult));
+  return jsonb_build_object('grid', grid, 'line', to_jsonb(line), 'multiplier', mult, 'payout', payout,
+    'won', payout > 0, 'bet', bet, 'user', kasyno.user_json(u.id));
+end $$;
+
+-- ═══════════════════════════ GRA: blackjack ═══════════════════════════
+-- 6 talii, krupier stoi na 17, BJ płaci 3:2, double na 2 kartach, jeden split.
+create or replace function kasyno.bj_card_value(c text) returns int
+language sql immutable set search_path = '' as $$
+  select case left(c, length(c) - 1) when 'A' then 11 when 'J' then 10 when 'Q' then 10 when 'K' then 10
+              else left(c, length(c) - 1)::int end
+$$;
+
+create or replace function kasyno.bj_total(cards text[], out total int, out soft boolean)
+language plpgsql immutable set search_path = '' as $$
+declare c text; aces int := 0;
+begin
+  total := 0;
+  foreach c in array coalesce(cards, '{}'::text[]) loop
+    total := total + kasyno.bj_card_value(c);
+    if left(c, 1) = 'A' then aces := aces + 1; end if;
+  end loop;
+  while total > 21 and aces > 0 loop total := total - 10; aces := aces - 1; end loop;
+  soft := aces > 0;
+end $$;
+
+create or replace function kasyno.bj_is_bj(cards text[]) returns boolean
+language sql immutable set search_path = '' as $$
+  select cardinality(cards) = 2 and (kasyno.bj_total(cards)).total = 21
+$$;
+
+create or replace function kasyno.bj_shoe() returns text[]
+language sql volatile set search_path = '' as $$
+  select array_agg(r || s order by extensions.gen_random_bytes(8))
+  from unnest(array['A','2','3','4','5','6','7','8','9','10','J','Q','K']) r,
+       unnest(array['S','H','D','C']) s,
+       generate_series(1, 6) d
+$$;
+
+create or replace function kasyno.bj_actions(g kasyno.bj_games) returns text[]
+language plpgsql immutable set search_path = '' as $$
+declare hand text[]; acts text[] := array['hit', 'stand'];
+begin
+  if g.phase <> 'player' then return '{}'; end if;
+  hand := case when g.active = 1 then g.h1 else g.h2 end;
+  if cardinality(hand) = 2 and not (g.h2 is not null and left(hand[1], 1) = 'A') then acts := acts || 'double'::text; end if;
+  if g.h2 is null and cardinality(hand) = 2 and kasyno.bj_card_value(hand[1]) = kasyno.bj_card_value(hand[2]) then
+    acts := acts || 'split'::text;
+  end if;
+  return acts;
+end $$;
+
+create or replace function kasyno.bj_finish(p_g kasyno.bj_games, dealer_plays boolean) returns kasyno.bj_games
+language plpgsql volatile set search_path = '' as $$
+declare g kasyno.bj_games := p_g; dt int; dbj boolean; i int; hand text[]; bet bigint; pt int; pbj boolean; res text; win bigint;
+begin
+  if dealer_plays then
+    while (kasyno.bj_total(g.dealer)).total < 17 loop
+      g.dealer := g.dealer || g.shoe[cardinality(g.shoe)];
+      g.shoe := trim_array(g.shoe, 1);
+    end loop;
+  end if;
+  dt := (kasyno.bj_total(g.dealer)).total;
+  dbj := kasyno.bj_is_bj(g.dealer);
+  for i in 1..(case when g.h2 is null then 1 else 2 end) loop
+    hand := case when i = 1 then g.h1 else g.h2 end;
+    bet := case when i = 1 then g.bet1 else g.bet2 end;
+    pt := (kasyno.bj_total(hand)).total;
+    pbj := g.h2 is null and kasyno.bj_is_bj(hand);
+    win := 0;
+    if pbj and dbj then res := 'push'; win := bet;
+    elsif pbj then res := 'blackjack'; win := floor(bet * 2.5);
+    elsif dbj then res := 'lose';
+    elsif pt > 21 then res := 'bust';
+    elsif dt > 21 or pt > dt then res := 'win'; win := bet * 2;
+    elsif pt = dt then res := 'push'; win := bet;
+    else res := 'lose';
+    end if;
+    if i = 1 then g.result1 := res; g.payout1 := win; g.done1 := true;
+    else g.result2 := res; g.payout2 := win; g.done2 := true; end if;
+  end loop;
+  g.phase := 'done';
+  return g;
+end $$;
+
+create or replace function kasyno.bj_settle(g kasyno.bj_games) returns void
+language plpgsql set search_path = '' as $$
+declare payout bigint := coalesce(g.payout1, 0) + coalesce(g.payout2, 0);
+        total bigint := g.bet1 + coalesce(g.bet2, 0);
+begin
+  perform kasyno.pay_win(g.user_id, payout, 'blackjack');
+  perform kasyno.record_bet(g.user_id, 'blackjack', total, payout, jsonb_build_object(
+    'dealer', to_jsonb(g.dealer),
+    'hands', jsonb_build_array(jsonb_build_object('cards', to_jsonb(g.h1), 'bet', g.bet1, 'result', g.result1))
+             || case when g.h2 is not null then jsonb_build_array(jsonb_build_object('cards', to_jsonb(g.h2), 'bet', g.bet2, 'result', g.result2)) else '[]'::jsonb end));
+end $$;
+
+create or replace function kasyno.bj_save(g kasyno.bj_games) returns void
+language plpgsql set search_path = '' as $$
+begin
+  g.updated_at := now();
+  delete from kasyno.bj_games where user_id = g.user_id;
+  insert into kasyno.bj_games values (g.*);
+end $$;
+
+create or replace function kasyno.bj_hand_json(cards text[], bet bigint, doubled boolean, result text, payout bigint) returns jsonb
+language sql immutable set search_path = '' as $$
+  select jsonb_build_object('cards', to_jsonb(cards), 'total', (kasyno.bj_total(cards)).total,
+    'soft', (kasyno.bj_total(cards)).soft, 'bet', bet, 'doubled', doubled, 'result', result, 'payout', coalesce(payout, 0))
+$$;
+
+create or replace function kasyno.bj_view(g kasyno.bj_games) returns jsonb
+language plpgsql immutable set search_path = '' as $$
+declare hidden boolean;
+begin
+  if g.user_id is null then return null; end if;
+  hidden := g.phase = 'player';
+  return jsonb_build_object(
+    'phase', g.phase,
+    'active', g.active - 1,
+    'dealer', jsonb_build_object(
+      'cards', case when hidden then jsonb_build_array(g.dealer[1], '??') else to_jsonb(g.dealer) end,
+      'total', case when hidden then (kasyno.bj_total(g.dealer[1:1])).total else (kasyno.bj_total(g.dealer)).total end),
+    'hands', jsonb_build_array(kasyno.bj_hand_json(g.h1, g.bet1, g.doubled1, g.result1, g.payout1))
+             || case when g.h2 is not null then jsonb_build_array(kasyno.bj_hand_json(g.h2, g.bet2, g.doubled2, g.result2, g.payout2)) else '[]'::jsonb end,
+    'actions', to_jsonb(kasyno.bj_actions(g)),
+    'payout', coalesce(g.payout1, 0) + coalesce(g.payout2, 0),
+    'totalBet', g.bet1 + coalesce(g.bet2, 0));
+end $$;
+
+create or replace function public.dk_bj_state(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.bj_games;
+begin
+  select * into g from kasyno.bj_games where user_id = u.id;
+  return jsonb_build_object('game', case when found then kasyno.bj_view(g) end);
+end $$;
+
+create or replace function public.dk_bj_deal(p_token text default null, p_amount numeric default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); bet bigint := kasyno.cents(p_amount); g kasyno.bj_games; i int;
+begin
+  perform kasyno.validate_stake(bet);
+  select * into g from kasyno.bj_games where user_id = u.id for update;
+  if found and g.phase = 'player' then perform kasyno.fail('Najpierw dokończ obecne rozdanie'); end if;
+  perform kasyno.take_bet(u.id, bet, 'blackjack');
+
+  g := null;
+  g.user_id := u.id; g.shoe := kasyno.bj_shoe(); g.dealer := '{}'; g.h1 := '{}'; g.h2 := null;
+  g.bet1 := bet; g.bet2 := null; g.doubled1 := false; g.doubled2 := false; g.done1 := false; g.done2 := false;
+  g.active := 1; g.phase := 'player';
+  for i in 1..2 loop
+    g.h1 := g.h1 || g.shoe[cardinality(g.shoe)]; g.shoe := trim_array(g.shoe, 1);
+    g.dealer := g.dealer || g.shoe[cardinality(g.shoe)]; g.shoe := trim_array(g.shoe, 1);
+  end loop;
+  if kasyno.bj_is_bj(g.h1) or kasyno.bj_is_bj(g.dealer) then
+    g := kasyno.bj_finish(g, false);
+    perform kasyno.bj_settle(g);
+  end if;
+  perform kasyno.bj_save(g);
+  return jsonb_build_object('game', kasyno.bj_view(g), 'user', kasyno.user_json(u.id));
+end $$;
+
+create or replace function public.dk_bj_action(p_token text default null, p_action text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.bj_games; card text; alive boolean;
+begin
+  select * into g from kasyno.bj_games where user_id = u.id for update;
+  if not found or g.phase <> 'player' then perform kasyno.fail('Nie masz aktywnego rozdania'); end if;
+  if p_action is null or not (p_action = any(kasyno.bj_actions(g))) then perform kasyno.fail('Ta akcja nie jest teraz dostępna'); end if;
+
+  if p_action = 'split' then
+    perform kasyno.take_bet(u.id, g.bet1, 'blackjack');
+    g.h2 := g.h1[2:2]; g.h1 := g.h1[1:1]; g.bet2 := g.bet1;
+    g.h1 := g.h1 || g.shoe[cardinality(g.shoe)]; g.shoe := trim_array(g.shoe, 1);
+    g.h2 := g.h2 || g.shoe[cardinality(g.shoe)]; g.shoe := trim_array(g.shoe, 1);
+    if left(g.h1[1], 1) = 'A' then g.done1 := true; g.done2 := true; end if;
+    if (kasyno.bj_total(g.h1)).total = 21 then g.done1 := true; end if;
+    if (kasyno.bj_total(g.h2)).total = 21 then g.done2 := true; end if;
+  else
+    if p_action = 'double' then
+      perform kasyno.take_bet(u.id, case when g.active = 1 then g.bet1 else g.bet2 end, 'blackjack');
+    end if;
+    if p_action in ('hit', 'double') then
+      card := g.shoe[cardinality(g.shoe)]; g.shoe := trim_array(g.shoe, 1);
+    end if;
+    if g.active = 1 then
+      if card is not null then g.h1 := g.h1 || card; end if;
+      if p_action = 'double' then g.bet1 := g.bet1 * 2; g.doubled1 := true; end if;
+      if p_action in ('stand', 'double') or (kasyno.bj_total(g.h1)).total >= 21 then g.done1 := true; end if;
+    else
+      if card is not null then g.h2 := g.h2 || card; end if;
+      if p_action = 'double' then g.bet2 := g.bet2 * 2; g.doubled2 := true; end if;
+      if p_action in ('stand', 'double') or (kasyno.bj_total(g.h2)).total >= 21 then g.done2 := true; end if;
+    end if;
+  end if;
+
+  if g.active = 1 and g.done1 and g.h2 is not null and not g.done2 then g.active := 2; end if;
+  if g.done1 and (g.h2 is null or g.done2) then
+    alive := (kasyno.bj_total(g.h1)).total <= 21 or (g.h2 is not null and (kasyno.bj_total(g.h2)).total <= 21);
+    g := kasyno.bj_finish(g, alive);
+    perform kasyno.bj_settle(g);
+  end if;
+  perform kasyno.bj_save(g);
+  return jsonb_build_object('game', kasyno.bj_view(g), 'user', kasyno.user_json(u.id));
+end $$;
+
+-- ═══════════════════════════ GRA: crash ═══════════════════════════
+-- Mnożnik rośnie wykładniczo od 1,00×: m(t) = e^(0,00006·ms).
+-- Punkt wybuchu losowany z przewagą kasyna 1%: P(wybuch ≥ x) = 0,99 / x. Maks. 1000×.
+create or replace function kasyno.crash_mult(p_ms numeric) returns numeric
+language sql immutable set search_path = '' as $$
+  select floor(100 * exp(0.00006 * greatest(p_ms, 0))) / 100
+$$;
+
+/** Rozlicza rundę, jeśli w międzyczasie wybuchła albo zadziałała auto-wypłata. */
+create or replace function kasyno.crash_tick(p_uid bigint) returns kasyno.crash_games
+language plpgsql set search_path = '' as $$
+declare c kasyno.crash_games; cur numeric;
+begin
+  select * into c from kasyno.crash_games where user_id = p_uid for update;
+  if not found or c.status <> 'running' then return c; end if;
+  cur := kasyno.crash_mult(extract(epoch from now() - c.started_at) * 1000);
+  if c.auto_cashout is not null and c.crash_point >= c.auto_cashout and cur >= c.auto_cashout then
+    c.status := 'cashed'; c.cashout := c.auto_cashout; c.payout := floor(c.bet * c.auto_cashout);
+  elsif cur >= c.crash_point then
+    c.status := 'crashed'; c.payout := 0;
+  else
+    return c;
+  end if;
+  update kasyno.crash_games set status = c.status, cashout = c.cashout, payout = c.payout where user_id = p_uid;
+  perform kasyno.pay_win(p_uid, c.payout, 'crash');
+  perform kasyno.record_bet(p_uid, 'crash', c.bet, c.payout,
+    jsonb_build_object('crash', c.crash_point, 'cashout', c.cashout, 'auto', c.auto_cashout));
+  return c;
+end $$;
+
+create or replace function kasyno.crash_view(c kasyno.crash_games, p_uid bigint) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare ms numeric;
+begin
+  if c.user_id is null then return jsonb_build_object('game', null, 'user', kasyno.user_json(p_uid)); end if;
+  ms := extract(epoch from now() - c.started_at) * 1000;
+  return jsonb_build_object(
+    'game', jsonb_build_object(
+      'status', c.status,
+      'bet', c.bet,
+      'auto', c.auto_cashout,
+      'elapsedMs', round(ms),
+      'multiplier', case c.status when 'running' then kasyno.crash_mult(ms) when 'cashed' then c.cashout else c.crash_point end,
+      'crashPoint', case when c.status <> 'running' then c.crash_point end,
+      'cashout', c.cashout,
+      'payout', c.payout),
+    'user', kasyno.user_json(p_uid));
+end $$;
+
+create or replace function public.dk_crash_start(p_token text default null, p_amount numeric default null, p_auto numeric default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); bet bigint := kasyno.cents(p_amount); c kasyno.crash_games; r numeric; cp numeric;
+begin
+  perform kasyno.validate_stake(bet);
+  if p_auto is not null and (p_auto < 1.01 or p_auto > 1000) then
+    perform kasyno.fail('Auto-wypłata musi być w zakresie 1,01–1000');
+  end if;
+  c := kasyno.crash_tick(u.id);
+  if c.status = 'running' then perform kasyno.fail('Masz trwającą rundę – najpierw ją zakończ'); end if;
+  perform kasyno.take_bet(u.id, bet, 'crash');
+  r := kasyno.rand_int(1000000) / 1000000.0;           -- [0, 1)
+  cp := least(1000, greatest(1, floor(99 / (1 - r)) / 100));
+  delete from kasyno.crash_games where user_id = u.id;
+  insert into kasyno.crash_games(user_id, bet, crash_point, auto_cashout, started_at, status)
+  values (u.id, bet, cp, round(p_auto, 2), now(), 'running');
+  c := kasyno.crash_tick(u.id);                         -- wybuch od razu przy 1,00×
+  return kasyno.crash_view(c, u.id);
+end $$;
+
+create or replace function public.dk_crash_status(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); c kasyno.crash_games;
+begin
+  c := kasyno.crash_tick(u.id);
+  return kasyno.crash_view(c, u.id);
+end $$;
+
+create or replace function public.dk_crash_cashout(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); c kasyno.crash_games; cur numeric;
+begin
+  c := kasyno.crash_tick(u.id);
+  if c.user_id is not null and c.status = 'running' then
+    cur := kasyno.crash_mult(extract(epoch from now() - c.started_at) * 1000);
+    c.status := 'cashed'; c.cashout := cur; c.payout := floor(c.bet * cur);
+    update kasyno.crash_games set status = c.status, cashout = c.cashout, payout = c.payout where user_id = u.id;
+    perform kasyno.pay_win(u.id, c.payout, 'crash');
+    perform kasyno.record_bet(u.id, 'crash', c.bet, c.payout,
+      jsonb_build_object('crash', c.crash_point, 'cashout', c.cashout, 'auto', c.auto_cashout));
+  end if;
+  return kasyno.crash_view(c, u.id);
+end $$;
+
+-- ═══════════════════════════ API: panel administratora ═══════════════════════════
+create or replace function public.dk_admin_stats(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token); r jsonb;
+begin
+  select jsonb_build_object(
+    'users', (select count(*) from kasyno.users),
+    'online', (select count(*) from kasyno.users where last_seen > now() - interval '5 minutes'),
+    'totalBalance', (select coalesce(sum(balance), 0) from kasyno.users),
+    'totalWagered', coalesce(sum(bet), 0),
+    'totalPaid', coalesce(sum(payout), 0),
+    'houseProfit', coalesce(sum(bet) - sum(payout), 0),
+    'rounds', count(*),
+    'minted', (select coalesce(sum(amount), 0) from kasyno.transactions where type in ('admin', 'start', 'bonus')),
+    'perGame', coalesce((select jsonb_agg(g) from (
+        select game, count(*) rounds, sum(bet) bet, sum(payout) payout from kasyno.bets group by game order by count(*) desc) g), '[]'::jsonb))
+  into r from kasyno.bets;
+  return r;
+end $$;
+
+create or replace function public.dk_admin_users(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  return jsonb_build_object('users', coalesce((select jsonb_agg(r order by r.id) from (
+    select u.id, u.username, u.is_admin, u.is_blocked, u.balance, u.wagered, u.won,
+           kasyno.ms(u.created_at) created_at, kasyno.ms(u.last_seen) last_seen,
+           (select count(*) from kasyno.bets b where b.user_id = u.id) rounds,
+           (select coalesce(sum(b.payout - b.bet), 0) from kasyno.bets b where b.user_id = u.id) profit
+    from kasyno.users u) r), '[]'::jsonb));
+end $$;
+
+create or replace function public.dk_admin_balance(p_token text default null, p_user_id bigint default null, p_mode text default 'add', p_amount numeric default null, p_note text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token); amt bigint := kasyno.cents(p_amount); cur bigint; delta bigint;
+        note text := nullif(left(coalesce(p_note, ''), 200), '');
+begin
+  select balance into cur from kasyno.users where id = p_user_id for update;
+  if not found then perform kasyno.fail('Nie ma takiego użytkownika'); end if;
+  if p_mode = 'set' then
+    if amt < 0 then perform kasyno.fail('Saldo nie może być ujemne'); end if;
+    delta := amt - cur;
+    note := coalesce(note, 'Ustawienie salda przez admina');
+  else
+    delta := amt;
+  end if;
+  if delta <> 0 then perform kasyno.adjust(p_user_id, delta, 'admin', note, a.id); end if;
+  return jsonb_build_object('ok', true, 'balance', (select balance from kasyno.users where id = p_user_id));
+end $$;
+
+create or replace function public.dk_admin_flags(p_token text default null, p_user_id bigint default null, p_is_admin boolean default null, p_is_blocked boolean default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  if not exists (select 1 from kasyno.users where id = p_user_id) then perform kasyno.fail('Nie ma takiego użytkownika'); end if;
+  if p_user_id = a.id and (p_is_admin = false or p_is_blocked = true) then
+    perform kasyno.fail('Nie możesz odebrać uprawnień ani zablokować samego siebie');
+  end if;
+  if p_is_admin is not null then update kasyno.users set is_admin = p_is_admin where id = p_user_id; end if;
+  if p_is_blocked is not null then
+    update kasyno.users set is_blocked = p_is_blocked where id = p_user_id;
+    if p_is_blocked then delete from kasyno.sessions where user_id = p_user_id; end if;
+  end if;
+  return '{"ok":true}';
+end $$;
+
+create or replace function public.dk_admin_password(p_token text default null, p_user_id bigint default null, p_password text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  update kasyno.users set pass_hash = kasyno.hash_password(kasyno.check_password(p_password)), failed_logins = 0 where id = p_user_id;
+  if not found then perform kasyno.fail('Nie ma takiego użytkownika'); end if;
+  delete from kasyno.sessions where user_id = p_user_id and token <> p_token;
+  return '{"ok":true}';
+end $$;
+
+create or replace function public.dk_admin_create_user(p_token text default null, p_username text default null, p_password text default null, p_is_admin boolean default false)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  return jsonb_build_object('ok', true, 'id', kasyno.create_user(p_username, p_password, coalesce(p_is_admin, false)));
+end $$;
+
+create or replace function public.dk_admin_transactions(p_token text default null, p_user_id bigint default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  return jsonb_build_object('transactions', coalesce((select jsonb_agg(r) from (
+    select t.id, t.user_id, t.type, t.amount, t.balance_after, t.game, t.note, kasyno.ms(t.created_at) created_at,
+           u.username, ad.username admin_name
+    from kasyno.transactions t join kasyno.users u on u.id = t.user_id left join kasyno.users ad on ad.id = t.admin_id
+    where p_user_id is null or t.user_id = p_user_id
+    order by t.id desc limit 200) r), '[]'::jsonb));
+end $$;
+
+create or replace function public.dk_admin_bets(p_token text default null, p_user_id bigint default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  return jsonb_build_object('bets', coalesce((select jsonb_agg(r) from (
+    select b.id, b.game, b.bet, b.payout, b.details, kasyno.ms(b.created_at) created_at, u.username
+    from kasyno.bets b join kasyno.users u on u.id = b.user_id
+    where p_user_id is null or b.user_id = p_user_id
+    order by b.id desc limit 200) r), '[]'::jsonb));
+end $$;
+
+create or replace function public.dk_admin_settings(p_token text default null, p_settings jsonb default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token); k text; v jsonb; n numeric; s jsonb;
+begin
+  if p_settings is not null then
+    for k, v in select * from jsonb_each(p_settings) loop
+      if k = 'registrationOpen' then
+        insert into kasyno.settings values (k, to_jsonb(coalesce((v #>> '{}')::boolean, false)))
+        on conflict (key) do update set value = excluded.value;
+      elsif k in ('startBalance', 'dailyBonus', 'minBet', 'maxBet', 'chipValuePln') then
+        n := round((v #>> '{}')::numeric, 2);
+        if n is null or n < 0 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
+        insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
+      end if;
+    end loop;
+    s := kasyno.settings_all();
+    if (s->>'minBet')::numeric <= 0 or (s->>'minBet')::numeric > (s->>'maxBet')::numeric then
+      perform kasyno.fail('Minimalna stawka musi być większa od 0 i nie większa niż maksymalna');
+    end if;
+  end if;
+  return jsonb_build_object('settings', kasyno.settings_all());
+end $$;
+
+-- ───────────────────────────── uprawnienia ─────────────────────────────
+do $$ declare r record; begin
+  for r in select p.oid::regprocedure as f from pg_proc p
+           where p.pronamespace = 'public'::regnamespace and p.proname like 'dk\_%' loop
+    execute 'revoke all on function ' || r.f || ' from public';
+    if exists (select 1 from pg_roles where rolname = 'anon') then execute 'grant execute on function ' || r.f || ' to anon'; end if;
+    if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'grant execute on function ' || r.f || ' to authenticated'; end if;
+  end loop;
+end $$;
+
+-- Odśwież cache API Supabase (PostgREST).
+notify pgrst, 'reload schema';

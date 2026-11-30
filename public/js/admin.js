@@ -1,4 +1,4 @@
-/* Kasynko – panel administratora. */
+/* Diabełskie Kasyno – panel administratora. */
 'use strict';
 
 (() => {

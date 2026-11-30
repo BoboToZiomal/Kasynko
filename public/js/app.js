@@ -1,4 +1,4 @@
-/* Kasynko – rdzeń aplikacji: API, routing, układ strony, strona główna, konto. */
+/* Diabełskie Kasyno – rdzeń aplikacji: połączenie z bazą, routing, układ strony, strona główna, konto. */
 'use strict';
 
 const App = (() => {
@@ -40,6 +40,7 @@ const App = (() => {
     cog: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
     list: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
     plus: svg('<path d="M12 5v14M5 12h14"/>'),
+    rocket: svg('<path d="M3 20l5-5M4 21l2-2M3 17l4-4"/><path d="M9 15l-2-2c2-6 7-10 14-10 0 7-4 12-10 14z"/><circle cx="15" cy="9" r="1.6"/>'),
   };
 
   /** Żeton kalcyjny – ikona waluty. */
@@ -47,15 +48,19 @@ const App = (() => {
     return `<svg viewBox="0 0 24 24" aria-label="ŻK"><circle cx="12" cy="12" r="11" fill="#5fb8ff"/><circle cx="12" cy="12" r="11" fill="none" stroke="#1475e1" stroke-width="1.5"/><circle cx="12" cy="12" r="7.6" fill="#eaf6ff"/><circle cx="12" cy="12" r="9.3" fill="none" stroke="#eaf6ff" stroke-width="1.4" stroke-dasharray="2.2 2.4"/><text x="12" y="15.4" text-anchor="middle" font-size="9" font-weight="800" font-family="Rubik,Arial,sans-serif" fill="#1475e1">Ca</text></svg>`;
   }
 
+  /** Logo: żeton z diabelskimi rogami i widłami. */
   function logoSvg() {
     return `<svg viewBox="0 0 40 40" aria-hidden="true">
-      <circle cx="20" cy="20" r="18" fill="#1475e1"/>
-      <circle cx="20" cy="20" r="18" fill="none" stroke="#fff" stroke-width="3.5" stroke-dasharray="5 4.4"/>
-      <circle cx="20" cy="20" r="11.5" fill="#0f212e"/>
-      <path d="M20 11.5l2.4 5 5.4.7-4 3.8 1 5.4L20 23.8l-4.8 2.6 1-5.4-4-3.8 5.4-.7z" fill="#f6c544"/>
+      <path d="M8.5 13 C5 8 5.5 3.5 7.5 1.5 C8 6 10 8.5 13.5 9.5z" fill="#ff3b55"/>
+      <path d="M31.5 13 C35 8 34.5 3.5 32.5 1.5 C32 6 30 8.5 26.5 9.5z" fill="#ff3b55"/>
+      <circle cx="20" cy="22" r="16.5" fill="#d1153a"/>
+      <circle cx="20" cy="22" r="16.5" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="4.6 4"/>
+      <circle cx="20" cy="22" r="10.5" fill="#140d1e"/>
+      <path d="M20 15.5v13M15.6 16.5v3.2a4.4 4.4 0 0 0 8.8 0v-3.2M15.6 16.5l-1 1.4M24.4 16.5l1 1.4M20 15.5l-1 1.4M20 15.5l1 1.4" stroke="#f6c544" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>`;
   }
-  const logo = () => `<a href="#/" class="logo">${logoSvg()}<span class="logo-text">Kasynko</span></a>`;
+  const BRAND = 'Diabełskie Kasyno';
+  const logo = () => `<a href="#/" class="logo">${logoSvg()}<span class="logo-text">Diabełskie <span>Kasyno</span></span></a>`;
 
   // ───────────────────────── pomocnicze ─────────────────────────
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -79,18 +84,78 @@ const App = (() => {
   }
   const dateTime = (ts) => new Date(ts).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
+  // ───────────────────────── połączenie z bazą (Supabase RPC) ─────────────────────────
+  // Strona jest statyczna (GitHub Pages). Cała logika gier i kont działa w bazie Supabase
+  // jako funkcje dk_* – przeglądarka tylko je wywołuje, więc nie da się oszukać wyniku.
+  const CFG = window.DK_CONFIG || {};
+  const configured = () => /^https?:\/\//.test(CFG.supabaseUrl || '') && !!CFG.supabaseKey;
+
+  const session = {
+    mem: null,
+    get() { try { return localStorage.getItem('dk.token') ?? this.mem; } catch { return this.mem; } },
+    set(t) { this.mem = t; try { if (t) localStorage.setItem('dk.token', t); else localStorage.removeItem('dk.token'); } catch { /* brak dostępu */ } },
+  };
+
+  // Mapowanie ścieżek aplikacji na funkcje w bazie.
+  const ROUTES = [
+    [/^\/auth\/login$/, (m, b) => ['dk_login', { p_username: b.username, p_password: b.password }]],
+    [/^\/auth\/register$/, (m, b) => ['dk_register', { p_username: b.username, p_password: b.password }]],
+    [/^\/auth\/logout$/, () => ['dk_logout', {}]],
+    [/^\/me$/, () => ['dk_me', {}]],
+    [/^\/me\/password$/, (m, b) => ['dk_change_password', { p_old: b.oldPassword, p_new: b.newPassword }]],
+    [/^\/bonus\/daily$/, () => ['dk_daily_bonus', {}]],
+    [/^\/config$/, () => ['dk_config', {}]],
+    [/^\/lobby$/, () => ['dk_lobby', {}]],
+    [/^\/leaderboard$/, () => ['dk_leaderboard', {}]],
+    [/^\/history$/, () => ['dk_history', {}]],
+    [/^\/games\/roulette\/spin$/, (m, b) => ['dk_roulette_spin', { p_bets: b.bets }]],
+    [/^\/games\/dice\/roll$/, (m, b) => ['dk_dice_roll', { p_amount: b.amount, p_target: b.target, p_mode: b.mode }]],
+    [/^\/games\/slots\/spin$/, (m, b) => ['dk_slots_spin', { p_amount: b.amount }]],
+    [/^\/games\/blackjack$/, () => ['dk_bj_state', {}]],
+    [/^\/games\/blackjack\/deal$/, (m, b) => ['dk_bj_deal', { p_amount: b.amount }]],
+    [/^\/games\/blackjack\/action$/, (m, b) => ['dk_bj_action', { p_action: b.action }]],
+    [/^\/games\/crash$/, () => ['dk_crash_status', {}]],
+    [/^\/games\/crash\/start$/, (m, b) => ['dk_crash_start', { p_amount: b.amount, p_auto: b.auto ?? null }]],
+    [/^\/games\/crash\/cashout$/, () => ['dk_crash_cashout', {}]],
+    [/^\/admin\/stats$/, () => ['dk_admin_stats', {}]],
+    [/^\/admin\/users$/, (m, b) => (b === undefined ? ['dk_admin_users', {}]
+      : ['dk_admin_create_user', { p_username: b.username, p_password: b.password, p_is_admin: !!b.isAdmin }])],
+    [/^\/admin\/users\/(\d+)\/balance$/, (m, b) => ['dk_admin_balance', { p_user_id: +m[1], p_mode: b.mode, p_amount: b.amount, p_note: b.note ?? null }]],
+    [/^\/admin\/users\/(\d+)\/flags$/, (m, b) => ['dk_admin_flags', { p_user_id: +m[1], p_is_admin: b.isAdmin ?? null, p_is_blocked: b.isBlocked ?? null }]],
+    [/^\/admin\/users\/(\d+)\/password$/, (m, b) => ['dk_admin_password', { p_user_id: +m[1], p_password: b.password }]],
+    [/^\/admin\/transactions(?:\?user=(\d+))?$/, (m) => ['dk_admin_transactions', { p_user_id: m[1] ? +m[1] : null }]],
+    [/^\/admin\/bets(?:\?user=(\d+))?$/, (m) => ['dk_admin_bets', { p_user_id: m[1] ? +m[1] : null }]],
+    [/^\/admin\/settings$/, (m, b) => ['dk_admin_settings', { p_settings: b?.settings ?? null }]],
+  ];
+
   async function api(path, body) {
-    const opts = body === undefined ? {} : {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    };
-    const res = await fetch('/api' + path, opts);
-    let data = {};
+    const route = ROUTES.find(([re]) => re.test(path));
+    if (!route) throw new Error('Nieznana operacja: ' + path);
+    const [fn, args] = route[1](path.match(route[0]), body);
+    const headers = { 'Content-Type': 'application/json', apikey: CFG.supabaseKey };
+    if (String(CFG.supabaseKey).startsWith('eyJ')) headers.Authorization = 'Bearer ' + CFG.supabaseKey;
+    let res;
+    try {
+      res = await fetch(CFG.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, {
+        method: 'POST', headers, body: JSON.stringify({ p_token: session.get(), ...args }),
+      });
+    } catch {
+      throw new Error('Brak połączenia z bazą danych. Sprawdź internet i spróbuj ponownie.');
+    }
+    let data = null;
     try { data = await res.json(); } catch { /* brak treści */ }
     if (!res.ok) {
-      if (res.status === 401 && state.user) { state.user = null; renderChrome(); }
-      throw new Error(data.error || `Błąd (${res.status})`);
+      if (res.status === 401) {
+        session.set(null);
+        if (state.user) { state.user = null; renderChrome(); }
+      }
+      if (res.status === 404 && data?.code === 'PGRST202') throw new Error('Baza nie jest skonfigurowana – uruchom plik supabase/schema.sql w Supabase.');
+      throw new Error(data?.message || `Błąd (${res.status})`);
     }
-    return data;
+    if (data && data.error) throw new Error(data.error);
+    if (data && data.token) session.set(data.token);
+    if (fn === 'dk_logout') session.set(null);
+    return data ?? {};
   }
 
   function toast(msg, type = '') {
@@ -202,7 +267,7 @@ const App = (() => {
   function responsibleModal() {
     openModal({
       title: 'Graj odpowiedzialnie', icon: I.heart,
-      body: `<p>Kasynko to prywatna zabawa dla znajomych. Żetony kalcyjne to waluta w grze — ich umowna wartość (1 ŻK = ${pln(100)}) służy tylko do porównań.</p>
+      body: `<p>${BRAND} to prywatna zabawa dla znajomych. Żetony kalcyjne to waluta w grze — ich umowna wartość (1 ŻK = ${pln(100)}) służy tylko do porównań.</p>
         <ul class="muted" style="padding-left:18px;line-height:1.7">
           <li>Każda gra ma przewagę kasyna — na dłuższą metę kasyno wygrywa.</li>
           <li>Wyniki losuje serwer, nie da się ich przewidzieć.</li>
@@ -307,7 +372,18 @@ const App = (() => {
     return `<svg viewBox="0 0 100 100">${die(36, 58, -16, [[-9, -9], [0, 0], [9, 9]])}${die(66, 38, 14, [[-9, -9], [9, -9], [-9, 9], [9, 9], [0, 0]])}</svg>`;
   }
 
+  function crashArt() {
+    return `<svg viewBox="0 0 100 100">
+      <path d="M10 88 L10 14 M10 88 L92 88" stroke="#ffffff55" stroke-width="2"/>
+      <path d="M12 86 C40 84 58 72 70 50 C76 38 80 28 84 18 L84 86 Z" fill="#ffd54a33"/>
+      <path d="M12 86 C40 84 58 72 70 50 C76 38 80 28 84 18" stroke="#ffd54a" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M78 6 C75 1 76 -2 77 -3 C78 1 80 3 82 4z M90 6 C93 1 92 -2 91 -3 C90 1 88 3 86 4z" fill="#ff3b55" transform="translate(0 8)"/>
+      <circle cx="84" cy="20" r="8" fill="#ff3b55" stroke="#fff" stroke-width="2"/>
+      <path d="M80 19 l2 1.5 M88 19 l-2 1.5 M81 23 q3 2.5 6 0" stroke="#140d1e" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`;
+  }
+
   const GAMES = [
+    { id: 'crash', name: 'Crash', sub: 'Wypłać na czas', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
     { id: 'roulette', name: 'Ruletka', sub: 'Europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
     { id: 'blackjack', name: 'Blackjack', sub: '3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
@@ -322,7 +398,7 @@ const App = (() => {
         <div class="t-badge">${logoSvg()}</div>
         <div class="illu">${g.art()}</div>
         <div class="t-title">${esc(g.name)}</div>
-        <div class="t-sub">Kasynko · ${esc(g.sub)}</div>
+        <div class="t-sub">${esc(g.sub)}</div>
         <div class="play-ov"><span>${I.play}</span></div>
       </div>
       <div class="tile-meta"><i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś</div>
@@ -346,7 +422,7 @@ const App = (() => {
         <button class="icon-btn" id="nav-close" aria-label="Menu">${I.menu}</button>
         <a class="icon-btn ${r === '' ? 'active' : ''}" href="#/" aria-label="Strona główna">${I.home}</a>
         <a class="icon-btn ${r === 'roulette' ? 'active' : ''}" href="#/roulette" aria-label="Ruletka">${I.roulette}</a>
-        <a class="icon-btn ${r === 'blackjack' ? 'active' : ''}" href="#/blackjack" aria-label="Blackjack">${I.spade}</a>
+        <a class="icon-btn ${r === 'crash' ? 'active' : ''}" href="#/crash" aria-label="Crash">${I.rocket}</a>
       </div>
       <nav class="side-group">
         ${link('', 'casino', 'Kasyno', `<span class="chev">${I.right}</span>`)}
@@ -391,7 +467,7 @@ const App = (() => {
       <button id="m-menu">${I.menu}<span>Menu</span></button>
       <a href="#/" class="${r === '' ? 'active' : ''}">${I.casino}<span>Kasyno</span></a>
       <a href="#/roulette" class="${r === 'roulette' ? 'active' : ''}">${I.roulette}<span>Ruletka</span></a>
-      <a href="#/blackjack" class="${r === 'blackjack' ? 'active' : ''}">${I.spade}<span>Blackjack</span></a>
+      <a href="#/crash" class="${r === 'crash' ? 'active' : ''}">${I.rocket}<span>Crash</span></a>
       ${u ? `<a href="#/profile" class="${r === 'profile' ? 'active' : ''}">${I.user}<span>Profil</span></a>`
           : `<button id="m-login">${I.user}<span>Zaloguj</span></button>`}`;
 
@@ -460,8 +536,10 @@ const App = (() => {
 
   // ───────────────────────── strona główna ─────────────────────────
   const SLIDES = [
-    { tag: '#WITAJ', title: 'Kasyno tylko dla znajomych. Graj o żetony kalcyjne!', cta: 'Zagraj teraz', href: '#/roulette',
-      big: '1 ŻK<br>= 0,50 zł', bg: 'radial-gradient(circle at 75% 40%, #6a3cf5 0%, #3a1fa0 30%, #1a0f55 60%, #0e0830 100%)' },
+    { tag: '#WITAJ W PIEKLE', title: 'Diabełskie Kasyno — tylko dla znajomych. Graj o żetony kalcyjne!', cta: 'Zagraj teraz', href: '#/roulette',
+      big: '1 ŻK<br>= 0,50 zł', bg: 'radial-gradient(circle at 75% 40%, #d1153a 0%, #7a1050 32%, #2a0b3a 62%, #0e0818 100%)' },
+    { tag: '#NOWOŚĆ', title: 'Crash — wypłać, zanim diabeł wysadzi mnożnik!', cta: 'Zagraj w Crash', href: '#/crash',
+      big: '×100?', bg: 'radial-gradient(circle at 70% 45%, #ff7a1a 0%, #b5179e 38%, #3a0b4e 66%, #0e0818 100%)' },
     { tag: '#BONUS', title: 'Odbieraj darmowe żetony codziennie!', cta: 'Sprawdź', href: '#/promotions',
       big: 'BONUS<br>CO 24H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #0e0830 100%)' },
     { tag: '#BLACKJACK', title: 'Pokonaj krupiera — blackjack płaci 3 do 2', cta: 'Usiądź przy stole', href: '#/blackjack',
@@ -497,12 +575,12 @@ const App = (() => {
       <section class="section">
         <div class="cat-cards">
           <a class="cat-card" href="#/roulette">
-            <div class="cc-art" style="--cc-bg:linear-gradient(135deg,#1a6be0,#4fa3ff)"><h3>Stoły</h3>${wheelArt()}</div>
+            <div class="cc-art" style="--cc-bg:linear-gradient(135deg,#0b6b45,#1fbf75)"><h3>Stoły</h3>${wheelArt()}</div>
             <div class="cc-foot">${I.casino}Ruletka i Blackjack<span class="right"><i class="dot"></i><b id="online-n">–</b> online</span></div>
           </a>
-          <a class="cat-card" href="#/slots">
-            <div class="cc-art" style="--cc-bg:linear-gradient(135deg,#6a3cf5,#c2185b)"><h3>Losowe</h3>${slotsArt()}</div>
-            <div class="cc-foot">${I.slots}Automat i Kości<span class="right">${I.flame}gorące</span></div>
+          <a class="cat-card" href="#/crash">
+            <div class="cc-art" style="--cc-bg:linear-gradient(135deg,#4a0a5e,#d1153a)"><h3>Losowe</h3>${crashArt()}</div>
+            <div class="cc-foot">${I.rocket}Crash, Automat i Kości<span class="right">${I.flame}gorące</span></div>
           </a>
         </div>
       </section>
@@ -702,6 +780,7 @@ const App = (() => {
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
     if (b.game === 'blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
+    if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }
   const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', bet: 'Zakład', win: 'Wygrana' };
@@ -750,6 +829,26 @@ const App = (() => {
     $('#pf-logout').onclick = logout;
   }
 
+  // ───────────────────────── ekran konfiguracji ─────────────────────────
+  function setupView() {
+    state.config = { chipValuePln: 0.5, vipLevels: [] };
+    renderChrome();
+    $('.top-actions')?.remove();
+    $('#view').innerHTML = `
+      <h1 class="page-title">${I.cog}Pierwsze uruchomienie</h1>
+      <div class="card" style="max-width:760px;line-height:1.7">
+        <p>Strona działa, ale nie jest jeszcze połączona z bazą danych. Wystarczy to zrobić raz (ok. 5 minut):</p>
+        <ol style="padding-left:20px">
+          <li>Załóż darmowe konto na <b>supabase.com</b> i utwórz nowy projekt.</li>
+          <li>W projekcie otwórz <b>SQL Editor</b> → <b>New query</b>, wklej całą zawartość pliku <code>supabase/schema.sql</code> z repozytorium i kliknij <b>Run</b>.</li>
+          <li>Wejdź w <b>Project Settings → API</b> (lub <b>Data API / API Keys</b>) i skopiuj <b>Project URL</b> oraz klucz <b>publishable</b> (dawniej <b>anon public</b>).</li>
+          <li>Na GitHubie edytuj plik <code>public/config.js</code> i wklej te dwie wartości. Zapisz (commit) — po minucie strona się odświeży.</li>
+          <li>Wejdź na stronę i załóż konto. <b>Pierwsze konto automatycznie zostaje administratorem.</b></li>
+        </ol>
+        <p class="muted" style="font-size:14px">Klucz publishable/anon jest publiczny z założenia — można go bezpiecznie trzymać w repozytorium. Nigdy nie wklejaj klucza <b>secret / service_role</b>.</p>
+      </div>`;
+  }
+
   // ───────────────────────── start ─────────────────────────
   async function start() {
     route('', homeView);
@@ -758,12 +857,15 @@ const App = (() => {
     route('leaderboard', leaderboardView);
     route('history', historyView);
     route('profile', profileView);
+    if (!configured()) { setupView(); return; }
     try {
       const [config, me] = await Promise.all([api('/config'), api('/me')]);
       state.config = config;
       state.user = me.user;
     } catch (e) {
-      $('#view').innerHTML = `<div class="card">Nie udało się połączyć z serwerem: ${esc(e.message)}</div>`;
+      renderChrome();
+      $('#view').innerHTML = `<div class="card"><h3>Nie udało się połączyć z bazą danych</h3><p class="muted">${esc(e.message)}</p>
+        <button class="btn btn-blue" onclick="location.reload()">Spróbuj ponownie</button></div>`;
       return;
     }
     window.addEventListener('hashchange', render);
@@ -773,6 +875,6 @@ const App = (() => {
   return {
     state, I, api, toast, openModal, authModal, walletModal, setUser, showBalance, requireLogin,
     route, onLeave, render, start, coin, logoSvg, fmt, amt, pln, esc, ago, dateTime, $, $$,
-    GAMES, gameName, colorOf, numChip, TX_TYPES, betDesc,
+    GAMES, gameName, colorOf, numChip, TX_TYPES, betDesc, BRAND,
   };
 })();
