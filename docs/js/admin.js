@@ -515,10 +515,11 @@
     body().innerHTML = `
       <form id="st" class="card" style="max-width:560px">
         ${num('startBalance', 'Żetony na start dla nowego konta', 'ŻK')}
+        ${num('hourlyBonus', 'Bonus godzinny (stały, bez mnożnika VIP)', 'ŻK · 0 = wyłączony')}
         ${num('dailyBonus', 'Bonus dzienny (podstawa)', 'ŻK · 0 = wyłączony')}
         ${num('weeklyBonus', 'Bonus tygodniowy (podstawa)', 'ŻK · 0 = wyłączony')}
         ${num('monthlyBonus', 'Bonus miesięczny (podstawa)', 'ŻK · 0 = wyłączony')}
-        <p class="muted" style="font-size:13px;margin:-4px 0 14px">Gracz dostaje podstawę × mnożnik swojego poziomu VIP (od ×1 do ×12).</p>
+        <p class="muted" style="font-size:13px;margin:-4px 0 14px">Przy bonusie dziennym, tygodniowym i miesięcznym gracz dostaje podstawę × mnożnik swojego poziomu VIP (od ×1 do ×12). Bonus godzinny jest taki sam dla wszystkich.</p>
         ${num('minBet', 'Minimalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('maxBet', 'Maksymalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('chipValuePln', 'Umowna wartość 1 ŻK', 'zł', '0.01')}
@@ -555,7 +556,7 @@
       e.preventDefault();
       const f = e.target;
       const payload = {};
-      for (const k of ['startBalance', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
+      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
       payload.loansEnabled = f.loansEnabled.checked;
       payload.requireApproval = f.requireApproval.checked;
       payload.registrationOpen = f.registrationOpen.checked;
