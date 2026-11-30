@@ -30,7 +30,9 @@ const Games = (() => {
       let v = Number(input.value) || 0;
       v = b.dataset.x === 'half' ? v / 2 : v * 2;
       const { minBet, maxBet } = limitsFor(key);
-      v = Math.min(maxBet, Math.max(minBet, Math.round(v * 100) / 100));
+      // górna granica: limit gry, a u zalogowanego gracza także jego saldo
+      const cap = state.user ? Math.min(maxBet, Math.floor(state.user.balance) / 100) : maxBet;
+      v = Math.max(minBet, Math.min(cap, Math.round(v * 100) / 100));
       input.value = v;
       upd();
     }));
@@ -504,8 +506,20 @@ const Games = (() => {
     ro.observe(board);
     onLeave(() => ro.disconnect());
 
+    /** Ile żetonów (w setnych ŻK) można jeszcze dołożyć na stół: limit gry i saldo gracza. */
+    const room = () => {
+      const capByLimit = Math.round(limitsFor('roulette').maxBet * 100);
+      const cap = state.user ? Math.min(capByLimit, state.user.balance) : capByLimit;
+      return cap - total();
+    };
+    const tooMuch = () => toast(state.user && state.user.balance < Math.round(limitsFor('roulette').maxBet * 100)
+      ? 'Nie masz więcej żetonów do postawienia' : `Maksymalna łączna stawka w ruletce to ${fmt(limitsFor('roulette').maxBet * 100)} ŻK`, 'err');
     const place = (key, amount) => {
       if (spinning) return;
+      if (amount > 0 && amount > room()) {
+        if (room() <= 0) return tooMuch();
+        amount = room();                 // dołóż tyle, ile jeszcze można
+      }
       clearWin();
       bets.set(key, (bets.get(key) || 0) + amount);
       if (bets.get(key) <= 0) bets.delete(key);
@@ -546,7 +560,8 @@ const Games = (() => {
     };
     $('#r-clear').onclick = () => { if (!spinning) { bets.clear(); historyStack.length = 0; clearWin(); drawBets(); } };
     $('#r-double').onclick = () => {
-      if (spinning) return;
+      if (spinning || !bets.size) return;
+      if (total() > room()) return tooMuch();   // podwojenie przekroczyłoby saldo lub limit
       for (const [k, v] of bets) { bets.set(k, v * 2); historyStack.push([k, v]); }
       drawBets();
     };
