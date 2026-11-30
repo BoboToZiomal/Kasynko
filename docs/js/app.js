@@ -129,9 +129,17 @@ const App = (() => {
     [/^\/games\/blackjack$/, () => ['dk_bj_state', {}]],
     [/^\/games\/blackjack\/deal$/, (m, b) => ['dk_bj_deal', { p_amount: b.amount }]],
     [/^\/games\/blackjack\/action$/, (m, b) => ['dk_bj_action', { p_action: b.action }]],
-    [/^\/games\/crash$/, () => ['dk_crash_status', {}]],
-    [/^\/games\/crash\/start$/, (m, b) => ['dk_crash_start', { p_amount: b.amount, p_auto: b.auto ?? null }]],
-    [/^\/games\/crash\/cashout$/, () => ['dk_crash_cashout', {}]],
+    [/^\/live\/roulette$/, () => ['dk_lr_state', {}]],
+    [/^\/live\/roulette\/bet$/, (m, b) => ['dk_lr_bet', { p_bets: b.bets }]],
+    [/^\/live\/roulette\/clear$/, () => ['dk_lr_clear', {}]],
+    [/^\/live\/crash$/, () => ['dk_cr_state', {}]],
+    [/^\/live\/crash\/bet$/, (m, b) => ['dk_cr_bet', { p_amount: b.amount, p_auto: b.auto ?? null }]],
+    [/^\/live\/crash\/cashout$/, () => ['dk_cr_cashout', {}]],
+    [/^\/live\/crash\/cancel$/, () => ['dk_cr_cancel', {}]],
+    [/^\/live\/blackjack$/, () => ['dk_mbj_state', {}]],
+    [/^\/live\/blackjack\/bet$/, (m, b) => ['dk_mbj_bet', { p_amount: b.amount }]],
+    [/^\/live\/blackjack\/cancel$/, () => ['dk_mbj_cancel', {}]],
+    [/^\/live\/blackjack\/action$/, (m, b) => ['dk_mbj_action', { p_action: b.action }]],
     [/^\/games\/mines$/, () => ['dk_mines_state', {}]],
     [/^\/games\/mines\/start$/, (m, b) => ['dk_mines_start', { p_amount: b.amount, p_mines: b.mines }]],
     [/^\/games\/mines\/reveal$/, (m, b) => ['dk_mines_reveal', { p_tile: b.tile }]],
@@ -146,6 +154,7 @@ const App = (() => {
     [/^\/admin\/users\/(\d+)\/balance$/, (m, b) => ['dk_admin_balance', { p_user_id: +m[1], p_mode: b.mode, p_amount: b.amount, p_note: b.note ?? null }]],
     [/^\/admin\/users\/(\d+)\/flags$/, (m, b) => ['dk_admin_flags', { p_user_id: +m[1], p_is_admin: b.isAdmin ?? null, p_is_blocked: b.isBlocked ?? null }]],
     [/^\/admin\/users\/(\d+)\/approve$/, (m, b) => ['dk_admin_approve', { p_user_id: +m[1], p_approve: !!b.approve }]],
+    [/^\/admin\/users\/(\d+)\/delete$/, (m) => ['dk_admin_delete_user', { p_user_id: +m[1] }]],
     [/^\/admin\/users\/(\d+)\/access$/, (m) => ['dk_admin_access', { p_user_id: +m[1] }]],
     [/^\/admin\/users\/(\d+)\/password$/, (m, b) => ['dk_admin_password', { p_user_id: +m[1], p_password: b.password }]],
     [/^\/admin\/transactions(?:\?user=(\d+))?$/, (m) => ['dk_admin_transactions', { p_user_id: m[1] ? +m[1] : null }]],
@@ -157,7 +166,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_crash_status', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access']);
+    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -463,11 +472,13 @@ const App = (() => {
   }
 
   const GAMES = [
-    { id: 'crash', name: 'Crash', sub: 'Wypłać na czas', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
+    { id: 'crash', name: 'Crash', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
     { id: 'mines', name: 'Miny', sub: 'Kryształy i bomby', cat: 'random', bg: 'linear-gradient(165deg,#2ec4b6 0%,#13808a 55%,#0b3f4e 100%)', art: minesArt, icon: 'bomb' },
     { id: 'tower', name: 'Wieża', sub: 'Diabelska wspinaczka', cat: 'random', bg: 'linear-gradient(165deg,#a78bfa 0%,#6d28d9 55%,#2e1065 100%)', art: towerArt, icon: 'tower' },
-    { id: 'roulette', name: 'Ruletka', sub: 'Europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
-    { id: 'blackjack', name: 'Blackjack', sub: '3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
+    { id: 'live_roulette', name: 'Ruletka Live', sub: 'Na żywo · z innymi', cat: 'table', bg: 'linear-gradient(165deg,#ff8a3d 0%,#e0234e 50%,#6b0d3a 100%)', art: wheelArt, icon: 'roulette' },
+    { id: 'roulette', name: 'Ruletka', sub: 'Solo · europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
+    { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'spade' },
+    { id: 'blackjack', name: 'Blackjack', sub: 'Solo · 3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
     { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
   ];
@@ -888,16 +899,16 @@ const App = (() => {
   // ───────────────────────── historia ─────────────────────────
   function betDesc(b) {
     const d = b.details || {};
-    if (b.game === 'roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
+    if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
-    if (b.game === 'blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
+    if (b.game === 'blackjack' || b.game === 'live_blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
     if (b.game === 'mines') return `${d.mines} ${d.mines === 1 ? 'mina' : d.mines < 5 ? 'miny' : 'min'} · ${d.safe} ${d.safe === 1 ? 'kryształ' : d.safe > 1 && d.safe < 5 ? 'kryształy' : 'kryształów'}${d.hit !== null && d.hit !== undefined ? ' · trafiona bomba' : ''}`;
     if (b.game === 'tower') return `${esc(Games.TOWER_DIFFS[d.difficulty]?.name ?? d.difficulty)} · piętro ${d.level}/9${b.payout === 0 ? ' · czaszka' : ''}`;
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }
-  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', bet: 'Zakład', win: 'Wygrana' };
+  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu' };
 
   function historyView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć historię.</div>'; return; }

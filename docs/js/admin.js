@@ -28,7 +28,38 @@
     };
     $$('#ad-tabs button').forEach((b) => (b.onclick = () => show(b.dataset.t)));
     show(tab);
+    refreshPendingBadge();
   });
+
+  /** Liczba kont czekających na akceptację – plakietka na zakładce „Gracze”. */
+  async function refreshPendingBadge() {
+    try {
+      const { users: list } = await api('/admin/users');
+      const n = list.filter((u) => u.is_approved === false).length;
+      const tabBtn = $('#ad-tabs [data-t="users"]');
+      if (tabBtn) tabBtn.innerHTML = `${I.users}Gracze${n ? ` <span class="tab-count">${n}</span>` : ''}`;
+    } catch { /* ignoruj */ }
+  }
+
+  async function approveUser(u, approve) {
+    if (!approve && !confirm(`Odrzucić i usunąć konto ${u.username}?`)) return false;
+    try {
+      await api(`/admin/users/${u.id}/approve`, { approve });
+      toast(approve ? `Zaakceptowano konto ${u.username} – dostało żetony powitalne` : `Usunięto konto ${u.username}`, 'ok');
+      return true;
+    } catch (e) { toast(e.message, 'err'); return false; }
+  }
+
+  async function deleteUser(u) {
+    const typed = prompt(`Usunąć NA ZAWSZE konto ${u.username} razem z saldem i historią gier?\nWpisz nazwę konta, aby potwierdzić:`);
+    if (typed === null) return false;
+    if (typed.trim().toLowerCase() !== u.username.toLowerCase()) { toast('Nazwa się nie zgadza – konto nie zostało usunięte', 'err'); return false; }
+    try {
+      await api(`/admin/users/${u.id}/delete`, {});
+      toast(`Usunięto konto ${u.username}`, 'ok');
+      return true;
+    } catch (e) { toast(e.message, 'err'); return false; }
+  }
 
   const body = () => $('#ad-body');
   const signed = (c) => `<span class="${c >= 0 ? 'pos' : 'neg'}">${c >= 0 ? '+' : ''}${fmt(c)}</span>`;
@@ -90,6 +121,7 @@
           <td class="num">${u.rounds}</td>
           <td class="muted">${u.last_seen ? ago(u.last_seen) : '–'}</td>
           <td><div class="row-actions">
+            ${u.is_approved === false ? `<button class="btn btn-green btn-sm" data-a="approve" data-id="${u.id}">Akceptuj</button>` : ''}
             <button class="btn btn-green btn-sm" data-a="balance" data-id="${u.id}">${I.wallet}Żetony</button>
             <button class="btn btn-sm" data-a="more" data-id="${u.id}">Więcej</button>
           </div></td></tr>`;
@@ -100,13 +132,7 @@
     $('#u-add').onclick = addUserModal;
     $$('[data-p]', body()).forEach((b) => (b.onclick = async () => {
       const u = list.find((x) => x.id === +b.dataset.id);
-      const approve = b.dataset.p === '1';
-      if (!approve && !confirm(`Odrzucić i usunąć konto ${u.username}?`)) return;
-      try {
-        await api(`/admin/users/${u.id}/approve`, { approve });
-        toast(approve ? `Zaakceptowano konto ${u.username}` : `Usunięto konto ${u.username}`, 'ok');
-        users();
-      } catch (e) { toast(e.message, 'err'); }
+      if (await approveUser(u, b.dataset.p === '1')) { users(); refreshPendingBadge(); }
     }));
     $('#u-rows').onclick = (e) => {
       const b = e.target.closest('[data-a]');
@@ -114,6 +140,7 @@
       const u = list.find((x) => x.id === +b.dataset.id);
       if (b.dataset.a === 'balance') balanceModal(u);
       if (b.dataset.a === 'more') moreModal(u);
+      if (b.dataset.a === 'approve') approveUser(u, true).then((ok) => { if (ok) { users(); refreshPendingBadge(); } });
     };
   }
 
@@ -183,6 +210,8 @@
           <button class="btn btn-sm" data-a="admin" ${self ? 'disabled' : ''}>${I.shield}${u.is_admin ? 'Odbierz admina' : 'Nadaj admina'}</button>
           <button class="btn btn-sm ${u.is_blocked ? '' : 'btn-red'}" data-a="block" ${self ? 'disabled' : ''}>${u.is_blocked ? 'Odblokuj konto' : 'Zablokuj konto'}</button>
           <button class="btn btn-sm" data-a="pass">${I.key}Ustaw nowe hasło</button>
+          ${u.is_approved === false ? '<button class="btn btn-green btn-sm" data-a="approve">Akceptuj konto</button>' : ''}
+          <button class="btn btn-sm btn-ghost" data-a="delete" ${self || u.is_admin ? 'disabled title="Nie można usunąć administratora"' : ''} style="margin-left:auto;color:#ff8aa2">Usuń konto</button>
         </div>
         <form id="m-pass" class="hidden" style="display:flex;gap:8px;margin-bottom:16px">
           <input class="input" name="p" type="text" minlength="4" placeholder="Nowe hasło (min. 4 znaki)" required>
@@ -203,6 +232,9 @@
           try { await api(`/admin/users/${u.id}/flags`, { isBlocked: !u.is_blocked }); toast('Zapisano', 'ok'); close(); users(); } catch (e) { toast(e.message, 'err'); }
         };
         modal.querySelector('[data-a="pass"]').onclick = () => $('#m-pass', modal).classList.toggle('hidden');
+        const ap = modal.querySelector('[data-a="approve"]');
+        if (ap) ap.onclick = async () => { if (await approveUser(u, true)) { close(); users(); refreshPendingBadge(); } };
+        modal.querySelector('[data-a="delete"]').onclick = async () => { if (await deleteUser(u)) { close(); users(); refreshPendingBadge(); } };
         $('#m-pass', modal).onsubmit = async (e) => {
           e.preventDefault();
           try { await api(`/admin/users/${u.id}/password`, { password: e.target.p.value }); toast('Hasło zmienione', 'ok'); e.target.classList.add('hidden'); } catch (ex) { toast(ex.message, 'err'); }
