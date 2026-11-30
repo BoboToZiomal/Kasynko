@@ -3,7 +3,8 @@
 'use strict';
 
 const Sound = (() => {
-  let ctx = null, master = null, noiseBuf = null;
+  let ctx = null, master = null, bus = null, noiseBuf = null;
+  let base = 0;                                          // przesunięcie w czasie dla Sound.later
   let enabled = true;
   try { enabled = localStorage.getItem('dk.sound') !== 'off'; } catch { /* brak dostępu */ }
 
@@ -16,12 +17,20 @@ const Sound = (() => {
       master.gain.value = 0.5;
       const comp = ctx.createDynamicsCompressor();          // łagodzi nakładające się dźwięki
       master.connect(comp); comp.connect(ctx.destination);
+      newBus();
     }
     if (ctx.state === 'suspended') ctx.resume();
     return ctx;
   }
   // Przeglądarki pozwalają na dźwięk dopiero po geście użytkownika.
   ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => ac(), { capture: true, passive: true }));
+
+  /** Osobna szyna – Sound.cancel() odcina zaplanowane dźwięki (np. po wyjściu z gry). */
+  function newBus() {
+    if (bus) { try { bus.disconnect(); } catch { /* już odłączona */ } }
+    bus = ctx.createGain();
+    bus.connect(master);
+  }
 
   function noise() {
     if (noiseBuf) return noiseBuf;
@@ -34,7 +43,7 @@ const Sound = (() => {
 
   /** Ton: częstotliwość, czas, opcje (kształt fali, głośność, opóźnienie, poślizg, filtr). */
   function tone(freq, dur, o = {}) {
-    const t = ctx.currentTime + (o.delay || 0);
+    const t = ctx.currentTime + base + (o.delay || 0);
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = o.type || 'sine';
@@ -50,13 +59,13 @@ const Sound = (() => {
       f.type = 'lowpass'; f.frequency.value = o.filter;
       osc.connect(f); node = f;
     }
-    node.connect(g); g.connect(master);
+    node.connect(g); g.connect(bus);
     osc.start(t); osc.stop(t + dur + 0.05);
   }
 
   /** Szum przefiltrowany – szelest kart, toczenie kulki, wybuch. */
   function hiss(dur, o = {}) {
-    const t = ctx.currentTime + (o.delay || 0);
+    const t = ctx.currentTime + base + (o.delay || 0);
     const src = ctx.createBufferSource();
     src.buffer = noise();
     src.loop = true;
@@ -71,7 +80,7 @@ const Sound = (() => {
     g.gain.exponentialRampToValueAtTime(vol, t + (o.attack ?? 0.01));
     if (o.sustain) g.gain.setValueAtTime(vol, t + dur * o.sustain);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f); f.connect(g); g.connect(master);
+    src.connect(f); f.connect(g); g.connect(bus);
     src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.05);
   }
 
@@ -82,11 +91,11 @@ const Sound = (() => {
       tone(2300, 0.05, { type: 'triangle', vol: 0.12 });
       tone(1700, 0.07, { type: 'triangle', vol: 0.1, delay: 0.035 });
     },
-    card: () => {                                        // rozdanie karty
-      hiss(0.17, { freq: 2400, slideTo: 1100, q: 0.6, vol: 0.32, attack: 0.02 });
-      tone(150, 0.07, { vol: 0.12, delay: 0.12 });
+    card: () => {                                        // rozdanie karty – cichy, krótki szelest
+      hiss(0.11, { freq: 2800, slideTo: 1600, q: 0.7, vol: 0.11, attack: 0.008 });
+      tone(190, 0.045, { vol: 0.035, delay: 0.085 });
     },
-    flip: () => hiss(0.09, { freq: 3600, q: 0.9, vol: 0.25 }),
+    flip: () => hiss(0.07, { freq: 3600, q: 0.9, vol: 0.12 }),
     win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, { type: 'triangle', vol: 0.17, delay: i * 0.09 })),
     bigwin: () => {
       [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.28, { type: 'triangle', vol: 0.17, delay: i * 0.08 }));
@@ -98,8 +107,26 @@ const Sound = (() => {
     },
     push: () => { tone(660, 0.12, { type: 'triangle', vol: 0.13 }); tone(660, 0.14, { type: 'triangle', vol: 0.13, delay: 0.16 }); },
     tick: (v = 1) => { tone(3000, 0.015, { type: 'square', vol: 0.035 * v, filter: 5000 }); hiss(0.012, { freq: 6000, vol: 0.06 * v }); },
-    spin: () => hiss(4.2, { freq: 950, slideTo: 420, q: 0.4, vol: 0.1, attack: 0.3, sustain: 0.6 }),   // toczenie kulki
-    ballDrop: () => [0, 0.11, 0.19, 0.25].forEach((d, i) => tone(2500 - i * 180, 0.025, { type: 'square', vol: 0.05, delay: d, filter: 4000 })),
+    /** Kulka toczy się po drewnianym torze: gęste, drobne stuknięcia, które z prędkością kulki rzedną i cichną. */
+    roll: (ms = 7200) => {
+      const T = ms / 1000, end = T * 0.6;              // po 60% czasu kulka spada z toru na przegródki
+      let t = 0.06;
+      while (t < end) {
+        const u = t / T, sp = (1 - u) * (1 - u);       // prędkość kulki (jak w animacji)
+        const v = 0.35 + 0.65 * sp;
+        tone(2300 + Math.random() * 900, 0.016, { type: 'triangle', vol: 0.05 * v, delay: t, attack: 0.002 });
+        if (Math.random() < 0.5) hiss(0.01, { freq: 4200, q: 2, vol: 0.035 * v, delay: t + 0.004, attack: 0.002 });
+        t += 1 / (9 + 36 * sp) * (0.8 + Math.random() * 0.4);
+      }
+    },
+    fret: (v = 1) => {                                   // kulka uderza w przegródkę
+      tone(1500 + Math.random() * 700, 0.03, { type: 'triangle', vol: 0.11 * v, attack: 0.002 });
+      hiss(0.014, { freq: 3800, q: 1.5, vol: 0.07 * v, attack: 0.002 });
+    },
+    ballDrop: () => [0, 0.12, 0.21, 0.27, 0.31].forEach((d, i) => {   // kulka wpada do kieszeni i się uspokaja
+      tone(1700 - i * 120, 0.03, { type: 'triangle', vol: 0.1 * (1 - i * 0.17), delay: d, attack: 0.002 });
+      hiss(0.012, { freq: 3500, q: 1.5, vol: 0.05 * (1 - i * 0.17), delay: d, attack: 0.002 });
+    }),
     reelStart: () => hiss(0.4, { freq: 1500, slideTo: 3500, q: 0.6, vol: 0.12 }),
     reelStop: () => { tone(120, 0.1, { vol: 0.3 }); hiss(0.05, { freq: 1400, vol: 0.12 }); },
     dice: () => {
@@ -131,11 +158,21 @@ const Sound = (() => {
       if (!enabled || !S[name]) return;
       const a = ac();
       if (!a) return;
-      if (name === 'tick') { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; }
+      if (name === 'tick' || name === 'fret') { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; }
       try { S[name](...args); } catch { /* dźwięk nie jest krytyczny */ }
     },
     /** Dźwięk z opóźnieniem w ms (np. do animacji rozdawania kart). */
-    later(ms, name, ...args) { if (enabled) setTimeout(() => this.play(name, ...args), ms); },
+    later(ms, name, ...args) {
+      if (!enabled || !S[name]) return;
+      const a = ac();
+      if (!a) return;
+      if (a.state !== 'running') { setTimeout(() => this.play(name, ...args), ms); return; }
+      // planowanie zegarem audio: równe odstępy, bez kumulacji dźwięków po powrocie do karty przeglądarki
+      base = Math.max(0, ms) / 1000;
+      try { S[name](...args); } catch { /* dźwięk nie jest krytyczny */ } finally { base = 0; }
+    },
+    /** Ucisza dźwięki zaplanowane na później (wywoływane przy zmianie strony). */
+    cancel() { if (ctx && bus) newBus(); },
     get enabled() { return enabled; },
     toggle() {
       enabled = !enabled;

@@ -529,7 +529,7 @@
     const getBet = G.wireBet(view, 'mb-bet', 'live_blackjack');
     const betBtn = $('#mb-betbtn'), cancelBtn = $('#mb-cancel'), leaveBtn = $('#mb-leave');
     const actBtns = $$('.bj-actions [data-a]'), stage = $('#mb-stage'), seatsEl = $('#mb-seats');
-    let st = null, busy = false, shown = { round: null, dealer: 0, hidden: false, hands: {} }, poppedRound = null, myTurnKey = null;
+    let st = null, busy = false, shown = { dealer: 0, hidden: false, hands: {} }, poppedRound = null, myTurnKey = null;
 
     const seated = () => st && st.mySeat != null;
     const bettingOpen = () => st && (st.phase === 'waiting' || st.phase === 'betting');
@@ -576,9 +576,11 @@
     }
 
     function draw() {
-      if (shown.round !== st.roundNo || st.phase === 'waiting' || st.phase === 'betting') {
-        if (shown.round !== st.roundNo) shown = { round: st.roundNo, dealer: 0, hidden: false, hands: {} };
-      }
+      // Nowe rozdanie poznajemy po kartach krupiera (numer rundy zmienia się już przy wynikach,
+      // więc nie nadaje się do tego – inaczej karty "rozdawały się" drugi raz razem z dźwiękiem).
+      const d = st.dealer.cards;
+      if (!d.length || d.length < shown.dealer || (shown.d0 && d[0] !== shown.d0)) shown = { dealer: 0, hidden: false, hands: {} };
+      shown.d0 = d[0] || null;
       const k = { n: 0 };
       const seatsHtml = [];
       for (let n = 1; n <= st.maxSeats; n++) {
@@ -634,6 +636,15 @@
         : `${I.spade}<span><b>Kliknij wolne miejsce</b> przy stole, aby usiąść.</span>`;
     }
 
+    // Odpowiedzi mogą wrócić w innej kolejności (odpytywanie + ruch gracza). Starszy stan cofnąłby karty
+    // i animacja z dźwiękiem rozdania odtworzyłaby się drugi raz – dlatego stosujemy tylko najnowszy.
+    let reqNo = 0, appliedNo = 0;
+    const load = async (path, body) => {
+      const no = ++reqNo;
+      const r = await fetchState(path, body);
+      if (no > appliedNo) { appliedNo = no; apply(r); }
+    };
+
     function apply(r) {
       st = r;
       syncUser(r.user);
@@ -653,12 +664,12 @@
       }
     }
 
-    poller(async () => { if (!busy) apply(await fetchState('/live/blackjack')); }, 1000, connError($('#mb-status .ls-text')));
+    poller(async () => { if (!busy) await load('/live/blackjack'); }, 1000, connError($('#mb-status .ls-text')));
 
     async function act(path, body, sound) {
       if (busy) return;
       busy = true; setButtons();
-      try { apply(await fetchState(path, body)); if (sound) Sound.play(sound); } catch (e) { toast(e.message, 'err'); } finally { busy = false; if (st) setButtons(); }
+      try { await load(path, body); if (sound) Sound.play(sound); } catch (e) { toast(e.message, 'err'); } finally { busy = false; if (st) setButtons(); }
     }
     seatsEl.addEventListener('click', (e) => {
       const seat = e.target.closest('.mb-seat.joinable');
