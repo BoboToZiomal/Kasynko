@@ -825,3 +825,29 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 @media (max-width: 900px) {
   .mb-seats { grid-template-columns: repeat(5, minmax(96px, 1fr)); overflow-x: auto; padding-bottom: 6px; }
 }
+
+/* Blackjack Live: wybór miejsca, split, wyśrodkowane napisy */
+.mb-hint { display: flex; gap: 10px; align-items: center; background: var(--bg); border-radius: var(--radius); padding: 12px; font-size: 14px; color: var(--muted); }
+.mb-hint svg { width: 20px; height: 20px; color: var(--gold); flex: none; }
+.mb-hint b { color: var(--text); }
+button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
+.mb-seat.empty.joinable { cursor: pointer; border-color: rgba(246,197,68,.55); background: rgba(246,197,68,.06); transition: transform .12s, background .15s, border-color .15s; }
+.mb-seat.empty.joinable:hover { transform: translateY(-3px); background: rgba(246,197,68,.14); border-color: #f6c544; }
+.mb-free { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; width: 100%; }
+.mb-seat.joinable .mb-free { color: #ffe7a3; }
+.mb-free svg { width: 26px; height: 26px; }
+.mb-free small { font-size: 11px; opacity: .7; font-weight: 600; }
+.mb-wait { flex: 1; display: flex; align-items: center; justify-content: center; width: 100%; text-align: center; font-size: 12px; font-weight: 700; color: rgba(255,255,255,.55); }
+.mb-hands { display: flex; gap: 6px; justify-content: center; width: 100%; }
+.mb-hand { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border-radius: 10px; }
+.mb-hand.active { background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 2px rgba(246,197,68,.8); }
+.mb-hbet { font-size: 11px; font-weight: 700; color: rgba(255,255,255,.75); }
+.mb-seat.split .pcard { width: 42px; height: 60px; margin-left: -26px; border-radius: 6px; }
+.mb-seat.split .bj-cards { padding-left: 26px; min-height: 60px; }
+.mb-seat.split .pcard .c-tl, .mb-seat.split .pcard .c-br { font-size: 11px; left: 4px; }
+.mb-seat.split .pcard .c-br { left: auto; right: 4px; }
+.mb-seat.split .pcard .c-tl small, .mb-seat.split .pcard .c-br small { font-size: 10px; }
+.mb-seat.split .pcard .c-mid { font-size: 18px; }
+.mb-seat.split .bj-total { font-size: 11px; padding: 2px 7px; min-width: 0; }
+.mb-seat .bj-total { white-space: nowrap; font-size: 12px; padding: 3px 9px; }
+.mb-seat.split .bj-total { font-size: 10px; padding: 2px 6px; }

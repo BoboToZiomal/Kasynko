@@ -137,7 +137,7 @@ const App = (() => {
     [/^\/live\/crash\/cashout$/, () => ['dk_cr_cashout', {}]],
     [/^\/live\/crash\/cancel$/, () => ['dk_cr_cancel', {}]],
     [/^\/live\/blackjack$/, () => ['dk_mbj_state', {}]],
-    [/^\/live\/blackjack\/bet$/, (m, b) => ['dk_mbj_bet', { p_amount: b.amount }]],
+    [/^\/live\/blackjack\/bet$/, (m, b) => ['dk_mbj_bet', { p_amount: b.amount, p_seat: b.seat ?? null }]],
     [/^\/live\/blackjack\/cancel$/, () => ['dk_mbj_cancel', {}]],
     [/^\/live\/blackjack\/action$/, (m, b) => ['dk_mbj_action', { p_action: b.action }]],
     [/^\/games\/mines$/, () => ['dk_mines_state', {}]],
