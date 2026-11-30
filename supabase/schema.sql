@@ -231,6 +231,27 @@ alter table kasyno.mbj_seats add column if not exists active_hand int not null d
 alter table kasyno.mbj_seats alter column bet drop not null;
 alter table kasyno.mbj_seats add column if not exists last_seen timestamptz not null default now();
 
+create table if not exists kasyno.promo_codes (
+  code        text primary key,               -- zapisany wielkimi literami
+  amount      bigint not null check (amount > 0),
+  max_uses    int,                            -- null = bez limitu
+  uses        int not null default 0,
+  expires_at  timestamptz,                    -- null = bezterminowo
+  active      boolean not null default true,
+  note        text,
+  created_by  bigint,
+  created_at  timestamptz not null default now()
+);
+create table if not exists kasyno.promo_redemptions (
+  code        text not null references kasyno.promo_codes(code) on delete cascade,
+  user_id     bigint not null references kasyno.users(id) on delete cascade,
+  amount      bigint not null,
+  created_at  timestamptz not null default now(),
+  primary key (code, user_id)
+);
+alter table kasyno.users add column if not exists code_fails int not null default 0;
+alter table kasyno.users add column if not exists code_fail_at timestamptz;
+
 create table if not exists kasyno.settings (
   key   text primary key,
   value jsonb not null
@@ -245,6 +266,8 @@ alter table kasyno.bj_games enable row level security;
 alter table kasyno.crash_games enable row level security;
 alter table kasyno.settings enable row level security;
 alter table kasyno.access_log enable row level security;
+alter table kasyno.promo_codes enable row level security;
+alter table kasyno.promo_redemptions enable row level security;
 alter table kasyno.lr_rounds enable row level security;
 alter table kasyno.lr_bets enable row level security;
 alter table kasyno.cr_rounds enable row level security;
@@ -2072,6 +2095,78 @@ begin
   return public.dk_mbj_state(p_token, p_table);
 end $$;
 
+-- ═══════════════════════════ KODY PROMOCYJNE ═══════════════════════════
+create or replace function kasyno.norm_code(p text) returns text
+language sql immutable set search_path = '' as $$ select upper(btrim(coalesce(p, ''))) $$;
+
+/** Gracz wpisuje kod. Błędny kod zwraca {error} (bez wyjątku), żeby licznik prób się zapisał. */
+create or replace function public.dk_redeem_code(p_token text default null, p_code text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); c kasyno.promo_codes; code text := kasyno.norm_code(p_code); exists_code boolean;
+begin
+  if not u.is_approved then perform kasyno.fail('Twoje konto czeka na akceptację administratora'); end if;
+  if u.code_fails >= 10 and u.code_fail_at > now() - interval '10 minutes' then
+    return jsonb_build_object('error', 'Za dużo błędnych kodów. Spróbuj ponownie za kilka minut.');
+  end if;
+  if code = '' then perform kasyno.fail('Wpisz kod'); end if;
+  select * into c from kasyno.promo_codes where promo_codes.code = kasyno.norm_code(p_code) for update;
+  exists_code := found;
+  if not exists_code or not c.active then
+    update kasyno.users set
+      code_fails = case when code_fail_at > now() - interval '10 minutes' then code_fails + 1 else 1 end,
+      code_fail_at = now()
+    where id = u.id;
+    return jsonb_build_object('error', case when exists_code then 'Ten kod jest nieaktywny' else 'Nie ma takiego kodu' end);
+  end if;
+  if c.expires_at is not null and c.expires_at < now() then perform kasyno.fail('Ten kod już wygasł'); end if;
+  if c.max_uses is not null and c.uses >= c.max_uses then perform kasyno.fail('Ten kod został już wykorzystany maksymalną liczbę razy'); end if;
+  if exists (select 1 from kasyno.promo_redemptions r where r.code = c.code and r.user_id = u.id) then
+    perform kasyno.fail('Ten kod został już przez Ciebie użyty');
+  end if;
+  insert into kasyno.promo_redemptions(code, user_id, amount) values (c.code, u.id, c.amount);
+  update kasyno.promo_codes set uses = uses + 1 where promo_codes.code = c.code;
+  update kasyno.users set code_fails = 0 where id = u.id;
+  perform kasyno.adjust(u.id, c.amount, 'code', 'Kod promocyjny ' || c.code, null);
+  return jsonb_build_object('ok', true, 'code', c.code, 'amount', c.amount, 'user', kasyno.user_json(u.id));
+end $$;
+
+create or replace function public.dk_admin_codes(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  return jsonb_build_object('codes', coalesce((select jsonb_agg(x order by x.created_at desc) from (
+    select c.code, c.amount, c.max_uses, c.uses, kasyno.ms(c.expires_at) expires_at, c.active, c.note,
+           kasyno.ms(c.created_at) created_at,
+           coalesce((select jsonb_agg(jsonb_build_object('username', u.username, 'at', kasyno.ms(r.created_at)) order by r.created_at desc)
+                     from kasyno.promo_redemptions r join kasyno.users u on u.id = r.user_id where r.code = c.code), '[]'::jsonb) used_by
+    from kasyno.promo_codes c) x), '[]'::jsonb));
+end $$;
+
+/** Dodanie lub zmiana kodu (kwota w ŻK, limit użyć – null = bez limitu, data wygaśnięcia – null = bezterminowo). */
+create or replace function public.dk_admin_code_save(p_token text default null, p_code text default null, p_amount numeric default null,
+  p_max_uses int default null, p_expires_at timestamptz default null, p_active boolean default true, p_note text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token); code text := kasyno.norm_code(p_code); amt bigint := kasyno.cents(p_amount);
+begin
+  if code !~ '^[A-Z0-9_-]{3,32}$' then perform kasyno.fail('Kod: 3–32 znaki – litery A–Z, cyfry, _ lub -'); end if;
+  if amt <= 0 then perform kasyno.fail('Kwota kodu musi być większa od zera'); end if;
+  if p_max_uses is not null and p_max_uses < 1 then perform kasyno.fail('Limit użyć musi być co najmniej 1 (puste = bez limitu)'); end if;
+  insert into kasyno.promo_codes(code, amount, max_uses, expires_at, active, note, created_by)
+  values (code, amt, p_max_uses, p_expires_at, coalesce(p_active, true), nullif(left(coalesce(p_note, ''), 200), ''), a.id)
+  on conflict on constraint promo_codes_pkey do update set amount = excluded.amount, max_uses = excluded.max_uses,
+    expires_at = excluded.expires_at, active = excluded.active, note = excluded.note;
+  return public.dk_admin_codes(p_token);
+end $$;
+
+create or replace function public.dk_admin_code_delete(p_token text default null, p_code text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  delete from kasyno.promo_codes where code = kasyno.norm_code(p_code);
+  if not found then perform kasyno.fail('Nie ma takiego kodu'); end if;
+  return public.dk_admin_codes(p_token);
+end $$;
+
 -- ═══════════════════════════ API: panel administratora ═══════════════════════════
 create or replace function public.dk_admin_stats(p_token text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -2085,7 +2180,7 @@ begin
     'totalPaid', coalesce(sum(payout), 0),
     'houseProfit', coalesce(sum(bet) - sum(payout), 0),
     'rounds', count(*),
-    'minted', (select coalesce(sum(amount), 0) from kasyno.transactions where type in ('admin', 'start', 'bonus')),
+    'minted', (select coalesce(sum(amount), 0) from kasyno.transactions where type in ('admin', 'start', 'bonus', 'code')),
     'perGame', coalesce((select jsonb_agg(g) from (
         select game, count(*) rounds, sum(bet) bet, sum(payout) payout from kasyno.bets group by game order by count(*) desc) g), '[]'::jsonb))
   into r from kasyno.bets;

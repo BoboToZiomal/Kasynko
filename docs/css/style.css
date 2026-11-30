@@ -895,3 +895,15 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Kody promocyjne */
+.code-form .label { display: flex; align-items: center; gap: 8px; justify-content: flex-start; margin-bottom: 8px; }
+.code-form .label svg { width: 18px; height: 18px; color: var(--gold); }
+.code-row { display: flex; gap: 8px; }
+.code-row .input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: 1px; }
+.code-card { margin-bottom: 14px; }
+.code-admin h3 { display: flex; align-items: center; gap: 8px; }
+.code-admin h3 svg { width: 18px; height: 18px; color: var(--gold); }
+.code-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.code-txt { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1px; color: var(--gold); }
+@media (max-width: 640px) { .code-grid { grid-template-columns: 1fr; } }
