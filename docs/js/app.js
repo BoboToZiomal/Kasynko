@@ -40,6 +40,8 @@ const App = (() => {
     cog: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
     list: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
     plus: svg('<path d="M12 5v14M5 12h14"/>'),
+    sound: svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'),
+    mute: svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>'),
     bomb: svg('<circle cx="10" cy="14" r="7"/><path d="M15 9l2-2M17 7c1-2 3-3 5-1"/>'),
     tower: svg('<path d="M6 21V9l2-2V3h2v2h4V3h2v4l2 2v12z"/><path d="M10 21v-4a2 2 0 0 1 4 0v4M10 11h4"/>'),
     rocket: svg('<path d="M3 20l5-5M4 21l2-2M3 17l4-4"/><path d="M9 15l-2-2c2-6 7-10 14-10 0 7-4 12-10 14z"/><circle cx="15" cy="9" r="1.6"/>'),
@@ -137,7 +139,9 @@ const App = (() => {
     [/^\/live\/crash\/cashout$/, () => ['dk_cr_cashout', {}]],
     [/^\/live\/crash\/cancel$/, () => ['dk_cr_cancel', {}]],
     [/^\/live\/blackjack$/, () => ['dk_mbj_state', {}]],
-    [/^\/live\/blackjack\/bet$/, (m, b) => ['dk_mbj_bet', { p_amount: b.amount, p_seat: b.seat ?? null }]],
+    [/^\/live\/blackjack\/sit$/, (m, b) => ['dk_mbj_sit', { p_seat: b.seat ?? null }]],
+    [/^\/live\/blackjack\/bet$/, (m, b) => ['dk_mbj_bet', { p_amount: b.amount }]],
+    [/^\/live\/blackjack\/leave$/, () => ['dk_mbj_leave', {}]],
     [/^\/live\/blackjack\/cancel$/, () => ['dk_mbj_cancel', {}]],
     [/^\/live\/blackjack\/action$/, (m, b) => ['dk_mbj_action', { p_action: b.action }]],
     [/^\/games\/mines$/, () => ['dk_mines_state', {}]],
@@ -219,6 +223,7 @@ const App = (() => {
   function toast(msg, type = '') {
     const el = document.createElement('div');
     el.className = `toast ${type}`;
+    if (type === 'err') Sound.play('error');
     el.textContent = msg;
     $('#toasts').append(el);
     setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; }, 3200);
@@ -327,6 +332,7 @@ const App = (() => {
     try {
       const r = await api('/bonus/' + kind, {});
       setUser(r.user);
+      Sound.play('bonus');
       toast(`Odebrano ${BONUS_NAMES[kind].toLowerCase()}: ${fmt(r.amount)} ŻK`, 'ok');
       if (state.route === 'promotions') render();
     } catch (e) { toast(e.message, 'err'); }
@@ -560,12 +566,14 @@ const App = (() => {
           <button class="wallet-btn" id="wallet-btn">${I.wallet}<span>Portfel</span></button>
         </div>
         <div class="top-actions">
+          <button class="icon-btn" id="sound-btn" aria-label="Dźwięk" title="${Sound.enabled ? 'Wycisz dźwięki' : 'Włącz dźwięki'}">${Sound.enabled ? I.sound : I.mute}</button>
           <a class="icon-btn hide-sm" href="#/leaderboard" aria-label="Ranking">${I.trophy}</a>
           <div class="user-menu">
             <button class="icon-btn" id="user-btn" aria-label="Konto">${I.user}</button>
           </div>
         </div>` : `
         <div class="top-actions">
+          <button class="icon-btn" id="sound-btn" aria-label="Dźwięk" title="${Sound.enabled ? 'Wycisz dźwięki' : 'Włącz dźwięki'}">${Sound.enabled ? I.sound : I.mute}</button>
           <button class="btn btn-outline-orange" id="login-btn">Zaloguj się</button>
           <button class="btn btn-grad hide-sm" id="register-btn">Zarejestruj się</button>
         </div>`}`;
@@ -578,6 +586,8 @@ const App = (() => {
       ${u ? `<a href="#/profile" class="${r === 'profile' ? 'active' : ''}">${I.user}<span>Profil</span></a>`
           : `<button id="m-login">${I.user}<span>Zaloguj</span></button>`}`;
 
+    const sb = $('#sound-btn');
+    if (sb) sb.onclick = () => { Sound.toggle(); sb.innerHTML = Sound.enabled ? I.sound : I.mute; sb.title = Sound.enabled ? 'Wycisz dźwięki' : 'Włącz dźwięki'; };
     const toggleNav = () => document.body.classList.toggle('nav-open');
     $('#burger').onclick = toggleNav;
     $('#nav-close').onclick = () => document.body.classList.remove('nav-open');
@@ -638,6 +648,7 @@ const App = (() => {
     const view = $('#view');
     view.innerHTML = '';
     window.scrollTo(0, 0);
+    view.classList.remove('view-in'); void view.offsetWidth; view.classList.add('view-in');   // płynne wejście podstrony
     (routes[state.route])(view);
   }
 

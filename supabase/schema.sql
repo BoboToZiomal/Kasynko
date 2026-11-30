@@ -227,6 +227,9 @@ alter table kasyno.mbj_seats add column if not exists h1_done boolean not null d
 alter table kasyno.mbj_seats add column if not exists result2 text;
 alter table kasyno.mbj_seats add column if not exists payout2 bigint;
 alter table kasyno.mbj_seats add column if not exists active_hand int not null default 1;
+-- zajęcie miejsca jest osobne od zakładu (bet = null → siedzi bez zakładu)
+alter table kasyno.mbj_seats alter column bet drop not null;
+alter table kasyno.mbj_seats add column if not exists last_seen timestamptz not null default now();
 
 create table if not exists kasyno.settings (
   key   text primary key,
@@ -949,7 +952,7 @@ declare hand text[]; acts text[] := array['hit', 'stand'];
 begin
   if g.phase <> 'player' then return '{}'; end if;
   hand := case when g.active = 1 then g.h1 else g.h2 end;
-  if cardinality(hand) = 2 and not (g.h2 is not null and left(hand[1], 1) = 'A') then acts := acts || 'double'::text; end if;
+  if cardinality(hand) = 2 then acts := acts || 'double'::text; end if;
   if g.h2 is null and cardinality(hand) = 2 and kasyno.bj_card_value(hand[1]) = kasyno.bj_card_value(hand[2]) then
     acts := acts || 'split'::text;
   end if;
@@ -1080,7 +1083,6 @@ begin
     g.h2 := g.h1[2:2]; g.h1 := g.h1[1:1]; g.bet2 := g.bet1;
     g.h1 := g.h1 || g.shoe[cardinality(g.shoe)]; g.shoe := trim_array(g.shoe, 1);
     g.h2 := g.h2 || g.shoe[cardinality(g.shoe)]; g.shoe := trim_array(g.shoe, 1);
-    if left(g.h1[1], 1) = 'A' then g.done1 := true; g.done2 := true; end if;
     if (kasyno.bj_total(g.h1)).total = 21 then g.done1 := true; end if;
     if (kasyno.bj_total(g.h2)).total = 21 then g.done2 := true; end if;
   else
@@ -1772,7 +1774,7 @@ declare t kasyno.mbj_table; s kasyno.mbj_seats; dt int; dbj boolean; i int; hand
 begin
   select * into t from kasyno.mbj_table where id = p_tid;
   -- krupier dobiera, jeśli jest jeszcze jakaś „żywa” ręka (nie fura i nie blackjack)
-  if exists (select 1 from kasyno.mbj_seats where table_id = p_tid and (
+  if exists (select 1 from kasyno.mbj_seats where table_id = p_tid and bet is not null and (
        ((kasyno.bj_total(cards)).total <= 21 and not (cards2 is null and kasyno.bj_is_bj(cards)))
        or (cards2 is not null and (kasyno.bj_total(cards2)).total <= 21))) then
     while (kasyno.bj_total(t.dealer)).total < 17 loop
@@ -1782,7 +1784,7 @@ begin
   end if;
   dt := (kasyno.bj_total(t.dealer)).total;
   dbj := kasyno.bj_is_bj(t.dealer);
-  for s in select * from kasyno.mbj_seats where table_id = p_tid order by user_id loop
+  for s in select * from kasyno.mbj_seats where table_id = p_tid and bet is not null order by user_id loop
     r1 := null; r2 := null; w1 := 0; w2 := 0;
     for i in 1..(case when s.cards2 is null then 1 else 2 end) loop
       hand := case when i = 1 then s.cards else s.cards2 end;
@@ -1818,7 +1820,7 @@ create or replace function kasyno.mbj_next_turn(p_tid int) returns void
 language plpgsql set search_path = '' as $$
 declare nxt int;
 begin
-  select min(seat) into nxt from kasyno.mbj_seats where table_id = p_tid and not done;
+  select min(seat) into nxt from kasyno.mbj_seats where table_id = p_tid and not done and bet is not null;
   if nxt is null then
     perform kasyno.mbj_finish(p_tid);
   else
@@ -1831,7 +1833,7 @@ create or replace function kasyno.mbj_deal(p_tid int) returns void
 language plpgsql set search_path = '' as $$
 declare v_shoe text[] := kasyno.bj_shoe(); s record; c text[]; v_dealer text[] := '{}'; i int;
 begin
-  for s in select seat from kasyno.mbj_seats where table_id = p_tid order by seat loop
+  for s in select seat from kasyno.mbj_seats where table_id = p_tid and bet is not null order by seat loop
     c := array[v_shoe[cardinality(v_shoe)], v_shoe[cardinality(v_shoe) - 1]];
     v_shoe := trim_array(v_shoe, 2);
     update kasyno.mbj_seats set cards = c, done = kasyno.bj_is_bj(c), h1_done = kasyno.bj_is_bj(c), doubled = false,
@@ -1842,7 +1844,7 @@ begin
   for i in 1..2 loop v_dealer := v_dealer || v_shoe[cardinality(v_shoe)]; v_shoe := trim_array(v_shoe, 1); end loop;
   update kasyno.mbj_table set shoe = v_shoe, dealer = v_dealer, updated_at = now() where id = p_tid;
   if kasyno.bj_is_bj(v_dealer) then
-    update kasyno.mbj_seats set done = true, h1_done = true where table_id = p_tid;
+    update kasyno.mbj_seats set done = true, h1_done = true where table_id = p_tid and bet is not null;
   end if;
   perform kasyno.mbj_next_turn(p_tid);
 end $$;
@@ -1854,7 +1856,7 @@ begin
   for i in 1..30 loop
     select * into t from kasyno.mbj_table where id = p_tid;
     if t.phase = 'betting' and now() >= t.deadline then
-      if exists (select 1 from kasyno.mbj_seats where table_id = p_tid) then
+      if exists (select 1 from kasyno.mbj_seats where table_id = p_tid and bet is not null) then
         perform kasyno.mbj_deal(p_tid);
       else
         update kasyno.mbj_table set phase = 'waiting', deadline = null where id = p_tid;
@@ -1863,12 +1865,16 @@ begin
       update kasyno.mbj_seats set done = true where table_id = p_tid and seat = t.turn_seat;   -- czas minął: „Stój”
       perform kasyno.mbj_next_turn(p_tid);
     elsif t.phase = 'results' and now() >= t.deadline then
-      delete from kasyno.mbj_seats where table_id = p_tid;
+      update kasyno.mbj_seats set bet = null, cards = '{}', doubled = false, done = false, h1_done = false, result = null, payout = null,
+             cards2 = null, bet2 = null, doubled2 = false, done2 = false, result2 = null, payout2 = null, active_hand = 1
+      where table_id = p_tid;
       update kasyno.mbj_table set phase = 'waiting', dealer = '{}', shoe = '{}', turn_seat = null, deadline = null where id = p_tid;
     else
       exit;
     end if;
   end loop;
+  -- gracze bez zakładu, którzy zamknęli stronę (brak aktywności 90 s), zwalniają miejsce
+  delete from kasyno.mbj_seats where table_id = p_tid and bet is null and last_seen < now() - interval '90 seconds';
 end $$;
 
 create or replace function public.dk_mbj_state(p_token text default null, p_table int default 1)
@@ -1882,7 +1888,10 @@ begin
   uid := kasyno.session_uid(p_token);
   hidden := t.phase = 'playing';
   select * into my from kasyno.mbj_seats where table_id = p_table and user_id = uid;
-  if t.phase = 'playing' and my.seat is not null and my.seat = t.turn_seat then
+  if my.seat is not null then
+    update kasyno.mbj_seats set last_seen = now() where table_id = p_table and seat = my.seat;
+  end if;
+  if t.phase = 'playing' and my.seat is not null and my.bet is not null and my.seat = t.turn_seat then
     acts := '["hit","stand"]';
     hand := case when my.active_hand = 2 then my.cards2 else my.cards end;
     dbl := case when my.active_hand = 2 then my.doubled2 else my.doubled end;
@@ -1894,37 +1903,37 @@ begin
   end if;
   return jsonb_build_object(
     'now', kasyno.now_ms(), 'table', p_table, 'phase', t.phase, 'roundNo', t.round_no,
-    'deadline', kasyno.ms(t.deadline), 'turnSeat', t.turn_seat, 'maxSeats', 5, 'mySeat', my.seat,
+    'deadline', kasyno.ms(t.deadline), 'turnSeat', t.turn_seat, 'maxSeats', 5, 'mySeat', my.seat, 'myBet', my.bet,
     'dealer', jsonb_build_object(
       'cards', case when hidden and cardinality(t.dealer) > 0 then jsonb_build_array(t.dealer[1], '??') else to_jsonb(t.dealer) end,
       'total', case when cardinality(t.dealer) = 0 then 0 when hidden then (kasyno.bj_total(t.dealer[1:1])).total else (kasyno.bj_total(t.dealer)).total end),
     'seats', coalesce((select jsonb_agg(x order by x.seat) from (
         select s.seat, u.username, (s.user_id = uid) mine, s.bet, s.payout, s.done, s.active_hand "activeHand",
-               jsonb_build_array(
+               (s.bet is not null) "hasBet",
+               case when s.bet is null then '[]'::jsonb else jsonb_build_array(
                  jsonb_build_object('cards', to_jsonb(s.cards), 'total', (kasyno.bj_total(s.cards)).total, 'soft', (kasyno.bj_total(s.cards)).soft,
                                     'bet', s.bet, 'doubled', s.doubled, 'done', s.h1_done or s.done, 'result', s.result,
                                     'payout', case when s.cards2 is null then s.payout else s.payout - coalesce(s.payout2, 0) end))
                || case when s.cards2 is not null then jsonb_build_array(
                  jsonb_build_object('cards', to_jsonb(s.cards2), 'total', (kasyno.bj_total(s.cards2)).total, 'soft', (kasyno.bj_total(s.cards2)).soft,
                                     'bet', s.bet2, 'doubled', s.doubled2, 'done', s.done2 or s.done, 'result', s.result2, 'payout', s.payout2))
-                  else '[]'::jsonb end hands
+                  else '[]'::jsonb end end hands
         from kasyno.mbj_seats s join kasyno.users u on u.id = s.user_id where s.table_id = p_table) x), '[]'::jsonb),
     'actions', acts,
     'user', case when uid is not null then kasyno.user_json(uid) end);
 end $$;
 
-create or replace function public.dk_mbj_bet(p_token text default null, p_amount numeric default null, p_table int default 1, p_seat int default null)
+/** Zajęcie miejsca przy stole (bez zakładu). Można usiąść w każdej chwili – zagrasz od następnego rozdania. */
+create or replace function public.dk_mbj_sit(p_token text default null, p_table int default 1, p_seat int default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare t kasyno.mbj_table; u kasyno.users; bet bigint := kasyno.cents(p_amount); free int;
+declare u kasyno.users; free int;
 begin
   perform kasyno.mp_lock();
   perform kasyno.mbj_tick(p_table);
-  select * into t from kasyno.mbj_table where id = p_table;
-  if not found then perform kasyno.fail('Nie ma takiego stołu'); end if;
-  if t.phase not in ('waiting', 'betting') then perform kasyno.fail('Rozdanie trwa – usiądź w następnej rundzie'); end if;
+  if not exists (select 1 from kasyno.mbj_table where id = p_table) then perform kasyno.fail('Nie ma takiego stołu'); end if;
   u := kasyno.auth(p_token);
   if exists (select 1 from kasyno.mbj_seats where table_id = p_table and user_id = u.id) then
-    perform kasyno.fail('Już siedzisz przy stole w tym rozdaniu');
+    perform kasyno.fail('Już siedzisz przy tym stole');
   end if;
   if p_seat is not null then
     if p_seat < 1 or p_seat > 5 then perform kasyno.fail('Nie ma takiego miejsca'); end if;
@@ -1935,30 +1944,70 @@ begin
   else
     select min(g) into free from generate_series(1, 5) g
     where not exists (select 1 from kasyno.mbj_seats where table_id = p_table and seat = g);
-    if free is null then perform kasyno.fail('Stół jest pełny – poczekaj na następne rozdanie'); end if;
+    if free is null then perform kasyno.fail('Stół jest pełny'); end if;
   end if;
-  perform kasyno.validate_stake(bet, 'live_blackjack');
-  perform kasyno.take_bet(u.id, bet, 'live_blackjack');
-  insert into kasyno.mbj_seats(table_id, seat, user_id, bet) values (p_table, free, u.id, bet);
+  insert into kasyno.mbj_seats(table_id, seat, user_id, bet) values (p_table, free, u.id, null);
+  return public.dk_mbj_state(p_token, p_table);
+end $$;
+
+/** Zakład gracza, który już siedzi przy stole. Pierwszy zakład uruchamia 10 s odliczania. */
+create or replace function public.dk_mbj_bet(p_token text default null, p_amount numeric default null, p_table int default 1)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare t kasyno.mbj_table; u kasyno.users; v_bet bigint := kasyno.cents(p_amount); s kasyno.mbj_seats;
+begin
+  perform kasyno.mp_lock();
+  perform kasyno.mbj_tick(p_table);
+  select * into t from kasyno.mbj_table where id = p_table;
+  if not found then perform kasyno.fail('Nie ma takiego stołu'); end if;
+  u := kasyno.auth(p_token);
+  select * into s from kasyno.mbj_seats where table_id = p_table and user_id = u.id;
+  if not found then perform kasyno.fail('Najpierw zajmij miejsce przy stole'); end if;
+  if t.phase not in ('waiting', 'betting') then perform kasyno.fail('Rozdanie trwa – postawisz w następnym'); end if;
+  if s.bet is not null then perform kasyno.fail('Zakład na to rozdanie już postawiony'); end if;
+  perform kasyno.validate_stake(v_bet, 'live_blackjack');
+  perform kasyno.take_bet(u.id, v_bet, 'live_blackjack');
+  update kasyno.mbj_seats set bet = v_bet, done = false, last_seen = now() where table_id = p_table and seat = s.seat;
   if t.phase = 'waiting' then
     update kasyno.mbj_table set phase = 'betting', deadline = now() + interval '10 seconds', updated_at = now() where id = p_table;
   end if;
   return public.dk_mbj_state(p_token, p_table);
 end $$;
 
+/** Wycofanie zakładu przed rozdaniem (miejsce zostaje). */
 create or replace function public.dk_mbj_cancel(p_token text default null, p_table int default 1)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare t kasyno.mbj_table; u kasyno.users; amt bigint;
+declare t kasyno.mbj_table; u kasyno.users; s kasyno.mbj_seats;
 begin
   perform kasyno.mp_lock();
   perform kasyno.mbj_tick(p_table);
   select * into t from kasyno.mbj_table where id = p_table;
   if t.phase not in ('waiting', 'betting') then perform kasyno.fail('Rozdanie już trwa – nie można wycofać zakładu'); end if;
   u := kasyno.auth(p_token);
-  delete from kasyno.mbj_seats where table_id = p_table and user_id = u.id returning bet into amt;
-  if amt is null then perform kasyno.fail('Nie siedzisz przy stole'); end if;
-  perform kasyno.refund(u.id, amt, 'live_blackjack');
-  if not exists (select 1 from kasyno.mbj_seats where table_id = p_table) then
+  select * into s from kasyno.mbj_seats where table_id = p_table and user_id = u.id;
+  if not found or s.bet is null then perform kasyno.fail('Nie masz zakładu do wycofania'); end if;
+  update kasyno.mbj_seats set bet = null where table_id = p_table and seat = s.seat;
+  perform kasyno.refund(u.id, s.bet, 'live_blackjack');
+  if not exists (select 1 from kasyno.mbj_seats where table_id = p_table and bet is not null) then
+    update kasyno.mbj_table set phase = 'waiting', deadline = null where id = p_table;
+  end if;
+  return public.dk_mbj_state(p_token, p_table);
+end $$;
+
+/** Wstanie od stołu. Zakład przed rozdaniem wraca na konto; w trakcie rozdania trzeba je dokończyć. */
+create or replace function public.dk_mbj_leave(p_token text default null, p_table int default 1)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare t kasyno.mbj_table; u kasyno.users; s kasyno.mbj_seats;
+begin
+  perform kasyno.mp_lock();
+  perform kasyno.mbj_tick(p_table);
+  select * into t from kasyno.mbj_table where id = p_table;
+  u := kasyno.auth(p_token);
+  select * into s from kasyno.mbj_seats where table_id = p_table and user_id = u.id;
+  if not found then perform kasyno.fail('Nie siedzisz przy stole'); end if;
+  if s.bet is not null and t.phase = 'playing' then perform kasyno.fail('Dokończ rozdanie, zanim wstaniesz od stołu'); end if;
+  if s.bet is not null and t.phase in ('waiting', 'betting') then perform kasyno.refund(u.id, s.bet, 'live_blackjack'); end if;
+  delete from kasyno.mbj_seats where table_id = p_table and seat = s.seat;
+  if t.phase = 'betting' and not exists (select 1 from kasyno.mbj_seats where table_id = p_table and bet is not null) then
     update kasyno.mbj_table set phase = 'waiting', deadline = null where id = p_table;
   end if;
   return public.dk_mbj_state(p_token, p_table);
@@ -1974,7 +2023,7 @@ begin
   u := kasyno.auth(p_token);
   if t.phase <> 'playing' then perform kasyno.fail('Teraz nie można wykonać ruchu'); end if;
   select * into s from kasyno.mbj_seats where table_id = p_table and user_id = u.id;
-  if not found then perform kasyno.fail('Nie grasz w tym rozdaniu'); end if;
+  if not found or s.bet is null then perform kasyno.fail('Nie grasz w tym rozdaniu'); end if;
   if s.seat <> t.turn_seat then perform kasyno.fail('Poczekaj na swoją kolej'); end if;
   h := coalesce(s.active_hand, 1);
   hand := case when h = 2 then s.cards2 else s.cards end;
@@ -1992,7 +2041,6 @@ begin
     s.bet2 := s.bet; s.doubled2 := false; s.h1_done := false; s.done2 := false; s.active_hand := 1;
     s.cards := s.cards || t.shoe[cardinality(t.shoe)]; t.shoe := trim_array(t.shoe, 1);
     s.cards2 := s.cards2 || t.shoe[cardinality(t.shoe)]; t.shoe := trim_array(t.shoe, 1);
-    if left(s.cards[1], 1) = 'A' then s.h1_done := true; s.done2 := true; end if;   -- asy: po jednej karcie
     if (kasyno.bj_total(s.cards)).total = 21 then s.h1_done := true; end if;
     if (kasyno.bj_total(s.cards2)).total = 21 then s.done2 := true; end if;
   else

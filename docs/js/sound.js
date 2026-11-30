@@ -1,0 +1,147 @@
+/* Diabełskie Kasyno – dźwięki generowane w przeglądarce (Web Audio), bez plików audio.
+   Sound.play('card'), Sound.play('win') itd. Wyciszenie zapamiętywane w przeglądarce. */
+'use strict';
+
+const Sound = (() => {
+  let ctx = null, master = null, noiseBuf = null;
+  let enabled = true;
+  try { enabled = localStorage.getItem('dk.sound') !== 'off'; } catch { /* brak dostępu */ }
+
+  function ac() {
+    if (!ctx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      ctx = new C();
+      master = ctx.createGain();
+      master.gain.value = 0.5;
+      const comp = ctx.createDynamicsCompressor();          // łagodzi nakładające się dźwięki
+      master.connect(comp); comp.connect(ctx.destination);
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  // Przeglądarki pozwalają na dźwięk dopiero po geście użytkownika.
+  ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => ac(), { capture: true, passive: true }));
+
+  function noise() {
+    if (noiseBuf) return noiseBuf;
+    const len = ctx.sampleRate;
+    noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    return noiseBuf;
+  }
+
+  /** Ton: częstotliwość, czas, opcje (kształt fali, głośność, opóźnienie, poślizg, filtr). */
+  function tone(freq, dur, o = {}) {
+    const t = ctx.currentTime + (o.delay || 0);
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    if (o.slide) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.slide), t + dur);
+    const vol = o.vol ?? 0.2;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + (o.attack ?? 0.006));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let node = osc;
+    if (o.filter) {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.frequency.value = o.filter;
+      osc.connect(f); node = f;
+    }
+    node.connect(g); g.connect(master);
+    osc.start(t); osc.stop(t + dur + 0.05);
+  }
+
+  /** Szum przefiltrowany – szelest kart, toczenie kulki, wybuch. */
+  function hiss(dur, o = {}) {
+    const t = ctx.currentTime + (o.delay || 0);
+    const src = ctx.createBufferSource();
+    src.buffer = noise();
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = o.filterType || 'bandpass';
+    f.frequency.setValueAtTime(o.freq || 3000, t);
+    if (o.slideTo) f.frequency.exponentialRampToValueAtTime(o.slideTo, t + dur);
+    f.Q.value = o.q ?? 0.8;
+    const g = ctx.createGain();
+    const vol = o.vol ?? 0.2;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + (o.attack ?? 0.01));
+    if (o.sustain) g.gain.setValueAtTime(vol, t + dur * o.sustain);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.05);
+  }
+
+  const S = {
+    click: () => tone(880, 0.04, { type: 'triangle', vol: 0.07 }),
+    chip: () => {                                        // żeton na stole
+      hiss(0.035, { freq: 5200, q: 1.5, vol: 0.18 });
+      tone(2300, 0.05, { type: 'triangle', vol: 0.12 });
+      tone(1700, 0.07, { type: 'triangle', vol: 0.1, delay: 0.035 });
+    },
+    card: () => {                                        // rozdanie karty
+      hiss(0.17, { freq: 2400, slideTo: 1100, q: 0.6, vol: 0.32, attack: 0.02 });
+      tone(150, 0.07, { vol: 0.12, delay: 0.12 });
+    },
+    flip: () => hiss(0.09, { freq: 3600, q: 0.9, vol: 0.25 }),
+    win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, { type: 'triangle', vol: 0.17, delay: i * 0.09 })),
+    bigwin: () => {
+      [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.28, { type: 'triangle', vol: 0.17, delay: i * 0.08 }));
+      [0.5, 0.62, 0.74].forEach((d) => tone(2093, 0.25, { vol: 0.08, delay: d }));
+    },
+    lose: () => {
+      tone(330, 0.25, { type: 'sawtooth', vol: 0.08, filter: 900 });
+      tone(247, 0.4, { type: 'sawtooth', vol: 0.08, delay: 0.2, filter: 700 });
+    },
+    push: () => { tone(660, 0.12, { type: 'triangle', vol: 0.13 }); tone(660, 0.14, { type: 'triangle', vol: 0.13, delay: 0.16 }); },
+    tick: (v = 1) => { tone(3000, 0.015, { type: 'square', vol: 0.035 * v, filter: 5000 }); hiss(0.012, { freq: 6000, vol: 0.06 * v }); },
+    spin: () => hiss(4.2, { freq: 950, slideTo: 420, q: 0.4, vol: 0.1, attack: 0.3, sustain: 0.6 }),   // toczenie kulki
+    ballDrop: () => [0, 0.11, 0.19, 0.25].forEach((d, i) => tone(2500 - i * 180, 0.025, { type: 'square', vol: 0.05, delay: d, filter: 4000 })),
+    reelStart: () => hiss(0.4, { freq: 1500, slideTo: 3500, q: 0.6, vol: 0.12 }),
+    reelStop: () => { tone(120, 0.1, { vol: 0.3 }); hiss(0.05, { freq: 1400, vol: 0.12 }); },
+    dice: () => {
+      for (let i = 0; i < 7; i++) {
+        const d = i * 0.06 + Math.random() * 0.04;
+        hiss(0.03, { freq: 2500 + Math.random() * 2000, q: 2, vol: 0.2 - i * 0.02, delay: d });
+        tone(700 + Math.random() * 500, 0.03, { type: 'triangle', vol: 0.05, delay: d });
+      }
+    },
+    gem: (step = 0) => {
+      const f = 880 * Math.pow(2, Math.min(step, 24) / 12);
+      tone(f, 0.3, { vol: 0.16 }); tone(f * 1.5, 0.35, { vol: 0.08, delay: 0.04 });
+    },
+    bomb: () => {
+      hiss(0.9, { filterType: 'lowpass', freq: 1200, slideTo: 90, vol: 0.55, attack: 0.005 });
+      tone(95, 0.6, { vol: 0.45, slide: 32 });
+    },
+    cashout: () => { tone(1319, 0.14, { type: 'triangle', vol: 0.18 }); tone(1760, 0.32, { type: 'triangle', vol: 0.18, delay: 0.09 }); },
+    launch: () => tone(180, 0.9, { type: 'sawtooth', vol: 0.05, slide: 520, filter: 1100, attack: 0.1 }),
+    countdown: () => tone(1050, 0.06, { vol: 0.09 }),
+    myturn: () => { tone(988, 0.12, { type: 'triangle', vol: 0.15 }); tone(1319, 0.2, { type: 'triangle', vol: 0.15, delay: 0.12 }); },
+    bonus: () => [1047, 1319, 1568, 2093, 2637].forEach((f, i) => tone(f, 0.18, { vol: 0.12, delay: i * 0.06 })),
+    error: () => tone(190, 0.16, { type: 'square', vol: 0.05, filter: 700 }),
+  };
+
+  let lastTick = 0;
+  return {
+    play(name, ...args) {
+      if (!enabled || !S[name]) return;
+      const a = ac();
+      if (!a) return;
+      if (name === 'tick') { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; }
+      try { S[name](...args); } catch { /* dźwięk nie jest krytyczny */ }
+    },
+    /** Dźwięk z opóźnieniem w ms (np. do animacji rozdawania kart). */
+    later(ms, name, ...args) { if (enabled) setTimeout(() => this.play(name, ...args), ms); },
+    get enabled() { return enabled; },
+    toggle() {
+      enabled = !enabled;
+      try { localStorage.setItem('dk.sound', enabled ? 'on' : 'off'); } catch { /* brak dostępu */ }
+      if (enabled) this.play('chip');
+      return enabled;
+    },
+  };
+})();
