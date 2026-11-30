@@ -683,6 +683,18 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
   .game-footer { flex-wrap: wrap; }
 }
 
+.notice { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 18px; padding: 14px 16px; border-radius: var(--radius-lg);
+  background: rgba(246,197,68,.1); border: 1px solid rgba(246,197,68,.35); color: #ffe7a3; font-size: 14px; }
+.notice svg { width: 22px; height: 22px; flex: none; color: var(--gold); }
+.notice b { display: block; color: #fff; margin-bottom: 2px; }
+.notice .btn { margin-top: 8px; }
+.badge.pending { background: rgba(246,197,68,.15); color: var(--gold); }
+.pending-box { border: 1px solid rgba(246,197,68,.35); }
+.pending-box h3 { display: flex; align-items: center; gap: 8px; }
+.pending-box h3 svg { width: 20px; height: 20px; color: var(--gold); }
+.pending-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.warn { font-size: 13px; color: var(--gold); margin-top: 2px; }
+.warn.red { color: #ff8aa2; }
 .limits-tbl td { padding: 8px 10px; }
 .limits-tbl .input { height: 38px; min-width: 110px; }
 

@@ -129,6 +129,22 @@ create table if not exists kasyno.tower_games (
   updated_at  timestamptz not null default now()
 );
 
+-- Ochrona przed multikontami: każda rejestracja i logowanie z adresem IP i identyfikatorem urządzenia.
+create table if not exists kasyno.access_log (
+  id          bigint generated always as identity primary key,
+  user_id     bigint not null references kasyno.users(id) on delete cascade,
+  kind        text not null,             -- register | login
+  ip          text,
+  device      text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists access_ip on kasyno.access_log(ip, created_at);
+create index if not exists access_device on kasyno.access_log(device);
+create index if not exists access_user on kasyno.access_log(user_id, id desc);
+
+-- Istniejące konta są zaakceptowane (domyślnie true); nowe dostają wartość zależną od ustawień.
+alter table kasyno.users add column if not exists is_approved boolean not null default true;
+
 create table if not exists kasyno.settings (
   key   text primary key,
   value jsonb not null
@@ -142,6 +158,7 @@ alter table kasyno.bets enable row level security;
 alter table kasyno.bj_games enable row level security;
 alter table kasyno.crash_games enable row level security;
 alter table kasyno.settings enable row level security;
+alter table kasyno.access_log enable row level security;
 alter table kasyno.mines_games enable row level security;
 alter table kasyno.tower_games enable row level security;
 
@@ -180,7 +197,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"dailyBonus":10,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{}}'::jsonb
+  select '{"startBalance":100,"dailyBonus":10,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -235,6 +252,9 @@ end $$;
 create or replace function kasyno.take_bet(p_uid bigint, c bigint, p_game text) returns void
 language plpgsql set search_path = '' as $$
 begin
+  if not coalesce((select is_approved from kasyno.users where id = p_uid), false) then
+    perform kasyno.fail('Twoje konto czeka na akceptację administratora');
+  end if;
   update kasyno.users set balance = balance - c, wagered = wagered + c where id = p_uid and balance >= c;
   if not found then perform kasyno.fail('Masz za mało żetonów'); end if;
   perform kasyno.log_tx(p_uid, 'bet', -c, p_game, null, null);
@@ -282,7 +302,7 @@ declare u kasyno.users; s jsonb := kasyno.settings_all();
 begin
   select * into u from kasyno.users where id = p_uid;
   return jsonb_build_object(
-    'id', u.id, 'username', u.username, 'balance', u.balance, 'isAdmin', u.is_admin,
+    'id', u.id, 'username', u.username, 'balance', u.balance, 'isAdmin', u.is_admin, 'approved', u.is_approved,
     'wagered', u.wagered, 'won', u.won, 'createdAt', kasyno.ms(u.created_at),
     'vip', kasyno.vip(u.wagered),
     'bonus', jsonb_build_object(
@@ -342,7 +362,8 @@ language sql volatile set search_path = '' as $$
   select extensions.crypt(p, extensions.gen_salt('bf', 8))
 $$;
 
-create or replace function kasyno.create_user(p_username text, p_password text, p_admin boolean) returns bigint
+drop function if exists kasyno.create_user(text, text, boolean);
+create or replace function kasyno.create_user(p_username text, p_password text, p_admin boolean, p_approved boolean default true) returns bigint
 language plpgsql set search_path = '' as $$
 declare uname text := kasyno.check_username(p_username); pw text := kasyno.check_password(p_password);
         first boolean; uid bigint; start bigint;
@@ -352,13 +373,49 @@ begin
     perform kasyno.fail('Taka nazwa użytkownika jest już zajęta');
   end if;
   first := not exists (select 1 from kasyno.users);
-  insert into kasyno.users(username, pass_hash, is_admin)
-  values (uname, kasyno.hash_password(pw), p_admin or first)
+  insert into kasyno.users(username, pass_hash, is_admin, is_approved)
+  values (uname, kasyno.hash_password(pw), p_admin or first, p_approved or p_admin or first)
   returning id into uid;
-  start := round((kasyno.settings_all()->>'startBalance')::numeric * 100);
-  if start > 0 then perform kasyno.adjust(uid, start, 'start', 'Żetony powitalne', null); end if;
+  if p_approved or p_admin or first then perform kasyno.grant_start(uid); end if;
   return uid;
 end $$;
+
+/** Żetony powitalne – tylko raz na konto. */
+create or replace function kasyno.grant_start(p_uid bigint) returns void
+language plpgsql set search_path = '' as $$
+declare start bigint := round((kasyno.settings_all()->>'startBalance')::numeric * 100);
+begin
+  if start > 0 and not exists (select 1 from kasyno.transactions where user_id = p_uid and type = 'start') then
+    perform kasyno.adjust(p_uid, start, 'start', 'Żetony powitalne', null);
+  end if;
+end $$;
+
+/** Adres IP gracza z nagłówków zapytania (Supabase/PostgREST udostępnia je w request.headers). */
+create or replace function kasyno.client_ip() returns text
+language plpgsql stable set search_path = '' as $$
+declare h jsonb; ip text;
+begin
+  begin
+    h := nullif(current_setting('request.headers', true), '')::jsonb;
+  exception when others then
+    h := null;
+  end;
+  if h is null then return null; end if;
+  ip := coalesce(nullif(btrim(h->>'cf-connecting-ip'), ''),
+                 nullif(btrim(split_part(coalesce(h->>'x-forwarded-for', ''), ',', 1)), ''),
+                 nullif(btrim(h->>'x-real-ip'), ''));
+  return left(ip, 64);
+end $$;
+
+create or replace function kasyno.clean_device(p text) returns text
+language sql immutable set search_path = '' as $$
+  select nullif(left(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9_-]', '', 'g'), 64), '')
+$$;
+
+create or replace function kasyno.log_access(p_uid bigint, p_kind text, p_device text) returns void
+language sql set search_path = '' as $$
+  insert into kasyno.access_log(user_id, kind, ip, device) values (p_uid, p_kind, kasyno.client_ip(), kasyno.clean_device(p_device));
+$$;
 
 create or replace function kasyno.new_session(p_uid bigint) returns text
 language plpgsql set search_path = '' as $$
@@ -370,19 +427,36 @@ begin
 end $$;
 
 -- ═══════════════════════════ API: konto ═══════════════════════════
-create or replace function public.dk_register(p_token text default null, p_username text default null, p_password text default null)
+create or replace function public.dk_register(p_token text default null, p_username text default null, p_password text default null, p_device text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid bigint;
+declare uid bigint; s jsonb := kasyno.settings_all(); dev text := kasyno.clean_device(p_device);
+        v_ip text := kasyno.client_ip(); first boolean; lim int;
 begin
-  if not (kasyno.settings_all()->>'registrationOpen')::boolean and exists (select 1 from kasyno.users) then
-    perform kasyno.fail('Rejestracja jest wyłączona przez administratora');
+  perform pg_advisory_xact_lock(424242);             -- rejestracje po kolei (limity bez wyścigów)
+  first := not exists (select 1 from kasyno.users);
+  if not first then
+    if not (s->>'registrationOpen')::boolean then
+      perform kasyno.fail('Rejestracja jest wyłączona przez administratora');
+    end if;
+    lim := coalesce((s->>'maxAccountsPerDevice')::int, 0);
+    if dev is not null and lim > 0
+       and (select count(distinct al.user_id) from kasyno.access_log al where al.device = dev) >= lim then
+      perform kasyno.fail('Na tym urządzeniu jest już konto w kasynie. Zaloguj się na nie – jeśli to pomyłka, napisz do administratora.');
+    end if;
+    lim := coalesce((s->>'maxRegistrationsPerIp')::int, 0);
+    if v_ip is not null and lim > 0
+       and (select count(*) from kasyno.access_log al where al.ip = v_ip and al.kind = 'register'
+            and al.created_at > now() - interval '24 hours') >= lim then
+      perform kasyno.fail('Z tej sieci założono dziś już za dużo kont. Spróbuj jutro albo napisz do administratora.');
+    end if;
   end if;
-  uid := kasyno.create_user(p_username, p_password, false);
+  uid := kasyno.create_user(p_username, p_password, false, first or not coalesce((s->>'requireApproval')::boolean, false));
+  perform kasyno.log_access(uid, 'register', dev);
   return jsonb_build_object('token', kasyno.new_session(uid), 'user', kasyno.user_json(uid));
 end $$;
 
 -- Błędne logowanie zwraca {error} zamiast wyjątku, żeby licznik prób się zapisał.
-create or replace function public.dk_login(p_token text default null, p_username text default null, p_password text default null)
+create or replace function public.dk_login(p_token text default null, p_username text default null, p_password text default null, p_device text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u kasyno.users;
 begin
@@ -403,6 +477,7 @@ begin
   end if;
   if u.is_blocked then return jsonb_build_object('error', 'To konto zostało zablokowane przez administratora'); end if;
   update kasyno.users set failed_logins = 0, last_seen = now() where id = u.id;
+  perform kasyno.log_access(u.id, 'login', p_device);
   return jsonb_build_object('token', kasyno.new_session(u.id), 'user', kasyno.user_json(u.id));
 end $$;
 
@@ -439,6 +514,7 @@ declare u kasyno.users := kasyno.auth(p_token);
         amt bigint := round((kasyno.settings_all()->>'dailyBonus')::numeric * 100);
 begin
   if amt <= 0 then perform kasyno.fail('Bonus dzienny jest wyłączony'); end if;
+  if not u.is_approved then perform kasyno.fail('Twoje konto czeka na akceptację administratora'); end if;
   update kasyno.users set last_bonus = now()
   where id = u.id and (last_bonus is null or last_bonus <= now() - interval '24 hours');
   if not found then perform kasyno.fail('Bonus odebrany – wróć jutro!'); end if;
@@ -1245,8 +1321,18 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare a kasyno.users := kasyno.auth_admin(p_token);
 begin
   return jsonb_build_object('users', coalesce((select jsonb_agg(r order by r.id) from (
-    select u.id, u.username, u.is_admin, u.is_blocked, u.balance, u.wagered, u.won,
+    select u.id, u.username, u.is_admin, u.is_blocked, u.is_approved, u.balance, u.wagered, u.won,
            kasyno.ms(u.created_at) created_at, kasyno.ms(u.last_seen) last_seen,
+           (select l1.ip from kasyno.access_log l1 where l1.user_id = u.id and l1.ip is not null order by l1.id desc limit 1) last_ip,
+           (select count(distinct l1.device) from kasyno.access_log l1 where l1.user_id = u.id) devices,
+           (select coalesce(jsonb_agg(distinct o.username), '[]'::jsonb)
+              from kasyno.access_log l1 join kasyno.access_log l2 on l2.device = l1.device and l2.user_id <> l1.user_id
+              join kasyno.users o on o.id = l2.user_id
+             where l1.user_id = u.id and l1.device is not null) same_device,
+           (select coalesce(jsonb_agg(distinct o.username), '[]'::jsonb)
+              from kasyno.access_log l1 join kasyno.access_log l2 on l2.ip = l1.ip and l2.user_id <> l1.user_id
+              join kasyno.users o on o.id = l2.user_id
+             where l1.user_id = u.id and l1.ip is not null) same_ip,
            (select count(*) from kasyno.bets b where b.user_id = u.id) rounds,
            (select coalesce(sum(b.payout - b.bet), 0) from kasyno.bets b where b.user_id = u.id) profit
     from kasyno.users u) r), '[]'::jsonb));
@@ -1300,7 +1386,39 @@ create or replace function public.dk_admin_create_user(p_token text default null
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare a kasyno.users := kasyno.auth_admin(p_token);
 begin
-  return jsonb_build_object('ok', true, 'id', kasyno.create_user(p_username, p_password, coalesce(p_is_admin, false)));
+  return jsonb_build_object('ok', true, 'id', kasyno.create_user(p_username, p_password, coalesce(p_is_admin, false), true));
+end $$;
+
+/** Akceptacja (żetony powitalne) albo odrzucenie (usunięcie) nowego konta. */
+create or replace function public.dk_admin_approve(p_token text default null, p_user_id bigint default null, p_approve boolean default true)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token); t kasyno.users;
+begin
+  select * into t from kasyno.users where id = p_user_id for update;
+  if not found then perform kasyno.fail('Nie ma takiego użytkownika'); end if;
+  if p_approve then
+    update kasyno.users set is_approved = true where id = t.id;
+    perform kasyno.grant_start(t.id);
+  else
+    if t.id = a.id or t.is_admin then perform kasyno.fail('Nie można usunąć konta administratora'); end if;
+    if exists (select 1 from kasyno.bets where user_id = t.id) then
+      perform kasyno.fail('To konto już grało – zamiast usuwać, zablokuj je');
+    end if;
+    delete from kasyno.users where id = t.id;
+  end if;
+  return '{"ok":true}';
+end $$;
+
+create or replace function public.dk_admin_access(p_token text default null, p_user_id bigint default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  return jsonb_build_object('access', coalesce((select jsonb_agg(r) from (
+    select l.kind, l.ip, l.device, kasyno.ms(l.created_at) created_at,
+           (select coalesce(jsonb_agg(distinct o.username), '[]'::jsonb) from kasyno.access_log x
+              join kasyno.users o on o.id = x.user_id
+             where x.user_id <> l.user_id and ((l.device is not null and x.device = l.device) or (l.ip is not null and x.ip = l.ip))) others
+    from kasyno.access_log l where l.user_id = p_user_id order by l.id desc limit 30) r), '[]'::jsonb));
 end $$;
 
 create or replace function public.dk_admin_transactions(p_token text default null, p_user_id bigint default null)
@@ -1333,9 +1451,13 @@ declare a kasyno.users := kasyno.auth_admin(p_token); k text; v jsonb; n numeric
 begin
   if p_settings is not null then
     for k, v in select * from jsonb_each(p_settings) loop
-      if k = 'registrationOpen' then
+      if k in ('registrationOpen', 'requireApproval') then
         insert into kasyno.settings values (k, to_jsonb(coalesce((v #>> '{}')::boolean, false)))
         on conflict (key) do update set value = excluded.value;
+      elsif k in ('maxAccountsPerDevice', 'maxRegistrationsPerIp') then
+        n := round((v #>> '{}')::numeric);
+        if n is null or n < 0 or n > 1000 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
+        insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
       elsif k in ('startBalance', 'dailyBonus', 'minBet', 'maxBet', 'chipValuePln') then
         n := round((v #>> '{}')::numeric, 2);
         if n is null or n < 0 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;

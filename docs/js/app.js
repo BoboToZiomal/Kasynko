@@ -99,10 +99,22 @@ const App = (() => {
     set(t) { this.mem = t; try { if (t) localStorage.setItem('dk.token', t); else localStorage.removeItem('dk.token'); } catch { /* brak dostępu */ } },
   };
 
+  /** Losowy identyfikator tej przeglądarki – pomaga wykrywać zakładanie wielu kont na jednym urządzeniu. */
+  function deviceId() {
+    try {
+      let id = localStorage.getItem('dk.device');
+      if (!id) {
+        id = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g, '');
+        localStorage.setItem('dk.device', id);
+      }
+      return id;
+    } catch { return null; }
+  }
+
   // Mapowanie ścieżek aplikacji na funkcje w bazie.
   const ROUTES = [
-    [/^\/auth\/login$/, (m, b) => ['dk_login', { p_username: b.username, p_password: b.password }]],
-    [/^\/auth\/register$/, (m, b) => ['dk_register', { p_username: b.username, p_password: b.password }]],
+    [/^\/auth\/login$/, (m, b) => ['dk_login', { p_username: b.username, p_password: b.password, p_device: deviceId() }]],
+    [/^\/auth\/register$/, (m, b) => ['dk_register', { p_username: b.username, p_password: b.password, p_device: deviceId() }]],
     [/^\/auth\/logout$/, () => ['dk_logout', {}]],
     [/^\/me$/, () => ['dk_me', {}]],
     [/^\/me\/password$/, (m, b) => ['dk_change_password', { p_old: b.oldPassword, p_new: b.newPassword }]],
@@ -133,6 +145,8 @@ const App = (() => {
       : ['dk_admin_create_user', { p_username: b.username, p_password: b.password, p_is_admin: !!b.isAdmin }])],
     [/^\/admin\/users\/(\d+)\/balance$/, (m, b) => ['dk_admin_balance', { p_user_id: +m[1], p_mode: b.mode, p_amount: b.amount, p_note: b.note ?? null }]],
     [/^\/admin\/users\/(\d+)\/flags$/, (m, b) => ['dk_admin_flags', { p_user_id: +m[1], p_is_admin: b.isAdmin ?? null, p_is_blocked: b.isBlocked ?? null }]],
+    [/^\/admin\/users\/(\d+)\/approve$/, (m, b) => ['dk_admin_approve', { p_user_id: +m[1], p_approve: !!b.approve }]],
+    [/^\/admin\/users\/(\d+)\/access$/, (m) => ['dk_admin_access', { p_user_id: +m[1] }]],
     [/^\/admin\/users\/(\d+)\/password$/, (m, b) => ['dk_admin_password', { p_user_id: +m[1], p_password: b.password }]],
     [/^\/admin\/transactions(?:\?user=(\d+))?$/, (m) => ['dk_admin_transactions', { p_user_id: m[1] ? +m[1] : null }]],
     [/^\/admin\/bets(?:\?user=(\d+))?$/, (m) => ['dk_admin_bets', { p_user_id: m[1] ? +m[1] : null }]],
@@ -143,7 +157,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_crash_status', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets']);
+    'dk_crash_status', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -253,7 +267,9 @@ const App = (() => {
             const { user } = await api(`/auth/${mode}`, { username: f.get('username'), password: f.get('password') });
             setUser(user);
             close();
-            toast(mode === 'login' ? `Witaj ponownie, ${user.username}!` : `Konto założone. Miłej gry, ${user.username}!`, 'ok');
+            toast(mode === 'login' ? `Witaj ponownie, ${user.username}!`
+              : user.approved ? `Konto założone. Miłej gry, ${user.username}!`
+                : 'Konto założone! Czeka na akceptację administratora – wtedy dostaniesz żetony powitalne.', 'ok');
             render();
           } catch (ex) {
             err.textContent = ex.message;
@@ -469,7 +485,21 @@ const App = (() => {
   }
 
   // ───────────────────────── chrome: pasek boczny, górny, dolny ─────────────────────────
+  function renderNotice() {
+    const el = $('#notice');
+    if (!el) return;
+    const u = state.user;
+    el.innerHTML = u && u.approved === false ? `<div class="notice">${I.shield}<div><b>Twoje konto czeka na akceptację administratora.</b>
+      Do tego czasu nie możesz grać ani odbierać bonusów. Napisz do administratora – po akceptacji dostaniesz żetony powitalne.
+      <button class="btn btn-sm" id="notice-refresh">Sprawdź ponownie</button></div></div>` : '';
+    $('#notice-refresh', el)?.addEventListener('click', async () => {
+      try { const { user } = await api('/me'); setUser(user); if (user?.approved) toast('Konto zaakceptowane – miłej gry!', 'ok'); }
+      catch (e) { toast(e.message, 'err'); }
+    });
+  }
+
   function renderChrome() {
+    renderNotice();
     const u = state.user;
     const r = state.route;
     const link = (href, icon, label, extra = '') =>
