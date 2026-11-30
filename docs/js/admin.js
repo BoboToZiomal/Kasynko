@@ -28,7 +28,38 @@
     };
     $$('#ad-tabs button').forEach((b) => (b.onclick = () => show(b.dataset.t)));
     show(tab);
+    refreshPendingBadge();
   });
+
+  /** Liczba kont czekających na akceptację – plakietka na zakładce „Gracze”. */
+  async function refreshPendingBadge() {
+    try {
+      const { users: list } = await api('/admin/users');
+      const n = list.filter((u) => u.is_approved === false).length;
+      const tabBtn = $('#ad-tabs [data-t="users"]');
+      if (tabBtn) tabBtn.innerHTML = `${I.users}Gracze${n ? ` <span class="tab-count">${n}</span>` : ''}`;
+    } catch { /* ignoruj */ }
+  }
+
+  async function approveUser(u, approve) {
+    if (!approve && !confirm(`Odrzucić i usunąć konto ${u.username}?`)) return false;
+    try {
+      await api(`/admin/users/${u.id}/approve`, { approve });
+      toast(approve ? `Zaakceptowano konto ${u.username} – dostało żetony powitalne` : `Usunięto konto ${u.username}`, 'ok');
+      return true;
+    } catch (e) { toast(e.message, 'err'); return false; }
+  }
+
+  async function deleteUser(u) {
+    const typed = prompt(`Usunąć NA ZAWSZE konto ${u.username} razem z saldem i historią gier?\nWpisz nazwę konta, aby potwierdzić:`);
+    if (typed === null) return false;
+    if (typed.trim().toLowerCase() !== u.username.toLowerCase()) { toast('Nazwa się nie zgadza – konto nie zostało usunięte', 'err'); return false; }
+    try {
+      await api(`/admin/users/${u.id}/delete`, {});
+      toast(`Usunięto konto ${u.username}`, 'ok');
+      return true;
+    } catch (e) { toast(e.message, 'err'); return false; }
+  }
 
   const body = () => $('#ad-body');
   const signed = (c) => `<span class="${c >= 0 ? 'pos' : 'neg'}">${c >= 0 ? '+' : ''}${fmt(c)}</span>`;
@@ -56,7 +87,19 @@
   // ───────── gracze ─────────
   async function users() {
     const { users: list } = await api('/admin/users');
+    const pending = list.filter((u) => !u.is_approved);
+    const warn = (u) => `${u.same_device.length ? `<div class="warn red">⚠ To samo urządzenie co: <b>${u.same_device.map(esc).join(', ')}</b></div>` : ''}
+      ${u.same_ip.length ? `<div class="warn">To samo IP co: ${u.same_ip.map(esc).join(', ')} <span class="dim">(może to być ta sama sieć Wi-Fi)</span></div>` : ''}`;
     body().innerHTML = `
+      ${pending.length ? `<div class="card pending-box" style="margin-bottom:16px">
+        <h3>${I.users}Nowe konta czekają na akceptację (${pending.length})</h3>
+        ${pending.map((u) => `<div class="pending-row">
+          <div style="flex:1;min-width:0"><b>${esc(u.username)}</b> <span class="dim">· założone ${ago(u.created_at)}${u.last_ip ? ' · IP ' + esc(u.last_ip) : ''}</span>${warn(u)}</div>
+          <div class="row-actions">
+            <button class="btn btn-green btn-sm" data-p="1" data-id="${u.id}">Akceptuj</button>
+            <button class="btn btn-red btn-sm" data-p="0" data-id="${u.id}">Odrzuć i usuń</button>
+          </div></div>`).join('')}
+      </div>` : ''}
       <div class="filters" style="margin-bottom:14px">
         <label class="search">${I.search}<input id="u-search" placeholder="Szukaj gracza…" autocomplete="off"></label>
         <button class="btn btn-blue" id="u-add">${I.plus}Dodaj gracza</button>
@@ -70,13 +113,15 @@
       $('#u-rows').innerHTML = rows.map((u) => {
         const online = Date.now() - u.last_seen < 5 * 60_000;
         return `<tr>
-          <td><b>${esc(u.username)}</b> ${u.is_admin ? '<span class="badge admin">admin</span>' : ''} ${u.is_blocked ? '<span class="badge blocked">zablokowany</span>' : ''} ${online ? '<span class="badge online">online</span>' : ''}</td>
+          <td><b>${esc(u.username)}</b> ${u.is_admin ? '<span class="badge admin">admin</span>' : ''} ${u.is_blocked ? '<span class="badge blocked">zablokowany</span>' : ''} ${!u.is_approved ? '<span class="badge pending">oczekuje</span>' : ''} ${online ? '<span class="badge online">online</span>' : ''}
+            ${u.same_device.length ? `<span class="badge blocked" title="To samo urządzenie co: ${esc(u.same_device.join(', '))}">⚠ multikonto?</span>` : u.same_ip.length ? `<span class="badge pending" title="To samo IP co: ${esc(u.same_ip.join(', '))}">wspólne IP</span>` : ''}</td>
           <td class="num"><b>${amt(u.balance)}</b><div class="dim" style="font-size:12px">≈ ${pln(u.balance)}</div></td>
           <td class="num">${amt(u.wagered)}</td>
           <td class="num">${signed(u.profit)}</td>
           <td class="num">${u.rounds}</td>
           <td class="muted">${u.last_seen ? ago(u.last_seen) : '–'}</td>
           <td><div class="row-actions">
+            ${u.is_approved === false ? `<button class="btn btn-green btn-sm" data-a="approve" data-id="${u.id}">Akceptuj</button>` : ''}
             <button class="btn btn-green btn-sm" data-a="balance" data-id="${u.id}">${I.wallet}Żetony</button>
             <button class="btn btn-sm" data-a="more" data-id="${u.id}">Więcej</button>
           </div></td></tr>`;
@@ -85,12 +130,17 @@
     draw();
     $('#u-search').oninput = draw;
     $('#u-add').onclick = addUserModal;
+    $$('[data-p]', body()).forEach((b) => (b.onclick = async () => {
+      const u = list.find((x) => x.id === +b.dataset.id);
+      if (await approveUser(u, b.dataset.p === '1')) { users(); refreshPendingBadge(); }
+    }));
     $('#u-rows').onclick = (e) => {
       const b = e.target.closest('[data-a]');
       if (!b) return;
       const u = list.find((x) => x.id === +b.dataset.id);
       if (b.dataset.a === 'balance') balanceModal(u);
       if (b.dataset.a === 'more') moreModal(u);
+      if (b.dataset.a === 'approve') approveUser(u, true).then((ok) => { if (ok) { users(); refreshPendingBadge(); } });
     };
   }
 
@@ -160,6 +210,8 @@
           <button class="btn btn-sm" data-a="admin" ${self ? 'disabled' : ''}>${I.shield}${u.is_admin ? 'Odbierz admina' : 'Nadaj admina'}</button>
           <button class="btn btn-sm ${u.is_blocked ? '' : 'btn-red'}" data-a="block" ${self ? 'disabled' : ''}>${u.is_blocked ? 'Odblokuj konto' : 'Zablokuj konto'}</button>
           <button class="btn btn-sm" data-a="pass">${I.key}Ustaw nowe hasło</button>
+          ${u.is_approved === false ? '<button class="btn btn-green btn-sm" data-a="approve">Akceptuj konto</button>' : ''}
+          <button class="btn btn-sm btn-ghost" data-a="delete" ${self || u.is_admin ? 'disabled title="Nie można usunąć administratora"' : ''} style="margin-left:auto;color:#ff8aa2">Usuń konto</button>
         </div>
         <form id="m-pass" class="hidden" style="display:flex;gap:8px;margin-bottom:16px">
           <input class="input" name="p" type="text" minlength="4" placeholder="Nowe hasło (min. 4 znaki)" required>
@@ -168,7 +220,9 @@
         <div class="label" style="margin-bottom:8px">Ostatnie gry</div>
         <div class="table-wrap" id="m-bets" style="background:var(--bg)"><div class="empty">Ładowanie…</div></div>
         <div class="label" style="margin:16px 0 8px">Korekty salda</div>
-        <div class="table-wrap" id="m-tx" style="background:var(--bg)"><div class="empty">Ładowanie…</div></div>`,
+        <div class="table-wrap" id="m-tx" style="background:var(--bg)"><div class="empty">Ładowanie…</div></div>
+        <div class="label" style="margin:16px 0 8px">Logowania (IP i urządzenie)</div>
+        <div class="table-wrap" id="m-acc" style="background:var(--bg)"><div class="empty">Ładowanie…</div></div>`,
       onMount(modal, close) {
         modal.querySelector('[data-a="admin"]').onclick = async () => {
           try { await api(`/admin/users/${u.id}/flags`, { isAdmin: !u.is_admin }); toast('Zapisano', 'ok'); close(); users(); } catch (e) { toast(e.message, 'err'); }
@@ -178,6 +232,9 @@
           try { await api(`/admin/users/${u.id}/flags`, { isBlocked: !u.is_blocked }); toast('Zapisano', 'ok'); close(); users(); } catch (e) { toast(e.message, 'err'); }
         };
         modal.querySelector('[data-a="pass"]').onclick = () => $('#m-pass', modal).classList.toggle('hidden');
+        const ap = modal.querySelector('[data-a="approve"]');
+        if (ap) ap.onclick = async () => { if (await approveUser(u, true)) { close(); users(); refreshPendingBadge(); } };
+        modal.querySelector('[data-a="delete"]').onclick = async () => { if (await deleteUser(u)) { close(); users(); refreshPendingBadge(); } };
         $('#m-pass', modal).onsubmit = async (e) => {
           e.preventDefault();
           try { await api(`/admin/users/${u.id}/password`, { password: e.target.p.value }); toast('Hasło zmienione', 'ok'); e.target.classList.add('hidden'); } catch (ex) { toast(ex.message, 'err'); }
@@ -187,6 +244,13 @@
             ${bets.slice(0, 30).map((b) => `<tr><td>${esc(gameName(b.game))}</td><td>${betDesc(b)}</td><td class="num">${fmt(b.bet)}</td><td class="num">${signed(b.payout - b.bet)}</td><td class="muted">${dateTime(b.created_at)}</td></tr>`).join('')}
             </tbody></table>` : '<div class="empty">Brak gier.</div>';
         });
+        api(`/admin/users/${u.id}/access`).then(({ access }) => {
+          $('#m-acc', modal).innerHTML = access.length ? `<table class="tbl"><thead><tr><th>Kiedy</th><th>Co</th><th>IP</th><th>Urządzenie</th><th>Inne konta z tym IP/urządzeniem</th></tr></thead><tbody>
+            ${access.map((a) => `<tr><td class="muted">${dateTime(a.created_at)}</td><td>${a.kind === 'register' ? 'Rejestracja' : 'Logowanie'}</td>
+              <td>${esc(a.ip ?? '–')}</td><td class="muted" title="${esc(a.device ?? '')}">${esc((a.device ?? '–').slice(0, 8))}</td>
+              <td>${a.others.length ? `<span class="neg">${a.others.map(esc).join(', ')}</span>` : '<span class="dim">–</span>'}</td></tr>`).join('')}
+            </tbody></table>` : '<div class="empty">Brak zapisanych logowań.</div>';
+        }).catch(() => {});
         api(`/admin/transactions?user=${u.id}`).then(({ transactions: txs }) => {
           const list = txs.filter((t) => t.type !== 'bet' && t.type !== 'win');
           $('#m-tx', modal).innerHTML = list.length ? `<table class="tbl"><thead><tr><th>Typ</th><th>Notatka</th><th class="num">Kwota</th><th>Kto</th><th>Kiedy</th></tr></thead><tbody>
@@ -245,11 +309,23 @@
     body().innerHTML = `
       <form id="st" class="card" style="max-width:560px">
         ${num('startBalance', 'Żetony na start dla nowego konta', 'ŻK')}
-        ${num('dailyBonus', 'Bonus dzienny', 'ŻK · 0 = wyłączony')}
+        ${num('dailyBonus', 'Bonus dzienny (podstawa)', 'ŻK · 0 = wyłączony')}
+        ${num('weeklyBonus', 'Bonus tygodniowy (podstawa)', 'ŻK · 0 = wyłączony')}
+        ${num('monthlyBonus', 'Bonus miesięczny (podstawa)', 'ŻK · 0 = wyłączony')}
+        <p class="muted" style="font-size:13px;margin:-4px 0 14px">Gracz dostaje podstawę × mnożnik swojego poziomu VIP (od ×1 do ×12).</p>
         ${num('minBet', 'Minimalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('maxBet', 'Maksymalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('chipValuePln', 'Umowna wartość 1 ŻK', 'zł', '0.01')}
         <label class="check" style="margin:6px 0 18px"><input type="checkbox" name="registrationOpen" ${s.registrationOpen ? 'checked' : ''}> Rejestracja nowych kont otwarta</label>
+
+        <h3 style="margin-top:8px">Ochrona przed multikontami</h3>
+        <label class="check" style="margin:0 0 6px"><input type="checkbox" name="requireApproval" ${s.requireApproval ? 'checked' : ''}> Nowe konta wymagają akceptacji administratora</label>
+        <p class="muted" style="font-size:13px;margin:0 0 14px">Do czasu akceptacji konto nie może grać ani odbierać bonusów, a żetony powitalne dostaje dopiero po akceptacji.</p>
+        <div class="field"><label>Maks. kont na jednym urządzeniu<span class="dim">0 = bez limitu</span></label>
+          <input class="input" type="number" name="maxAccountsPerDevice" min="0" step="1" value="${s.maxAccountsPerDevice}"></div>
+        <div class="field"><label>Maks. nowych kont z jednego adresu IP na dobę<span class="dim">0 = bez limitu</span></label>
+          <input class="input" type="number" name="maxRegistrationsPerIp" min="0" step="1" value="${s.maxRegistrationsPerIp}"></div>
+        <p class="muted" style="font-size:13px;margin:-4px 0 18px">Urządzenie rozpoznajemy po identyfikatorze zapisanym w przeglądarce (da się go obejść trybem prywatnym), dlatego najpewniejsza jest akceptacja kont. W zakładce „Gracze” konta z tym samym urządzeniem lub IP są oznaczone.</p>
 
         <h3 style="margin-top:8px">Limity stawek w grach</h3>
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zostaw puste pole, żeby gra używała stawki domyślnej (${fmt(s.minBet * 100)} – ${fmt(s.maxBet * 100)} ŻK). W ruletce limit dotyczy łącznej stawki na stole w jednym spinie.</p>
@@ -267,7 +343,8 @@
       e.preventDefault();
       const f = e.target;
       const payload = {};
-      for (const k of ['startBalance', 'dailyBonus', 'minBet', 'maxBet', 'chipValuePln']) payload[k] = Number(f[k].value);
+      for (const k of ['startBalance', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'maxAccountsPerDevice', 'maxRegistrationsPerIp']) payload[k] = Number(f[k].value);
+      payload.requireApproval = f.requireApproval.checked;
       payload.registrationOpen = f.registrationOpen.checked;
       payload.gameLimits = {};
       $$('.limits-tbl input', f).forEach((inp) => {

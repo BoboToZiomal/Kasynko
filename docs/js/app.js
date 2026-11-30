@@ -99,14 +99,26 @@ const App = (() => {
     set(t) { this.mem = t; try { if (t) localStorage.setItem('dk.token', t); else localStorage.removeItem('dk.token'); } catch { /* brak dostępu */ } },
   };
 
+  /** Losowy identyfikator tej przeglądarki – pomaga wykrywać zakładanie wielu kont na jednym urządzeniu. */
+  function deviceId() {
+    try {
+      let id = localStorage.getItem('dk.device');
+      if (!id) {
+        id = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g, '');
+        localStorage.setItem('dk.device', id);
+      }
+      return id;
+    } catch { return null; }
+  }
+
   // Mapowanie ścieżek aplikacji na funkcje w bazie.
   const ROUTES = [
-    [/^\/auth\/login$/, (m, b) => ['dk_login', { p_username: b.username, p_password: b.password }]],
-    [/^\/auth\/register$/, (m, b) => ['dk_register', { p_username: b.username, p_password: b.password }]],
+    [/^\/auth\/login$/, (m, b) => ['dk_login', { p_username: b.username, p_password: b.password, p_device: deviceId() }]],
+    [/^\/auth\/register$/, (m, b) => ['dk_register', { p_username: b.username, p_password: b.password, p_device: deviceId() }]],
     [/^\/auth\/logout$/, () => ['dk_logout', {}]],
     [/^\/me$/, () => ['dk_me', {}]],
     [/^\/me\/password$/, (m, b) => ['dk_change_password', { p_old: b.oldPassword, p_new: b.newPassword }]],
-    [/^\/bonus\/daily$/, () => ['dk_daily_bonus', {}]],
+    [/^\/bonus\/(daily|weekly|monthly)$/, (m) => ['dk_claim_bonus', { p_kind: m[1] }]],
     [/^\/config$/, () => ['dk_config', {}]],
     [/^\/lobby$/, () => ['dk_lobby', {}]],
     [/^\/leaderboard$/, () => ['dk_leaderboard', {}]],
@@ -117,9 +129,17 @@ const App = (() => {
     [/^\/games\/blackjack$/, () => ['dk_bj_state', {}]],
     [/^\/games\/blackjack\/deal$/, (m, b) => ['dk_bj_deal', { p_amount: b.amount }]],
     [/^\/games\/blackjack\/action$/, (m, b) => ['dk_bj_action', { p_action: b.action }]],
-    [/^\/games\/crash$/, () => ['dk_crash_status', {}]],
-    [/^\/games\/crash\/start$/, (m, b) => ['dk_crash_start', { p_amount: b.amount, p_auto: b.auto ?? null }]],
-    [/^\/games\/crash\/cashout$/, () => ['dk_crash_cashout', {}]],
+    [/^\/live\/roulette$/, () => ['dk_lr_state', {}]],
+    [/^\/live\/roulette\/bet$/, (m, b) => ['dk_lr_bet', { p_bets: b.bets }]],
+    [/^\/live\/roulette\/clear$/, () => ['dk_lr_clear', {}]],
+    [/^\/live\/crash$/, () => ['dk_cr_state', {}]],
+    [/^\/live\/crash\/bet$/, (m, b) => ['dk_cr_bet', { p_amount: b.amount, p_auto: b.auto ?? null }]],
+    [/^\/live\/crash\/cashout$/, () => ['dk_cr_cashout', {}]],
+    [/^\/live\/crash\/cancel$/, () => ['dk_cr_cancel', {}]],
+    [/^\/live\/blackjack$/, () => ['dk_mbj_state', {}]],
+    [/^\/live\/blackjack\/bet$/, (m, b) => ['dk_mbj_bet', { p_amount: b.amount }]],
+    [/^\/live\/blackjack\/cancel$/, () => ['dk_mbj_cancel', {}]],
+    [/^\/live\/blackjack\/action$/, (m, b) => ['dk_mbj_action', { p_action: b.action }]],
     [/^\/games\/mines$/, () => ['dk_mines_state', {}]],
     [/^\/games\/mines\/start$/, (m, b) => ['dk_mines_start', { p_amount: b.amount, p_mines: b.mines }]],
     [/^\/games\/mines\/reveal$/, (m, b) => ['dk_mines_reveal', { p_tile: b.tile }]],
@@ -133,6 +153,9 @@ const App = (() => {
       : ['dk_admin_create_user', { p_username: b.username, p_password: b.password, p_is_admin: !!b.isAdmin }])],
     [/^\/admin\/users\/(\d+)\/balance$/, (m, b) => ['dk_admin_balance', { p_user_id: +m[1], p_mode: b.mode, p_amount: b.amount, p_note: b.note ?? null }]],
     [/^\/admin\/users\/(\d+)\/flags$/, (m, b) => ['dk_admin_flags', { p_user_id: +m[1], p_is_admin: b.isAdmin ?? null, p_is_blocked: b.isBlocked ?? null }]],
+    [/^\/admin\/users\/(\d+)\/approve$/, (m, b) => ['dk_admin_approve', { p_user_id: +m[1], p_approve: !!b.approve }]],
+    [/^\/admin\/users\/(\d+)\/delete$/, (m) => ['dk_admin_delete_user', { p_user_id: +m[1] }]],
+    [/^\/admin\/users\/(\d+)\/access$/, (m) => ['dk_admin_access', { p_user_id: +m[1] }]],
     [/^\/admin\/users\/(\d+)\/password$/, (m, b) => ['dk_admin_password', { p_user_id: +m[1], p_password: b.password }]],
     [/^\/admin\/transactions(?:\?user=(\d+))?$/, (m) => ['dk_admin_transactions', { p_user_id: m[1] ? +m[1] : null }]],
     [/^\/admin\/bets(?:\?user=(\d+))?$/, (m) => ['dk_admin_bets', { p_user_id: m[1] ? +m[1] : null }]],
@@ -143,7 +166,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_crash_status', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets']);
+    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -253,7 +276,9 @@ const App = (() => {
             const { user } = await api(`/auth/${mode}`, { username: f.get('username'), password: f.get('password') });
             setUser(user);
             close();
-            toast(mode === 'login' ? `Witaj ponownie, ${user.username}!` : `Konto założone. Miłej gry, ${user.username}!`, 'ok');
+            toast(mode === 'login' ? `Witaj ponownie, ${user.username}!`
+              : user.approved ? `Konto założone. Miłej gry, ${user.username}!`
+                : 'Konto założone! Czeka na akceptację administratora – wtedy dostaniesz żetony powitalne.', 'ok');
             render();
           } catch (ex) {
             err.textContent = ex.message;
@@ -267,7 +292,6 @@ const App = (() => {
   function walletModal() {
     if (!state.user) return authModal();
     const u = state.user;
-    const bonusReady = u.bonus.availableAt !== null && u.bonus.availableAt <= Date.now();
     openModal({
       title: 'Portfel', icon: I.wallet,
       body: `
@@ -276,25 +300,34 @@ const App = (() => {
           <div class="v" style="font-size:28px">${coin()}${fmt(u.balance)} ŻK</div>
           <div class="s">≈ ${pln(u.balance)} (wartość umowna, 1 ŻK = ${pln(100)})</div>
         </div>
-        ${u.bonus.availableAt !== null ? `
-          <div class="stat" style="background:var(--bg);margin-bottom:12px;display:flex;align-items:center;gap:12px">
-            <div style="flex:1"><div class="k">Bonus dzienny</div><div style="font-weight:800">${amt(u.bonus.amount)} ŻK</div>
-            <div class="s">${bonusReady ? 'Gotowy do odebrania!' : 'Następny: ' + dateTime(u.bonus.availableAt)}</div></div>
-            <button class="btn btn-green" id="claim" ${bonusReady ? '' : 'disabled'}>${I.gift}Odbierz</button>
-          </div>` : ''}
+        ${bonusRows(u)}
         <p class="muted" style="font-size:14px;margin:0">Żetony doładowuje administrator strony — napisz do niego, jeśli chcesz dokupić żetony lub rozliczyć się ze znajomymi.</p>`,
       onMount(modal, close) {
-        const b = $('#claim', modal);
-        if (b) b.onclick = async () => { await claimBonus(); close(); };
+        $$('[data-bonus]', modal).forEach((b) => (b.onclick = async () => { await claimBonus(b.dataset.bonus); close(); }));
       },
     });
   }
 
-  async function claimBonus() {
+  const BONUS_NAMES = { daily: 'Bonus dzienny', weekly: 'Bonus tygodniowy', monthly: 'Bonus miesięczny' };
+  const BONUS_EVERY = { daily: 'co 24 godziny', weekly: 'co 7 dni', monthly: 'co 30 dni' };
+  /** Wiersze bonusów (portfel) – tylko włączone bonusy. */
+  function bonusRows(u) {
+    const list = Object.entries(u.bonuses || { daily: u.bonus }).filter(([, b]) => b && b.availableAt !== null);
+    if (!list.length) return '';
+    return list.map(([k, b]) => {
+      const ready = b.availableAt <= Date.now();
+      return `<div class="stat" style="background:var(--bg);margin-bottom:10px;display:flex;align-items:center;gap:12px">
+        <div style="flex:1"><div class="k">${BONUS_NAMES[k]} <span class="dim">· ${BONUS_EVERY[k]}</span></div><div style="font-weight:800">${amt(b.amount)} ŻK</div>
+        <div class="s">${ready ? 'Gotowy do odebrania!' : 'Następny: ' + dateTime(b.availableAt)}</div></div>
+        <button class="btn btn-green" data-bonus="${k}" ${ready && u.approved !== false ? '' : 'disabled'}>${I.gift}Odbierz</button></div>`;
+    }).join('') + `<p class="dim" style="font-size:13px;margin:0 0 12px">Twój poziom VIP: <b>${esc(u.vip.level)}</b> – bonusy ×${String(u.vip.bonusMult ?? 1).replace('.', ',')}.</p>`;
+  }
+
+  async function claimBonus(kind = 'daily') {
     try {
-      const r = await api('/bonus/daily', {});
+      const r = await api('/bonus/' + kind, {});
       setUser(r.user);
-      toast(`Odebrano bonus: ${fmt(r.amount)} ŻK`, 'ok');
+      toast(`Odebrano ${BONUS_NAMES[kind].toLowerCase()}: ${fmt(r.amount)} ŻK`, 'ok');
       if (state.route === 'promotions') render();
     } catch (e) { toast(e.message, 'err'); }
   }
@@ -439,11 +472,13 @@ const App = (() => {
   }
 
   const GAMES = [
-    { id: 'crash', name: 'Crash', sub: 'Wypłać na czas', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
+    { id: 'crash', name: 'Crash', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
     { id: 'mines', name: 'Miny', sub: 'Kryształy i bomby', cat: 'random', bg: 'linear-gradient(165deg,#2ec4b6 0%,#13808a 55%,#0b3f4e 100%)', art: minesArt, icon: 'bomb' },
     { id: 'tower', name: 'Wieża', sub: 'Diabelska wspinaczka', cat: 'random', bg: 'linear-gradient(165deg,#a78bfa 0%,#6d28d9 55%,#2e1065 100%)', art: towerArt, icon: 'tower' },
-    { id: 'roulette', name: 'Ruletka', sub: 'Europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
-    { id: 'blackjack', name: 'Blackjack', sub: '3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
+    { id: 'live_roulette', name: 'Ruletka Live', sub: 'Na żywo · z innymi', cat: 'table', bg: 'linear-gradient(165deg,#ff8a3d 0%,#e0234e 50%,#6b0d3a 100%)', art: wheelArt, icon: 'roulette' },
+    { id: 'roulette', name: 'Ruletka', sub: 'Solo · europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
+    { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'spade' },
+    { id: 'blackjack', name: 'Blackjack', sub: 'Solo · 3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
     { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
   ];
@@ -469,7 +504,21 @@ const App = (() => {
   }
 
   // ───────────────────────── chrome: pasek boczny, górny, dolny ─────────────────────────
+  function renderNotice() {
+    const el = $('#notice');
+    if (!el) return;
+    const u = state.user;
+    el.innerHTML = u && u.approved === false ? `<div class="notice">${I.shield}<div><b>Twoje konto czeka na akceptację administratora.</b>
+      Do tego czasu nie możesz grać ani odbierać bonusów. Napisz do administratora – po akceptacji dostaniesz żetony powitalne.
+      <button class="btn btn-sm" id="notice-refresh">Sprawdź ponownie</button></div></div>` : '';
+    $('#notice-refresh', el)?.addEventListener('click', async () => {
+      try { const { user } = await api('/me'); setUser(user); if (user?.approved) toast('Konto zaakceptowane – miłej gry!', 'ok'); }
+      catch (e) { toast(e.message, 'err'); }
+    });
+  }
+
   function renderChrome() {
+    renderNotice();
     const u = state.user;
     const r = state.route;
     const link = (href, icon, label, extra = '') =>
@@ -750,7 +799,8 @@ const App = (() => {
       <div class="vip-body">
         <div class="vip-row"><span>${esc(u.username)}</span><span class="pct">${u.vip.progress.toFixed(2).replace('.', ',')}%</span></div>
         <div class="bar"><i style="width:${u.vip.progress}%"></i></div>
-        <div class="vip-row levels"><span>${esc(u.vip.level)}</span><span>${esc(u.vip.next ?? 'Maksymalny poziom')}</span></div>
+        <div class="vip-row levels"><span>${esc(u.vip.level)} · bonusy ×${String(u.vip.bonusMult ?? 1).replace('.', ',')}</span><span>${esc(u.vip.next ?? 'Maksymalny poziom')}${u.vip.nextBonusMult ? ' · ×' + String(u.vip.nextBonusMult).replace('.', ',') : ''}</span></div>
+        ${u.vip.nextFrom ? `<div class="dim" style="font-size:13px;margin-top:4px">Do poziomu ${esc(u.vip.next)} brakuje ${fmt(Math.max(0, u.vip.nextFrom * 100 - u.wagered))} ŻK obrotu.</div>` : ''}
       </div></div>`;
   }
 
@@ -758,35 +808,50 @@ const App = (() => {
   function promotionsView(view) {
     const u = state.user;
     const c = state.config;
-    const ready = u && u.bonus.availableAt !== null && u.bonus.availableAt <= Date.now();
-    view.innerHTML = `
-      <h1 class="page-title">${I.gift}Promocje</h1>
-      <div class="promo-card">
-        <div style="flex:1;min-width:240px">
-          <div class="tag">#BONUS DZIENNY</div>
-          <h3>${c.dailyBonus > 0 ? `${fmt(c.dailyBonus * 100)} ŻK za darmo co 24 godziny` : 'Bonus dzienny jest obecnie wyłączony'}</h3>
-          <p class="muted" style="margin:0 0 16px">Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.</p>
-          ${!u ? '<button class="btn btn-white" id="p-login" style="background:#fff;color:#120a3a;border-radius:999px">Zaloguj się, aby odebrać</button>'
-            : c.dailyBonus > 0 ? `<button class="btn btn-green btn-lg" id="p-claim" ${ready ? '' : 'disabled'}>${I.gift}${ready ? 'Odbierz bonus' : 'Następny bonus: ' + dateTime(u.bonus.availableAt)}</button>` : ''}
+    const mult = u?.vip.bonusMult ?? 1;
+    const card = (k, tag, text, bg) => {
+      const base = Number(c[k + 'Bonus'] || 0);
+      const b = u?.bonuses?.[k];
+      const ready = b && b.availableAt !== null && b.availableAt <= Date.now();
+      return `<div class="promo-card" style="${bg}">
+        <div style="flex:1;min-width:220px">
+          <div class="tag">${tag}</div>
+          <h3>${base > 0 ? `${fmt((b ? b.amount : base * 100))} ŻK ${BONUS_EVERY[k]}` : BONUS_NAMES[k] + ' jest obecnie wyłączony'}</h3>
+          <p class="muted" style="margin:0 0 16px">${text}${base > 0 ? ` Podstawa ${fmt(base * 100)} ŻK × mnożnik VIP${u ? ` (Twój: ×${String(mult).replace('.', ',')})` : ''}.` : ''}</p>
+          ${!u ? '<button class="btn btn-white" data-login style="background:#fff;color:#120a3a;border-radius:999px">Zaloguj się, aby odebrać</button>'
+            : base > 0 ? `<button class="btn btn-green btn-lg" data-bonus="${k}" ${ready && u.approved !== false ? '' : 'disabled'}>${I.gift}${ready ? 'Odbierz bonus' : 'Następny: ' + dateTime(b.availableAt)}</button>` : ''}
         </div>
         <svg class="big-coin" viewBox="0 0 24 24">${coin().replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>
+      </div>`;
+    };
+    view.innerHTML = `
+      <h1 class="page-title">${I.gift}Promocje</h1>
+      <div class="promo-list">
+        ${card('daily', '#BONUS DZIENNY', 'Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.', '')}
+        ${card('weekly', '#BONUS TYGODNIOWY', 'Raz w tygodniu większa porcja żetonów.', 'background:radial-gradient(circle at 85% 30%, rgba(167,139,250,.35), transparent 45%), linear-gradient(120deg, #3b1d7a, #140a3a)')}
+        ${card('monthly', '#BONUS MIESIĘCZNY', 'Największy bonus – raz w miesiącu.', 'background:radial-gradient(circle at 85% 30%, rgba(246,197,68,.35), transparent 45%), linear-gradient(120deg, #6b1530, #1e0a20)')}
       </div>
       <div class="section">
         <div class="section-head"><h2>${I.crown}Poziomy VIP</h2></div>
         ${vipTable()}
       </div>`;
-    $('#p-login')?.addEventListener('click', () => authModal('login'));
-    $('#p-claim')?.addEventListener('click', claimBonus);
+    $$('[data-login]', view).forEach((b) => b.addEventListener('click', () => authModal('login')));
+    $$('[data-bonus]', view).forEach((b) => b.addEventListener('click', () => claimBonus(b.dataset.bonus)));
   }
 
   function vipTable() {
     const levels = state.config.vipLevels;
     const cur = state.user?.vip.level;
-    return `<div class="table-wrap"><table class="tbl"><thead><tr><th>Poziom</th><th class="num">Wymagane obroty</th><th></th></tr></thead><tbody>
+    const c = state.config;
+    const b = (k, l) => (Number(c[k] || 0) > 0 ? fmt(Math.round(Number(c[k]) * l.bonus * 100)) : '–');
+    return `<div class="table-wrap"><table class="tbl"><thead><tr><th>Poziom</th><th class="num">Wymagany obrót</th><th class="num">Mnożnik bonusów</th>
+      <th class="num">Dzienny</th><th class="num">Tygodniowy</th><th class="num">Miesięczny</th><th></th></tr></thead><tbody>
       ${levels.map((l) => `<tr><td><b>${esc(l.name)}</b></td><td class="num">${amt(l.from * 100)}</td>
+        <td class="num">×${String(l.bonus).replace('.', ',')}</td>
+        <td class="num">${b('dailyBonus', l)}</td><td class="num">${b('weeklyBonus', l)}</td><td class="num">${b('monthlyBonus', l)}</td>
         <td>${l.name === cur ? '<span class="badge online">Twój poziom</span>' : ''}</td></tr>`).join('')}
       </tbody></table></div>
-      <p class="muted" style="font-size:14px">Poziom rośnie wraz z sumą postawionych żetonów (obrotem) we wszystkich grach.</p>`;
+      <p class="muted" style="font-size:14px">Poziom rośnie wraz z sumą postawionych żetonów (obrotem) we wszystkich grach. Im wyższy poziom, tym większe bonusy dzienne, tygodniowe i miesięczne.</p>`;
   }
 
   function vipView(view) {
@@ -834,16 +899,16 @@ const App = (() => {
   // ───────────────────────── historia ─────────────────────────
   function betDesc(b) {
     const d = b.details || {};
-    if (b.game === 'roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
+    if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
-    if (b.game === 'blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
+    if (b.game === 'blackjack' || b.game === 'live_blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
     if (b.game === 'mines') return `${d.mines} ${d.mines === 1 ? 'mina' : d.mines < 5 ? 'miny' : 'min'} · ${d.safe} ${d.safe === 1 ? 'kryształ' : d.safe > 1 && d.safe < 5 ? 'kryształy' : 'kryształów'}${d.hit !== null && d.hit !== undefined ? ' · trafiona bomba' : ''}`;
     if (b.game === 'tower') return `${esc(Games.TOWER_DIFFS[d.difficulty]?.name ?? d.difficulty)} · piętro ${d.level}/9${b.payout === 0 ? ' · czaszka' : ''}`;
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }
-  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', bet: 'Zakład', win: 'Wygrana' };
+  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu' };
 
   function historyView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć historię.</div>'; return; }

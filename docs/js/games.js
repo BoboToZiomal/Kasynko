@@ -277,15 +277,15 @@ const Games = (() => {
       /** Kładzie kulkę od razu w kieszeni z danym numerem. */
       setRest(number) { if (!spin) rest = WHEEL.indexOf(number); },
       /** Rzuca kulkę; obietnica spełnia się, gdy kulka wyląduje w kieszeni z numerem `number`. */
-      spin(number) {
+      spin(number, ms = SPIN_MS) {
         return new Promise((resolve) => {
           const now = performance.now();
           const cur = ballState(now);
           const phi0 = cur ? cur.phi : Math.random() * TAU;
           const r0 = cur ? cur.r : R_TRACK;
           const pocket = WHEEL.indexOf(number);
-          const D = mod(pocket * SEG - phi0, TAU) - TAU * TURNS;   // kilka obrotów w przeciwną stronę
-          spin = { t0: now, T: SPIN_MS, phi0, r0, D, pocket, resolve };
+          const turns = Math.max(2, Math.round(TURNS * Math.min(1, ms / SPIN_MS)));
+          spin = { t0: now, T: ms, phi0, r0, D: mod(pocket * SEG - phi0, TAU) - TAU * turns, pocket, resolve };
         });
       },
       destroy() {
@@ -976,247 +976,7 @@ const Games = (() => {
     };
   });
 
-  // ───────────────────────── CRASH ─────────────────────────
-  // Mnożnik rośnie wg m(t) = e^(0,00006·ms) – ten sam wzór liczy baza, która też decyduje o wybuchu.
-  const crashMult = (ms) => Math.floor(100 * Math.exp(0.00006 * Math.max(0, ms))) / 100;
-  const crashTime = (m) => Math.log(m) / 0.00006;
-  const fmtX = (m) => Number(m).toFixed(2).replace('.', ',') + '×';
-  function niceStep(x) {
-    const p = Math.pow(10, Math.floor(Math.log10(x)));
-    const n = x / p;
-    return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * p;
-  }
-
-  route('crash', (view) => {
-    view.innerHTML = `
-      <div class="game-shell">
-        <div class="game-side">
-          ${betField('cr-bet', store.get('bet.crash', 1))}
-          <div class="field" style="margin:0"><label for="cr-auto">Auto-wypłata <span class="dim">puste = wyłączona</span></label>
-            <div class="input-wrap"><input class="input" id="cr-auto" type="number" inputmode="decimal" min="1.01" max="1000" step="0.01" placeholder="np. 2,00" value="${esc(store.get('crash.auto', ''))}"><span class="suffix muted" style="font-weight:700">×</span></div></div>
-          <button class="btn btn-green btn-lg btn-block" id="cr-btn">${I.rocket}Graj</button>
-          <div class="profit-line"><span>Wygrana przy auto-wypłacie</span><span id="cr-profit">–</span></div>
-          <p class="dim" style="font-size:13px;margin:0">Mnożnik rośnie od 1,00×. Kliknij „Wypłać”, zanim diabeł go wysadzi! Moment wybuchu losuje baza danych przed startem rundy. Przewaga kasyna: 1%.</p>
-        </div>
-        <div class="game-stage" id="cr-stage">
-          <div class="recent-results" id="cr-recent"></div>
-          <div class="crash-stage">
-            <canvas id="cr-canvas"></canvas>
-            <div class="cr-center"><div class="cr-mult" id="cr-mult">1,00×</div><div class="cr-sub" id="cr-sub">Postaw zakład i kliknij „Graj”</div></div>
-          </div>
-        </div>
-      </div>
-      ${gameFooter('Crash', 'crash')}`;
-
-    const getBet = wireBet(view, 'cr-bet', 'crash');
-    const autoIn = $('#cr-auto'), btn = $('#cr-btn'), multEl = $('#cr-mult'), subEl = $('#cr-sub');
-    const canvas = $('#cr-canvas'), ctx = canvas.getContext('2d'), stage = $('#cr-stage');
-
-    let phase = 'idle';      // idle | starting | running | done
-    let game = null;         // ostatni stan z bazy
-    let lastUser = null;
-    let t0 = 0;              // performance.now() odpowiadające startowi rundy
-    let endAt = null;        // ms, w którym animacja ma się zatrzymać (znany po zakończeniu rundy)
-    let cashedAt = null;     // mnożnik wypłaty
-    let raf = 0, pollTimer = 0, polling = false, busy = false;
-
-    const autoVal = () => {
-      const v = parseFloat(String(autoIn.value).replace(',', '.'));
-      return v >= 1.01 ? Math.min(1000, Math.round(v * 100) / 100) : null;
-    };
-    const updProfit = () => {
-      const a = autoVal();
-      $('#cr-profit').innerHTML = a ? amt(Math.floor(getBet() * a)) : '–';
-    };
-    autoIn.oninput = () => { store.set('crash.auto', autoIn.value); updProfit(); };
-    $('#cr-bet').addEventListener('input', updProfit);
-    updProfit();
-
-    function setBtn(cur) {
-      const running = phase === 'running' && !cashedAt && endAt === null;
-      btn.classList.toggle('btn-green', !running);
-      btn.classList.toggle('btn-orange', running);
-      btn.disabled = busy || phase === 'starting' || (phase === 'running' && !running);
-      if (running) btn.innerHTML = `Wypłać ${amt(Math.floor((game?.bet ?? 0) * (cur ?? 1)))}`;
-      else if (phase === 'running') btn.innerHTML = cashedAt ? 'Wypłacono ✓' : 'Wybuch!';
-      else btn.innerHTML = `${I.rocket}Graj`;
-      autoIn.disabled = getBetInput().disabled = phase === 'running' || phase === 'starting';
-    }
-    const getBetInput = () => $('#cr-bet');
-
-    function draw(ms, m) {
-      const dpr = window.devicePixelRatio || 1;
-      const w = canvas.clientWidth, h = canvas.clientHeight;
-      if (!w || !h) return;
-      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-        canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      const padL = 56, padR = 24, padT = 24, padB = 34;
-      const xMax = Math.max(8000, ms * 1.15);
-      const yMax = Math.max(2, m * 1.25, (cashedAt ?? 1) * 1.1);
-      const X = (t) => padL + (t / xMax) * (w - padL - padR);
-      const Y = (v) => h - padB - ((v - 1) / (yMax - 1)) * (h - padT - padB);
-
-      // siatka
-      ctx.font = '600 12px Rubik, Arial, sans-serif';
-      ctx.fillStyle = '#7f8ea3'; ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
-      const ys = niceStep((yMax - 1) / 4);
-      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-      for (let v = 1; v <= yMax + 1e-9; v += ys) {
-        ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke();
-        ctx.fillText(fmtX(v), padL - 8, Y(v));
-      }
-      const xs = niceStep(xMax / 1000 / 5) * 1000;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      for (let t = 0; t <= xMax; t += xs) ctx.fillText(`${Math.round(t / 1000)}s`, X(t), h - padB + 10);
-
-      // znacznik wypłaty
-      if (cashedAt) {
-        ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(0,231,1,.7)';
-        ctx.beginPath(); ctx.moveTo(padL, Y(cashedAt)); ctx.lineTo(w - padR, Y(cashedAt)); ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#00e701'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-        ctx.fillText(`Wypłata ${fmtX(cashedAt)}`, padL + 8, Y(cashedAt) - 4);
-      }
-      if (phase === 'idle') return;
-
-      // krzywa
-      const exploded = phase === 'done';
-      const color = exploded ? '#ed4163' : '#f6c544';
-      const N = 80;
-      ctx.beginPath();
-      for (let i = 0; i <= N; i++) {
-        const t = (ms * i) / N;
-        const v = Math.exp(0.00006 * t);
-        if (i === 0) ctx.moveTo(X(t), Y(v)); else ctx.lineTo(X(t), Y(v));
-      }
-      const headX = X(ms), headY = Y(Math.exp(0.00006 * ms));
-      ctx.strokeStyle = color; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.stroke();
-      ctx.lineTo(headX, Y(1)); ctx.lineTo(X(0), Y(1)); ctx.closePath();
-      const g = ctx.createLinearGradient(0, padT, 0, h - padB);
-      g.addColorStop(0, exploded ? 'rgba(237,65,99,.35)' : 'rgba(246,197,68,.35)');
-      g.addColorStop(1, 'rgba(246,197,68,0)');
-      ctx.fillStyle = g; ctx.fill();
-      ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(exploded ? '💥' : '😈', headX, headY);
-    }
-
-    function frame() {
-      let ms = performance.now() - t0;
-      if (endAt !== null && ms >= endAt) ms = endAt;
-      const m = crashMult(ms);
-      draw(ms, m);
-      if (phase === 'running') {
-        multEl.textContent = fmtX(m);
-        if (!cashedAt && endAt === null) setBtn(m);
-      }
-      if (endAt !== null && ms >= endAt) return finishAnim();
-      raf = requestAnimationFrame(frame);
-    }
-
-    function stopPolling() { clearInterval(pollTimer); pollTimer = 0; }
-
-    function finishAnim() {
-      cancelAnimationFrame(raf);
-      stopPolling();
-      const cp = Number(game.crashPoint);
-      phase = 'done';
-      draw(endAt, cp);
-      multEl.textContent = fmtX(cp);
-      multEl.className = 'cr-mult crashed';
-      if (cashedAt) {
-        subEl.innerHTML = `Wypłacono przy ${fmtX(cashedAt)} · <span class="pos">+${fmt(game.payout)} ŻK</span> · wybuch przy ${fmtX(cp)}`;
-        subEl.className = 'cr-sub';
-      } else {
-        subEl.textContent = `Wybuch przy ${fmtX(cp)}`;
-        subEl.className = 'cr-sub bad';
-      }
-      if (lastUser) setUser(lastUser);
-      pushRecent(stage, fmtX(cp), cp >= 2);
-      setBtn();
-    }
-
-    /** Runda zakończyła się w bazie (wybuch albo wypłata) – dograj animację do punktu wybuchu. */
-    function handleEnd(r) {
-      game = r.game;
-      lastUser = r.user;
-      stopPolling();
-      endAt = crashTime(Number(game.crashPoint)) + 1;
-      if (game.status === 'cashed') {
-        cashedAt = Number(game.cashout);
-        setUser(r.user);
-        subEl.innerHTML = `Wypłacono przy ${fmtX(cashedAt)} · <span class="pos">+${fmt(game.payout)} ŻK</span>`;
-        subEl.className = 'cr-sub ok';
-        resultPop(stage, { mult: cashedAt, payout: game.payout, kind: game.payout >= game.bet ? 'win' : 'push' });
-      }
-      setBtn();
-    }
-
-    function begin(r) {
-      game = r.game;
-      lastUser = r.user;
-      cashedAt = null; endAt = null;
-      t0 = performance.now() - (game.elapsedMs || 0);
-      phase = 'running';
-      multEl.className = 'cr-mult';
-      subEl.textContent = game.auto ? `Auto-wypłata przy ${fmtX(game.auto)}` : 'Leci w górę…';
-      subEl.className = 'cr-sub';
-      clearPop(stage);
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(frame);
-      if (game.status !== 'running') { handleEnd(r); return; }
-      stopPolling();
-      pollTimer = setInterval(async () => {
-        if (polling || phase !== 'running' || endAt !== null) return;
-        polling = true;
-        const sent = performance.now();
-        try {
-          const s = await api('/games/crash');
-          if (phase !== 'running' || endAt !== null) return;
-          if (s.game?.status === 'running') {
-            const recv = performance.now();
-            t0 = (sent + recv) / 2 - s.game.elapsedMs;     // korekta zegara
-          } else if (s.game) handleEnd(s);
-        } catch { /* chwilowy błąd sieci – spróbujemy za moment */ } finally { polling = false; }
-      }, 350);
-      setBtn(1);
-    }
-
-    btn.onclick = async () => {
-      if (busy || !requireLogin()) return;
-      if (phase === 'running') {
-        if (cashedAt || endAt !== null) return;
-        busy = true; setBtn();
-        try {
-          const r = await api('/games/crash/cashout', {});
-          if (phase === 'running' && endAt === null && r.game) handleEnd(r);
-        } catch (e) { toast(e.message, 'err'); } finally { busy = false; setBtn(); }
-        return;
-      }
-      phase = 'starting'; setBtn();
-      try {
-        const r = await api('/games/crash/start', { amount: getBet() / 100, auto: autoVal() });
-        setUser(r.user);
-        begin(r);
-      } catch (e) {
-        toast(e.message, 'err');
-        phase = 'idle'; setBtn();
-      }
-    };
-
-    const onResize = () => { if (phase !== 'running') draw(endAt ?? 0, game?.crashPoint ?? 1); };
-    window.addEventListener('resize', onResize);
-    onLeave(() => { cancelAnimationFrame(raf); stopPolling(); window.removeEventListener('resize', onResize); });
-
-    draw(0, 1);
-    setBtn();
-    api('/lobby').then((l) => [...(l.lastCrashes || [])].reverse().forEach((c) => pushRecent(stage, fmtX(c), c >= 2))).catch(() => {});
-    if (state.user) {
-      api('/games/crash').then((r) => { if (r.game && r.game.status === 'running' && phase === 'idle') begin(r); }).catch(() => {});
-    }
-  });
+  const fmtX2 = (m) => Number(m).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '×';
 
   // ───────────────────────── MINY ─────────────────────────
   const GEM_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M16 9h32l12 16-28 32L4 25z" fill="#ff3b63"/><path d="M16 9l7 16h18l7-16z" fill="#ff8aa0"/><path d="M4 25h56L32 57z" fill="#c8123d"/><path d="M23 25l9 32 9-32z" fill="#e8264f"/><path d="M16 9L4 25h19zM48 9l12 16H41z" fill="#ff6283"/><path d="M20 13l4 8" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".7"/></svg>`;
@@ -1227,8 +987,6 @@ const Games = (() => {
     for (let i = 0; i < k; i++) r *= (25 - i) / (25 - m - i);
     return Math.floor(r * 100 + 1e-9) / 100;
   };
-  const fmtX2 = (m) => Number(m).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '×';
-
   route('mines', (view) => {
     view.innerHTML = `
       <div class="game-shell">
@@ -1529,5 +1287,10 @@ const Games = (() => {
     }
   });
 
-  return { symbolHtml, rouletteDetails, TOWER_DIFFS };
+  return {
+    symbolHtml, rouletteDetails, TOWER_DIFFS,
+    // wspólne elementy dla gier wieloosobowych (live.js)
+    createWheel, boardHtml, buildHotspots, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,
+    betField, wireBet, gameFooter, limitsFor, resultPop, clearPop, pushRecent, store,
+  };
 })();

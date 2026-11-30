@@ -1,0 +1,571 @@
+/* Diabełskie Kasyno – gry wieloosobowe: ruletka na żywo, crash i blackjack przy stole.
+   Rundy prowadzi baza według własnego zegara; strona co chwilę pobiera stan stołu. */
+'use strict';
+
+(() => {
+  const { I, api, toast, coin, fmt, amt, esc, $, $$, route, onLeave, setUser, requireLogin, state } = App;
+  const G = Games;
+  const fmtX = (m) => Number(m).toFixed(2).replace('.', ',') + '×';
+
+  // ── zegar bazy (żeby wszyscy widzieli te same odliczania) ──
+  let clockOffset = 0;
+  const srvNow = () => Date.now() + clockOffset;
+  async function fetchState(path, body) {
+    const sent = Date.now();
+    const r = await api(path, body);
+    if (r && r.now) clockOffset = r.now - Math.round((sent + Date.now()) / 2);
+    return r;
+  }
+  /** Odświeża saldo w nagłówku tylko, gdy się zmieniło. */
+  function syncUser(u) {
+    if (u && state.user && (u.balance !== state.user.balance || u.wagered !== state.user.wagered || u.approved !== state.user.approved)) setUser(u);
+  }
+  /** Powtarzane pobieranie stanu; kończy się po opuszczeniu strony. */
+  function poller(fn, interval) {
+    let stopped = false, timer = 0;
+    const run = async () => {
+      if (stopped) return;
+      if (!document.hidden) { try { await fn(); } catch { /* chwilowy błąd sieci */ } }
+      if (!stopped) timer = setTimeout(run, typeof interval === 'function' ? interval() : interval);
+    };
+    run();
+    onLeave(() => { stopped = true; clearTimeout(timer); });
+    return () => { clearTimeout(timer); run(); };       // natychmiastowe odświeżenie
+  }
+  const secs = (ms) => Math.max(0, Math.ceil(ms / 1000));
+  const liveBadge = '<span class="live-badge"><i></i>NA ŻYWO</span>';
+
+  function resultsList(players, opts = {}) {
+    if (!players || !players.length) return `<div class="empty" style="padding:14px">${opts.empty || 'Nikt nie grał w tej rundzie.'}</div>`;
+    return `<table class="tbl live-tbl"><thead><tr><th>Gracz</th><th class="num">Stawka</th>${opts.mult ? '<th class="num">Wypłata</th>' : ''}<th class="num">Wygrana</th></tr></thead><tbody>
+      ${players.map((p) => `<tr class="${p.mine ? 'me' : ''}"><td><b>${esc(p.username)}</b>${p.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
+        <td class="num">${fmt(p.bet)}</td>
+        ${opts.mult ? `<td class="num">${p.status === 'cashed' ? fmtX(p.cashout) : p.status === 'lost' ? '<span class="neg">wybuch</span>' : '<span class="dim">w grze…</span>'}</td>` : ''}
+        <td class="num ${p.payout > 0 ? 'pos' : 'dim'}">${p.payout > 0 ? '+' + fmt(p.payout) : '–'}</td></tr>`).join('')}
+      </tbody></table>`;
+  }
+
+  // ═════════════════════════ RULETKA NA ŻYWO ═════════════════════════
+  const betKey = (b) => (b.type === 'straight' ? `straight:${b.value}`
+    : G.INSIDE.has(b.type) ? `${b.type}:${[...b.numbers].sort((x, y) => x - y).join('-')}` : `${b.type}:${b.value ?? ''}`);
+  const keyToBet = (k, cents) => {
+    const [type, val] = k.split(':');
+    if (G.INSIDE.has(type)) return { type, numbers: val.split('-').map(Number), amount: cents / 100 };
+    return { type, value: val === '' ? null : +val, amount: cents / 100 };
+  };
+
+  route('live_roulette', (view) => {
+    view.innerHTML = `
+      <div class="game-shell">
+        <div class="game-side">
+          <div class="live-status" id="lr-status"><div class="ls-text">Łączenie…</div><div class="ls-bar"><i id="lr-bar"></i></div></div>
+          <div class="field" style="margin:0"><label>Wartość żetonu</label>
+            <div class="chips" id="chips">${G.CHIPS.map((c) => `<button class="chip-btn" data-v="${c.v}" style="--chip-c:${c.c}">${G.shortAmt(c.v)}</button>`).join('')}</div>
+          </div>
+          <div class="stat-pill"><span class="muted">Moje zakłady w rundzie</span><span id="lr-mine">${amt(0)}</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <button class="btn btn-sm" id="lr-double">2× moje zakłady</button>
+            <button class="btn btn-sm" id="lr-clear">Wycofaj moje</button>
+          </div>
+          <div class="live-results"><div class="label" id="lr-res-title">Wyniki</div><div id="lr-results"></div></div>
+          <p class="dim" style="font-size:13px;margin:0">Wszyscy gracze obstawiają ten sam spin. Runda trwa 35 s: 22 s na zakłady, potem kręcenie i wyniki. Twoje żetony mają złotą obwódkę, żetony innych są szare.</p>
+        </div>
+        <div class="game-stage" id="lr-stage">
+          <div class="recent-results"></div>
+          <div class="roulette-stage">
+            <div class="wheel-wrap" id="wheel-wrap"><canvas id="wheel"></canvas><div class="hub-num" id="hub-num">–</div></div>
+            <div class="wheel-side">
+              ${liveBadge}
+              <div class="label">Ostatnie numery</div>
+              <div class="last-nums" id="r-last"><span class="muted">Brak</span></div>
+              <div class="muted" style="font-size:13px" id="lr-players"></div>
+            </div>
+          </div>
+          <div class="board-scroll"><div class="board" id="board">${G.boardHtml()}</div></div>
+          <div class="chip-legend"><span><i class="lg mine"></i>Twoje żetony</span><span><i class="lg other"></i>Żetony innych graczy</span></div>
+        </div>
+      </div>
+      ${G.gameFooter('Ruletka na żywo', 'live_roulette', ' (łącznie w rundzie)')}`;
+
+    const wheel = G.createWheel($('#wheel'), $('#wheel-wrap'));
+    let alive = true;
+    onLeave(() => { alive = false; wheel.destroy(); });
+    const board = $('#board'), hub = $('#hub-num'), stage = $('#lr-stage');
+    let st = null, spunRound = null, landedRound = null, poppedRound = null, histKey = '';
+    const pending = new Map();
+    let sendTimer = 0, sending = false;
+
+    let chip = G.store.get('chip', 100);
+    if (!G.CHIPS.some((c) => c.v === chip)) chip = 100;
+    const drawChipBtns = () => $$('#chips .chip-btn').forEach((b) => b.classList.toggle('active', +b.dataset.v === chip));
+    $$('#chips .chip-btn').forEach((b) => (b.onclick = () => { chip = +b.dataset.v; G.store.set('chip', chip); drawChipBtns(); }));
+    drawChipBtns();
+
+    const mineConfirmed = () => (st?.bets || []).filter((b) => b.mine).reduce((a, b) => a + b.amount, 0);
+    const pendingSum = () => [...pending.values()].reduce((a, b) => a + b, 0);
+    const bettingLeft = () => (st && st.phase === 'betting' ? st.roundStart + st.betMs - srvNow() : 0);
+
+    function drawBoard() {
+      const agg = new Map();               // klucz → { mine, others, names[] }
+      for (const b of st?.bets || []) {
+        const k = betKey(b);
+        const a = agg.get(k) || { mine: 0, others: 0, names: [] };
+        if (b.mine) a.mine += b.amount; else { a.others += b.amount; a.names.push(`${b.username}: ${fmt(b.amount)}`); }
+        agg.set(k, a);
+      }
+      for (const [k, v] of pending) {
+        const a = agg.get(k) || { mine: 0, others: 0, names: [] };
+        a.pend = (a.pend || 0) + v;
+        agg.set(k, a);
+      }
+      $$('[data-k]', board).forEach((el) => {
+        $$('.chip-on', el).forEach((c) => c.remove());
+        const a = agg.get(el.dataset.k);
+        if (!a) return;
+        if (a.others) el.insertAdjacentHTML('beforeend', `<span class="chip-on other ${a.mine || a.pend ? 'under' : ''}" title="${esc(a.names.join('\n'))}">${G.shortAmt(a.others)}</span>`);
+        const mine = a.mine + (a.pend || 0);
+        if (mine) el.insertAdjacentHTML('beforeend', `<span class="chip-on mine ${a.mine ? '' : 'pending'}" style="--chip-c:${G.chipColor(mine)}">${G.shortAmt(mine)}</span>`);
+      });
+      $('#lr-mine').innerHTML = amt(mineConfirmed() + pendingSum());
+    }
+
+    function drawStatus() {
+      if (!st) return;
+      const now = srvNow();
+      let text, pct;
+      if (st.phase === 'betting') {
+        const left = bettingLeft();
+        text = `<b>Obstawiaj!</b> Zakłady zamkną się za <b>${secs(left)} s</b>`;
+        pct = Math.max(0, Math.min(100, (left / st.betMs) * 100));
+      } else if (st.phase === 'spinning') {
+        text = '<b>Kręcimy…</b> zakłady zamknięte';
+        pct = Math.max(0, Math.min(100, ((st.roundStart + st.betMs + st.spinMs - now) / st.spinMs) * 100));
+      } else {
+        const left = st.roundStart + st.cycleMs - now;
+        text = `Wypadło <b>${st.number}</b> · następna runda za <b>${secs(left)} s</b>`;
+        pct = Math.max(0, Math.min(100, (left / (st.cycleMs - st.betMs - st.spinMs)) * 100));
+      }
+      $('#lr-status .ls-text').innerHTML = text;
+      $('#lr-bar').style.width = pct + '%';
+      $('#lr-status').className = `live-status ${st.phase}`;
+    }
+    const statusTimer = setInterval(drawStatus, 200);
+    onLeave(() => clearInterval(statusTimer));
+
+    function drawResults() {
+      const res = st.phase === 'results' && st.results ? st.results : st.lastResults;
+      $('#lr-res-title').innerHTML = res ? (res === st.results ? `Wyniki rundy · wypadło ${App.numChip(res.number)}` : `Poprzednia runda · wypadło ${App.numChip(res.number)}`) : 'Wyniki';
+      $('#lr-results').innerHTML = res ? resultsList(res.players) : '<div class="empty" style="padding:14px">Wyniki pojawią się po pierwszej rundzie.</div>';
+      const key = (st.history || []).join(',');
+      if (key !== histKey) {
+        histKey = key;
+        $('#r-last').innerHTML = st.history.length ? st.history.map(App.numChip).join('') : '<span class="muted">Brak</span>';
+      }
+      $('#lr-players').textContent = st.players ? `Graczy w tej rundzie: ${st.players}` : 'W tej rundzie nikt jeszcze nie obstawił.';
+    }
+
+    function landed() {
+      if (!alive || !st) return;
+      landedRound = st.roundId;
+      hub.classList.remove('spinning');
+      hub.textContent = st.number;
+      hub.style.color = App.colorOf(st.number) === 'red' ? '#ff5a78' : st.number === 0 ? '#2fd08a' : '#fff';
+      $$('.rc.win', board).forEach((c) => c.classList.remove('win'));
+      $(`.rc[data-k="straight:${st.number}"]`, board)?.classList.add('win');
+      G.pushRecent(stage, String(st.number), false);
+    }
+
+    function apply(r) {
+      const prevRound = st?.roundId;
+      st = r;
+      syncUser(r.user);
+      if (prevRound !== undefined && prevRound !== st.roundId) $$('.rc.win', board).forEach((c) => c.classList.remove('win'));
+      drawBoard(); drawStatus(); drawResults();
+      // kulka: rzut, gdy zamkną się zakłady; ląduje na koniec fazy kręcenia
+      if (st.phase !== 'betting' && st.number !== null && spunRound !== st.roundId) {
+        spunRound = st.roundId;
+        const remaining = st.roundStart + st.betMs + st.spinMs - 300 - srvNow();
+        hub.textContent = ''; hub.classList.add('spinning');
+        if (remaining > 1500) wheel.spin(st.number, remaining).then(landed);
+        else { wheel.setRest(st.number); landed(); }
+      }
+      // własny wynik
+      if (st.phase === 'results' && st.results && poppedRound !== st.roundId && landedRound === st.roundId) {
+        poppedRound = st.roundId;
+        const me = st.results.players.find((p) => p.mine);
+        if (me) G.resultPop(stage, { mult: me.payout / me.bet, payout: me.payout, kind: me.payout > me.bet ? 'win' : me.payout > 0 ? 'push' : 'lose' });
+      }
+    }
+
+    const refresh = poller(async () => { if (!sending) apply(await fetchState('/live/roulette')); }, 1000);
+    G.buildHotspots(board);
+    const ro = new ResizeObserver(() => { G.buildHotspots(board); if (st) drawBoard(); });
+    ro.observe(board);
+    onLeave(() => ro.disconnect());
+
+    async function flush() {
+      sendTimer = 0;
+      if (!pending.size || sending) return;
+      const bets = [...pending].map(([k, v]) => keyToBet(k, v));
+      pending.clear();
+      sending = true;
+      try { apply(await fetchState('/live/roulette/bet', { bets })); } catch (e) { toast(e.message, 'err'); drawBoard(); }
+      finally { sending = false; if (pending.size) flush(); }
+    }
+
+    function room() {
+      const { maxBet } = G.limitsFor('live_roulette');
+      const byLimit = Math.round(maxBet * 100) - mineConfirmed() - pendingSum();
+      const byBalance = (state.user?.balance ?? 0) - pendingSum();
+      return Math.min(byLimit, byBalance);
+    }
+
+    board.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-k]');
+      if (!el || !st) return;
+      if (!requireLogin()) return;
+      if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
+      let a = chip;
+      const r = room();
+      if (r <= 0) return toast('Nie masz więcej żetonów albo osiągnięto limit stawki w rundzie', 'err');
+      a = Math.min(a, r);
+      pending.set(el.dataset.k, (pending.get(el.dataset.k) || 0) + a);
+      drawBoard();
+      clearTimeout(sendTimer);
+      sendTimer = setTimeout(flush, 350);
+    });
+    board.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-k]')) { e.preventDefault(); toast('Aby zdjąć żetony, użyj „Wycofaj moje”'); } });
+    const clearHl = () => $$('.rc.hl', board).forEach((c) => c.classList.remove('hl'));
+    board.addEventListener('mouseover', (e) => {
+      clearHl();
+      const el = e.target.closest('.hs, .rc.outside');
+      if (!el) return;
+      $$('.rc:not(.outside)', board).forEach((c) => { if (G.covers(el.dataset.k, +c.dataset.k.split(':')[1])) c.classList.add('hl'); });
+    });
+    board.addEventListener('mouseleave', clearHl);
+
+    $('#lr-clear').onclick = async () => {
+      if (!requireLogin() || !st) return;
+      pending.clear();
+      if (!mineConfirmed()) { drawBoard(); return; }
+      try { apply(await fetchState('/live/roulette/clear', {})); toast('Wycofano Twoje zakłady', 'ok'); } catch (e) { toast(e.message, 'err'); }
+    };
+    $('#lr-double').onclick = () => {
+      if (!requireLogin() || !st) return;
+      if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
+      const mine = new Map();
+      for (const b of st.bets.filter((x) => x.mine)) mine.set(betKey(b), (mine.get(betKey(b)) || 0) + b.amount);
+      for (const [k, v] of pending) mine.set(k, (mine.get(k) || 0) + v);
+      const total = [...mine.values()].reduce((a, b) => a + b, 0);
+      if (!total) return toast('Najpierw postaw żetony na stole', 'err');
+      if (total > room()) return toast('Podwojenie przekroczyłoby Twoje saldo albo limit stawki', 'err');
+      for (const [k, v] of mine) pending.set(k, (pending.get(k) || 0) + v);
+      drawBoard();
+      flush();
+    };
+    void refresh;
+  });
+
+  // ═════════════════════════ CRASH (na żywo) ═════════════════════════
+  const crashMult = (ms) => Math.floor(100 * Math.exp(0.00006 * Math.max(0, ms))) / 100;
+  const crashTime = (m) => Math.log(m) / 0.00006;
+  function niceStep(x) {
+    const p = Math.pow(10, Math.floor(Math.log10(x)));
+    const n = x / p;
+    return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * p;
+  }
+
+  route('crash', (view) => {
+    view.innerHTML = `
+      <div class="game-shell">
+        <div class="game-side">
+          ${G.betField('cr-bet', G.store.get('bet.crash', 1))}
+          <div class="field" style="margin:0"><label for="cr-auto">Auto-wypłata <span class="dim">puste = wyłączona</span></label>
+            <div class="input-wrap"><input class="input" id="cr-auto" type="number" inputmode="decimal" min="1.01" max="1000" step="0.01" placeholder="np. 2,00" value="${esc(G.store.get('crash.auto', ''))}"><span class="suffix muted" style="font-weight:700">×</span></div></div>
+          <button class="btn btn-green btn-lg btn-block" id="cr-btn">${I.rocket}Graj</button>
+          <div class="profit-line"><span>Wygrana przy auto-wypłacie</span><span id="cr-profit">–</span></div>
+          <p class="dim" style="font-size:13px;margin:0">Rundy idą bez przerwy i wszyscy grają tę samą rundę: 7 s na zakłady, potem mnożnik rośnie aż do wybuchu. Kliknij „Wypłać”, zanim wybuchnie. W trakcie lotu możesz postawić zakład na następną rundę. Przewaga kasyna: 1%.</p>
+        </div>
+        <div class="game-stage" id="cr-stage">
+          <div class="recent-results" id="cr-recent"></div>
+          <div class="crash-stage">
+            <canvas id="cr-canvas"></canvas>
+            <div class="cr-center"><div class="cr-mult" id="cr-mult">1,00×</div><div class="cr-sub" id="cr-sub">Łączenie…</div></div>
+            <div class="cr-live">${liveBadge}</div>
+          </div>
+          <div class="live-results crash-players"><div class="label" id="cr-pl-title">Gracze w tej rundzie</div><div id="cr-players"></div></div>
+        </div>
+      </div>
+      ${G.gameFooter('Crash', 'crash')}`;
+
+    const getBet = G.wireBet(view, 'cr-bet', 'crash');
+    const autoIn = $('#cr-auto'), btn = $('#cr-btn'), multEl = $('#cr-mult'), subEl = $('#cr-sub');
+    const canvas = $('#cr-canvas'), ctx = canvas.getContext('2d'), stage = $('#cr-stage');
+    let st = null, busy = false, raf = 0, histKey = '', lastRound = null, myPrev = null;
+
+    const autoVal = () => {
+      const v = parseFloat(String(autoIn.value).replace(',', '.'));
+      return v >= 1.01 ? Math.min(1000, Math.round(v * 100) / 100) : null;
+    };
+    const updProfit = () => { const a = autoVal(); $('#cr-profit').innerHTML = a ? amt(Math.floor(getBet() * a)) : '–'; };
+    autoIn.oninput = () => { G.store.set('crash.auto', autoIn.value); updProfit(); };
+    $('#cr-bet').addEventListener('input', updProfit);
+    updProfit();
+
+    const phase = () => {
+      if (!st) return 'loading';
+      if (st.round.phase === 'crashed') return 'crashed';
+      return srvNow() < st.round.flyStart ? 'betting' : 'flying';
+    };
+    const me = () => st?.players.find((p) => p.mine);
+
+    function draw(ms, m, exploded, cashedAt) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const padL = 56, padR = 24, padT = 24, padB = 34;
+      const xMax = Math.max(8000, ms * 1.15);
+      const yMax = Math.max(2, m * 1.25, (cashedAt ?? 1) * 1.1);
+      const X = (t) => padL + (t / xMax) * (w - padL - padR);
+      const Y = (v) => h - padB - ((v - 1) / (yMax - 1)) * (h - padT - padB);
+      ctx.font = '600 12px Rubik, Arial, sans-serif';
+      ctx.fillStyle = '#7f8ea3'; ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
+      const ys = niceStep((yMax - 1) / 4);
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      for (let v = 1; v <= yMax + 1e-9; v += ys) { ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke(); ctx.fillText(fmtX(v), padL - 8, Y(v)); }
+      const xs = niceStep(xMax / 1000 / 5) * 1000;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      for (let t = 0; t <= xMax; t += xs) ctx.fillText(`${Math.round(t / 1000)}s`, X(t), h - padB + 10);
+      if (cashedAt) {
+        ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(0,231,1,.7)';
+        ctx.beginPath(); ctx.moveTo(padL, Y(cashedAt)); ctx.lineTo(w - padR, Y(cashedAt)); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#00e701'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        ctx.fillText(`Twoja wypłata ${fmtX(cashedAt)}`, padL + 8, Y(cashedAt) - 4);
+      }
+      if (ms <= 0) return;
+      const N = 80;
+      ctx.beginPath();
+      for (let i = 0; i <= N; i++) { const t = (ms * i) / N; const v = Math.exp(0.00006 * t); if (i === 0) ctx.moveTo(X(t), Y(v)); else ctx.lineTo(X(t), Y(v)); }
+      const hx = X(ms), hy = Y(Math.exp(0.00006 * ms));
+      ctx.strokeStyle = exploded ? '#ed4163' : '#f6c544'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.lineTo(hx, Y(1)); ctx.lineTo(X(0), Y(1)); ctx.closePath();
+      const g = ctx.createLinearGradient(0, padT, 0, h - padB);
+      g.addColorStop(0, exploded ? 'rgba(237,65,99,.35)' : 'rgba(246,197,68,.35)'); g.addColorStop(1, 'rgba(246,197,68,0)');
+      ctx.fillStyle = g; ctx.fill();
+      ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(exploded ? '💥' : '😈', hx, hy);
+    }
+
+    function frame() {
+      raf = requestAnimationFrame(frame);
+      if (!st) return;
+      const ph = phase();
+      const mine = me();
+      const cashedAt = mine?.status === 'cashed' ? Number(mine.cashout) : null;
+      if (ph === 'betting') {
+        draw(0, 1, false, null);
+        multEl.textContent = `${secs(st.round.flyStart - srvNow())} s`;
+        multEl.className = 'cr-mult wait';
+        subEl.innerHTML = 'Start rundy za chwilę – postaw zakład!';
+        subEl.className = 'cr-sub';
+      } else if (ph === 'flying') {
+        const ms = srvNow() - st.round.flyStart;
+        const m = crashMult(ms);
+        draw(ms, m, false, cashedAt);
+        multEl.textContent = fmtX(m);
+        multEl.className = 'cr-mult';
+        if (mine?.status === 'active') {
+          subEl.innerHTML = `W grze: ${fmt(mine.bet)} ŻK → teraz ${fmt(Math.floor(mine.bet * m))} ŻK`;
+          subEl.className = 'cr-sub';
+          btn.innerHTML = `Wypłać ${amt(Math.floor(mine.bet * m))}`;
+        } else if (cashedAt) {
+          subEl.innerHTML = `Wypłacono przy ${fmtX(cashedAt)} · <span class="pos">+${fmt(mine.payout)} ŻK</span>`;
+          subEl.className = 'cr-sub ok';
+        } else {
+          subEl.textContent = st.queued ? 'Twój zakład czeka na następną rundę' : 'Runda trwa – możesz postawić na następną';
+          subEl.className = 'cr-sub';
+        }
+      } else if (ph === 'crashed') {
+        const cp = Number(st.round.crashPoint);
+        draw(crashTime(cp), cp, true, cashedAt);
+        multEl.textContent = fmtX(cp);
+        multEl.className = 'cr-mult crashed';
+        subEl.innerHTML = `Wybuch przy ${fmtX(cp)} · następna runda za ${secs((st.round.nextAt || 0) - srvNow())} s`;
+        subEl.className = 'cr-sub bad';
+      }
+    }
+    raf = requestAnimationFrame(frame);
+    onLeave(() => cancelAnimationFrame(raf));
+
+    function setBtn() {
+      const ph = phase();
+      const mine = me();
+      btn.disabled = busy;
+      btn.classList.remove('btn-green', 'btn-orange', 'btn-red');
+      if (ph === 'betting') {
+        if (mine) { btn.innerHTML = 'Wycofaj zakład'; btn.classList.add('btn-red'); btn.dataset.act = 'cancel'; }
+        else { btn.innerHTML = `${I.rocket}Graj w tej rundzie`; btn.classList.add('btn-green'); btn.dataset.act = 'bet'; }
+      } else if (ph === 'flying' && mine?.status === 'active') {
+        btn.classList.add('btn-orange'); btn.dataset.act = 'cashout';
+      } else if (st?.queued) {
+        btn.innerHTML = 'Wycofaj zakład na następną rundę'; btn.classList.add('btn-red'); btn.dataset.act = 'cancel';
+      } else {
+        btn.innerHTML = `${I.rocket}Graj w następnej rundzie`; btn.classList.add('btn-green'); btn.dataset.act = 'bet';
+      }
+      autoIn.disabled = $('#cr-bet').disabled = !!mine && ph !== 'crashed' && mine.status === 'active';
+    }
+
+    function apply(r) {
+      st = r;
+      syncUser(r.user);
+      const mine = me();
+      // koniec mojej rundy
+      if (lastRound === st.round.id && myPrev && myPrev.status === 'active' && mine && mine.status !== 'active') {
+        if (mine.status === 'cashed') G.resultPop(stage, { mult: Number(mine.cashout), payout: mine.payout, kind: 'win' });
+        else { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
+      }
+      lastRound = st.round.id; myPrev = mine ? { ...mine } : null;
+      const key = st.history.join(',');
+      if (key !== histKey) {
+        histKey = key;
+        $('#cr-recent').innerHTML = st.history.map((c) => `<span class="${c >= 2 ? 'w' : ''}">${fmtX(c)}</span>`).join('');
+      }
+      const crashed = st.round.phase === 'crashed';
+      const showPrev = !crashed && phase() === 'betting' && !st.players.length && st.lastResults;
+      $('#cr-pl-title').innerHTML = showPrev ? `Poprzednia runda · wybuch przy ${fmtX(st.lastResults.crashPoint)}`
+        : crashed ? `Wyniki rundy · wybuch przy ${fmtX(st.round.crashPoint)}` : `Gracze w tej rundzie (${st.players.length})`;
+      $('#cr-players').innerHTML = resultsList(showPrev ? st.lastResults.players : st.players, { mult: true, empty: 'Nikt jeszcze nie gra w tej rundzie.' });
+      setBtn();
+    }
+
+    poller(async () => { if (!busy) apply(await fetchState('/live/crash')); }, () => (phase() === 'flying' ? 350 : 1000));
+    const btnTimer = setInterval(() => { if (!busy) setBtn(); }, 250);
+    onLeave(() => clearInterval(btnTimer));
+
+    btn.onclick = async () => {
+      if (busy || !requireLogin() || !st) return;
+      const act = btn.dataset.act;
+      busy = true; setBtn();
+      try {
+        if (act === 'bet') apply(await fetchState('/live/crash/bet', { amount: getBet() / 100, auto: autoVal() }));
+        else if (act === 'cancel') { apply(await fetchState('/live/crash/cancel', {})); toast('Zakład wycofany', 'ok'); }
+        else if (act === 'cashout') apply(await fetchState('/live/crash/cashout', {}));
+      } catch (e) { toast(e.message, 'err'); } finally { busy = false; setBtn(); }
+    };
+  });
+
+  // ═════════════════════════ BLACKJACK PRZY STOLE ═════════════════════════
+  route('live_blackjack', (view) => {
+    view.innerHTML = `
+      <div class="game-shell">
+        <div class="game-side">
+          <div class="live-status" id="mb-status"><div class="ls-text">Łączenie…</div><div class="ls-bar"><i id="mb-bar"></i></div></div>
+          ${G.betField('mb-bet', G.store.get('bet.live_blackjack', 10))}
+          <button class="btn btn-green btn-lg btn-block" id="mb-sit">${I.spade}Usiądź i postaw</button>
+          <div class="bj-actions">
+            <button class="btn" data-a="hit" disabled>Dobierz</button>
+            <button class="btn" data-a="stand" disabled>Stój</button>
+            <button class="btn" data-a="double" disabled>Podwój</button>
+            <button class="btn btn-ghost" id="mb-cancel" disabled>Wycofaj</button>
+          </div>
+          <p class="dim" style="font-size:13px;margin:0">Stół dla 5 graczy. Rozdanie startuje 10 s po pierwszym zakładzie. Gracze grają po kolei – na ruch jest 20 s, potem automatycznie „Stój”. Krupier stoi na 17, blackjack płaci 3:2.</p>
+        </div>
+        <div class="game-stage" id="mb-stage">
+          <div class="bj-table live">
+            <div class="cr-live">${liveBadge}</div>
+            <div class="bj-area" id="mb-dealer"></div>
+            <div class="bj-rules"><b>BLACKJACK PŁACI 3 DO 2</b>Krupier musi dobierać do 16 i stać na 17</div>
+            <div class="mb-seats" id="mb-seats"></div>
+          </div>
+        </div>
+      </div>
+      ${G.gameFooter('Blackjack przy stole', 'live_blackjack')}`;
+
+    const getBet = G.wireBet(view, 'mb-bet', 'live_blackjack');
+    const sitBtn = $('#mb-sit'), cancelBtn = $('#mb-cancel'), actBtns = $$('.bj-actions [data-a]'), stage = $('#mb-stage');
+    let st = null, busy = false, shown = { round: null, dealer: 0, seats: {} }, poppedRound = null;
+
+    function drawStatus() {
+      if (!st) return;
+      const left = st.deadline ? st.deadline - srvNow() : 0;
+      const turn = st.seats.find((s) => s.seat === st.turnSeat);
+      let text, pct = 0;
+      if (st.phase === 'waiting') text = 'Stół czeka na graczy – <b>usiądź i postaw</b>, aby zacząć rozdanie';
+      else if (st.phase === 'betting') { text = `Rozdanie za <b>${secs(left)} s</b> – dosiądź się!`; pct = (left / 10000) * 100; }
+      else if (st.phase === 'playing') {
+        text = turn?.mine ? `<b>Twój ruch!</b> Zostało ${secs(left)} s` : `Ruch gracza <b>${esc(turn?.username ?? '')}</b> · ${secs(left)} s`;
+        pct = (left / 20000) * 100;
+      } else text = `<b>Wyniki rozdania</b> · następne za ${secs(left)} s`;
+      $('#mb-status .ls-text').innerHTML = text;
+      $('#mb-bar').style.width = Math.max(0, Math.min(100, pct)) + '%';
+      $('#mb-status').className = `live-status ${st.phase === 'playing' && turn?.mine ? 'myturn' : st.phase}`;
+    }
+    const statusTimer = setInterval(drawStatus, 200);
+    onLeave(() => clearInterval(statusTimer));
+
+    const RES = G.RESULT_TXT;
+    function draw() {
+      if (shown.round !== st.roundNo || st.phase === 'waiting') shown = { round: st.roundNo, dealer: 0, seats: {} };
+      let k = 0;
+      const step = 220;
+      const dealerHtml = st.dealer.cards.map((c, i) => G.cardHtml(c, i >= shown.dealer || (c !== '??' && i === 1 && shown.hidden) ? 'deal' : '', i >= shown.dealer ? (k++) * step : 0)).join('');
+      $('#mb-dealer').innerHTML = st.dealer.cards.length
+        ? `<div class="bj-cards">${dealerHtml}</div><div class="bj-total">Krupier · ${st.dealer.total}</div>`
+        : '<div class="mb-empty-dealer">Krupier czeka na rozdanie</div>';
+      let html = '';
+      for (let n = 1; n <= st.maxSeats; n++) {
+        const s = st.seats.find((x) => x.seat === n);
+        if (!s) { html += `<div class="mb-seat empty"><div class="mb-free">Wolne miejsce ${n}</div></div>`; continue; }
+        const before = shown.seats[n] ?? 0;
+        const cards = s.cards.map((c, i) => G.cardHtml(c, i >= before ? 'deal' : '', i >= before ? (k++) * step : 0)).join('');
+        const resCls = s.result ? (s.result === 'win' || s.result === 'blackjack' ? 'win' : s.result === 'push' ? 'push' : 'lose') : '';
+        const turn = st.phase === 'playing' && st.turnSeat === n;
+        html += `<div class="mb-seat ${s.mine ? 'mine' : ''} ${turn ? 'turn' : ''}">
+          <div class="bj-cards">${cards || '<span class="dim" style="font-size:12px">czeka na karty</span>'}</div>
+          ${s.cards.length ? `<div class="bj-total ${resCls}">${s.result ? RES[s.result] + ' · ' : ''}${s.soft && s.total < 21 && !s.result ? `${s.total - 10}/${s.total}` : s.total}</div>` : ''}
+          <div class="mb-name">${s.mine ? '<b>Ty</b>' : esc(s.username)}</div>
+          <div class="mb-bet">${coin()}${fmt(s.bet)}${s.doubled ? ' ×2' : ''}${s.payout ? (s.result === 'push' ? ` <span class="dim">zwrot ${fmt(s.payout)}</span>` : ` <span class="pos">+${fmt(s.payout)}</span>`) : ''}</div>
+        </div>`;
+      }
+      $('#mb-seats').innerHTML = html;
+      shown.dealer = st.dealer.cards.length;
+      shown.hidden = st.dealer.cards.includes('??');
+      for (const s of st.seats) shown.seats[s.seat] = s.cards.length;
+    }
+
+    function setButtons() {
+      const seated = st && st.mySeat != null;
+      const canBet = st && (st.phase === 'waiting' || st.phase === 'betting') && !seated;
+      sitBtn.disabled = busy || !canBet;
+      sitBtn.innerHTML = seated ? `${I.spade}Siedzisz na miejscu ${st.mySeat}` : st && !canBet ? `${I.spade}Rozdanie trwa – poczekaj` : `${I.spade}Usiądź i postaw`;
+      cancelBtn.disabled = busy || !(seated && (st.phase === 'betting' || st.phase === 'waiting'));
+      actBtns.forEach((b) => (b.disabled = busy || !st || !st.actions.includes(b.dataset.a)));
+      $('#mb-bet').disabled = seated;
+    }
+
+    function apply(r) {
+      st = r;
+      syncUser(r.user);
+      draw(); drawStatus(); setButtons();
+      if (st.phase === 'results' && poppedRound !== st.roundNo) {
+        poppedRound = st.roundNo;
+        const mine = st.seats.find((s) => s.mine);
+        if (mine) setTimeout(() => G.resultPop(stage, { mult: mine.payout / mine.bet, payout: mine.payout, kind: mine.payout > mine.bet ? 'win' : mine.payout === mine.bet ? 'push' : 'lose' }), 600);
+      }
+    }
+
+    poller(async () => { if (!busy) apply(await fetchState('/live/blackjack')); }, 1000);
+
+    async function act(path, body) {
+      if (busy) return;
+      busy = true; setButtons();
+      try { apply(await fetchState(path, body)); } catch (e) { toast(e.message, 'err'); } finally { busy = false; if (st) setButtons(); }
+    }
+    sitBtn.onclick = () => { if (requireLogin()) act('/live/blackjack/bet', { amount: getBet() / 100 }); };
+    cancelBtn.onclick = () => act('/live/blackjack/cancel', {});
+    actBtns.forEach((b) => (b.onclick = () => act('/live/blackjack/action', { action: b.dataset.a })));
+  });
+})();
