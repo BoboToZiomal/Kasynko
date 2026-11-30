@@ -119,12 +119,22 @@
         agg.set(k, a);
       }
       $$('[data-k]', board).forEach((el) => {
-        $$('.chip-on', el).forEach((c) => c.remove());
         const a = agg.get(el.dataset.k);
-        if (!a) return;
-        if (a.others) el.insertAdjacentHTML('beforeend', `<span class="chip-on other ${a.mine || a.pend ? 'under' : ''}" title="${esc(a.names.join('\n'))}">${G.shortAmt(a.others)}</span>`);
-        const mine = a.mine + (a.pend || 0);
-        if (mine) el.insertAdjacentHTML('beforeend', `<span class="chip-on mine ${a.mine ? '' : 'pending'}" style="--chip-c:${G.chipColor(mine)}">${G.shortAmt(mine)}</span>`);
+        let html = '';
+        if (a) {
+          if (a.others) html += `<span class="chip-on other ${a.mine || a.pend ? 'under' : ''}" title="${esc(a.names.join('\n'))}">${G.shortAmt(a.others)}</span>`;
+          const mine = a.mine + (a.pend || 0);
+          if (mine) html += `<span class="chip-on mine ${a.mine ? '' : 'pending'}" style="--chip-c:${G.chipColor(mine)}">${G.shortAmt(mine)}</span>`;
+        }
+        // Przerysowujemy żetony tylko wtedy, gdy na polu coś się zmieniło – inaczej migałyby co sekundę.
+        if ((el.dataset.chips || '') === html) return;
+        const fresh = !el.dataset.chips;
+        el.dataset.chips = html;
+        $$('.chip-on', el).forEach((c) => c.remove());
+        if (!html) return;
+        el.insertAdjacentHTML('beforeend', html);
+        // animacja „wskoczenia” tylko dla nowego żetonu, nie przy zmianie kwoty czy podglądzie
+        if (!fresh) $$('.chip-on', el).forEach((c) => c.classList.add('still'));
       });
       $('#lr-mine').innerHTML = amt(mineConfirmed() + pendingSum());
     }
@@ -199,7 +209,11 @@
 
     const refresh = poller(async () => { if (!sending) apply(await fetchState('/live/roulette')); }, 1000);
     G.buildHotspots(board);
-    const ro = new ResizeObserver(() => { G.buildHotspots(board); if (st) drawBoard(); });
+    const ro = new ResizeObserver(() => {
+      G.buildHotspots(board);                                   // strefy narysowane od nowa – żetony też
+      $$('[data-k]', board).forEach((el) => { el.dataset.chips = ''; });
+      if (st) drawBoard();
+    });
     ro.observe(board);
     onLeave(() => ro.disconnect());
 
