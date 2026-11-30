@@ -104,6 +104,31 @@ create table if not exists kasyno.crash_games (
   payout       bigint not null default 0
 );
 
+create table if not exists kasyno.mines_games (
+  user_id     bigint primary key references kasyno.users(id) on delete cascade,
+  bet         bigint not null,
+  mines       int not null,
+  mine_tiles  int[] not null,
+  revealed    int[] not null default '{}',
+  status      text not null,             -- running | cashed | lost
+  payout      bigint not null default 0,
+  hit         int,
+  updated_at  timestamptz not null default now()
+);
+
+create table if not exists kasyno.tower_games (
+  user_id     bigint primary key references kasyno.users(id) on delete cascade,
+  bet         bigint not null,
+  difficulty  text not null,
+  cols        int not null,
+  traps       int not null,
+  layout      jsonb not null,            -- 9 pięter: tablice kolumn z pułapkami
+  picks       int[] not null default '{}',
+  status      text not null,             -- running | cashed | lost
+  payout      bigint not null default 0,
+  updated_at  timestamptz not null default now()
+);
+
 create table if not exists kasyno.settings (
   key   text primary key,
   value jsonb not null
@@ -117,6 +142,8 @@ alter table kasyno.bets enable row level security;
 alter table kasyno.bj_games enable row level security;
 alter table kasyno.crash_games enable row level security;
 alter table kasyno.settings enable row level security;
+alter table kasyno.mines_games enable row level security;
+alter table kasyno.tower_games enable row level security;
 
 -- Usuwamy stare wersje funkcji API (pozwala bezpiecznie zmieniać ich parametry).
 do $$ declare r record; begin
@@ -922,6 +949,252 @@ begin
       jsonb_build_object('crash', c.crash_point, 'cashout', c.cashout, 'auto', c.auto_cashout));
   end if;
   return kasyno.crash_view(c, u.id);
+end $$;
+
+-- ═══════════════════════════ GRA: miny ═══════════════════════════
+-- Plansza 5×5 (pola 0–24), gracz wybiera liczbę min 1–24. Miny losowane przy starcie gry.
+-- Mnożnik po k bezpiecznych polach: 0,99 × C(25,k) / C(25−m,k)  (przewaga kasyna 1%).
+create or replace function kasyno.mines_mult(p_mines int, p_k int) returns numeric
+language plpgsql immutable set search_path = '' as $$
+declare r numeric := 0.99; i int;
+begin
+  if p_k <= 0 then return 1; end if;
+  for i in 0..p_k - 1 loop
+    r := r * (25 - i)::numeric / (25 - p_mines - i);
+  end loop;
+  return round(floor(r * 100) / 100, 2);
+end $$;
+
+create or replace function kasyno.mines_view(g kasyno.mines_games, p_uid bigint) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare k int;
+begin
+  if g.user_id is null then return jsonb_build_object('game', null, 'user', kasyno.user_json(p_uid)); end if;
+  k := cardinality(g.revealed) - (case when g.status = 'lost' then 1 else 0 end);
+  return jsonb_build_object(
+    'game', jsonb_build_object(
+      'status', g.status,
+      'bet', g.bet,
+      'mines', g.mines,
+      'revealed', to_jsonb(g.revealed),
+      'safe', k,
+      'multiplier', kasyno.mines_mult(g.mines, k),
+      'nextMultiplier', case when k < 25 - g.mines then kasyno.mines_mult(g.mines, k + 1) end,
+      'maxMultiplier', kasyno.mines_mult(g.mines, 25 - g.mines),
+      'payout', g.payout,
+      'mineTiles', case when g.status <> 'running' then to_jsonb(g.mine_tiles) end,
+      'hit', g.hit),
+    'user', kasyno.user_json(p_uid));
+end $$;
+
+create or replace function kasyno.mines_finish(g kasyno.mines_games) returns kasyno.mines_games
+language plpgsql set search_path = '' as $$
+declare k int := cardinality(g.revealed) - (case when g.status = 'lost' then 1 else 0 end);
+begin
+  if g.status = 'cashed' then
+    g.payout := floor(g.bet * kasyno.mines_mult(g.mines, k));
+    perform kasyno.pay_win(g.user_id, g.payout, 'mines');
+  else
+    g.payout := 0;
+  end if;
+  g.updated_at := now();
+  update kasyno.mines_games set status = g.status, payout = g.payout, revealed = g.revealed, hit = g.hit, updated_at = g.updated_at
+  where user_id = g.user_id;
+  perform kasyno.record_bet(g.user_id, 'mines', g.bet, g.payout, jsonb_build_object(
+    'mines', g.mines, 'safe', k, 'multiplier', case when g.status = 'cashed' then kasyno.mines_mult(g.mines, k) else 0 end,
+    'revealed', to_jsonb(g.revealed), 'mineTiles', to_jsonb(g.mine_tiles), 'hit', g.hit));
+  return g;
+end $$;
+
+create or replace function public.dk_mines_state(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.mines_games;
+begin
+  select * into g from kasyno.mines_games where user_id = u.id;
+  return kasyno.mines_view(g, u.id);
+end $$;
+
+create or replace function public.dk_mines_start(p_token text default null, p_amount numeric default null, p_mines int default 3)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); bet bigint := kasyno.cents(p_amount); g kasyno.mines_games;
+begin
+  perform kasyno.validate_stake(bet);
+  if p_mines is null or p_mines < 1 or p_mines > 24 then perform kasyno.fail('Liczba min musi być od 1 do 24'); end if;
+  select * into g from kasyno.mines_games where user_id = u.id for update;
+  if found and g.status = 'running' then perform kasyno.fail('Najpierw zakończ obecną grę'); end if;
+  perform kasyno.take_bet(u.id, bet, 'mines');
+  delete from kasyno.mines_games where user_id = u.id;
+  insert into kasyno.mines_games(user_id, bet, mines, mine_tiles, revealed, status)
+  values (u.id, bet, p_mines,
+          (select array_agg(t order by t) from (select t from generate_series(0, 24) t order by extensions.gen_random_bytes(8) limit p_mines) x),
+          '{}', 'running')
+  returning * into g;
+  return kasyno.mines_view(g, u.id);
+end $$;
+
+create or replace function public.dk_mines_reveal(p_token text default null, p_tile int default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.mines_games;
+begin
+  select * into g from kasyno.mines_games where user_id = u.id for update;
+  if not found or g.status <> 'running' then perform kasyno.fail('Nie masz trwającej gry – kliknij „Graj”'); end if;
+  if p_tile is null or p_tile < 0 or p_tile > 24 then perform kasyno.fail('Nieprawidłowe pole'); end if;
+  if p_tile = any(g.revealed) then return kasyno.mines_view(g, u.id); end if;
+  g.revealed := g.revealed || p_tile;
+  if p_tile = any(g.mine_tiles) then
+    g.status := 'lost'; g.hit := p_tile;
+    g := kasyno.mines_finish(g);
+  elsif cardinality(g.revealed) = 25 - g.mines then
+    g.status := 'cashed';                         -- odkryte wszystkie bezpieczne pola
+    g := kasyno.mines_finish(g);
+  else
+    update kasyno.mines_games set revealed = g.revealed, updated_at = now() where user_id = u.id;
+  end if;
+  return kasyno.mines_view(g, u.id);
+end $$;
+
+create or replace function public.dk_mines_cashout(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.mines_games;
+begin
+  select * into g from kasyno.mines_games where user_id = u.id for update;
+  if not found or g.status <> 'running' then perform kasyno.fail('Nie masz trwającej gry'); end if;
+  if cardinality(g.revealed) = 0 then perform kasyno.fail('Odkryj przynajmniej jedno pole, zanim wypłacisz'); end if;
+  g.status := 'cashed';
+  g := kasyno.mines_finish(g);
+  return kasyno.mines_view(g, u.id);
+end $$;
+
+-- ═══════════════════════════ GRA: Diabelska Wieża ═══════════════════════════
+-- 9 pięter; na każdym piętrze gracz wybiera jedno pole. Poziomy trudności:
+--   easy: 4 pola / 1 pułapka · medium: 3/1 · hard: 2/1 · expert: 3/2 · master: 4/3
+-- Mnożnik po r piętrach: 0,99 × (pola / bezpieczne)^r  (przewaga kasyna 1%).
+create or replace function kasyno.tower_cfg(p_diff text, out cols int, out traps int)
+language plpgsql immutable set search_path = '' as $$
+begin
+  case p_diff
+    when 'easy' then cols := 4; traps := 1;
+    when 'medium' then cols := 3; traps := 1;
+    when 'hard' then cols := 2; traps := 1;
+    when 'expert' then cols := 3; traps := 2;
+    when 'master' then cols := 4; traps := 3;
+    else cols := null; traps := null;
+  end case;
+end $$;
+
+create or replace function kasyno.tower_mult(p_cols int, p_traps int, p_rows int) returns numeric
+language plpgsql immutable set search_path = '' as $$
+declare r numeric := 0.99; i int;
+begin
+  if p_rows <= 0 then return 1; end if;
+  for i in 1..p_rows loop r := r * p_cols::numeric / (p_cols - p_traps); end loop;
+  return round(floor(r * 100) / 100, 2);
+end $$;
+
+create or replace function kasyno.tower_view(g kasyno.tower_games, p_uid bigint) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare k int; mults jsonb := '[]'; i int;
+begin
+  if g.user_id is null then return jsonb_build_object('game', null, 'user', kasyno.user_json(p_uid)); end if;
+  k := cardinality(g.picks) - (case when g.status = 'lost' then 1 else 0 end);
+  for i in 1..9 loop mults := mults || to_jsonb(kasyno.tower_mult(g.cols, g.traps, i)); end loop;
+  return jsonb_build_object(
+    'game', jsonb_build_object(
+      'status', g.status,
+      'bet', g.bet,
+      'difficulty', g.difficulty,
+      'cols', g.cols,
+      'traps', g.traps,
+      'rows', 9,
+      'picks', to_jsonb(g.picks),
+      'level', k,
+      'multiplier', kasyno.tower_mult(g.cols, g.traps, k),
+      'multipliers', mults,
+      'payout', g.payout,
+      'layout', case when g.status <> 'running' then g.layout end),
+    'user', kasyno.user_json(p_uid));
+end $$;
+
+create or replace function kasyno.tower_finish(g kasyno.tower_games) returns kasyno.tower_games
+language plpgsql set search_path = '' as $$
+declare k int := cardinality(g.picks) - (case when g.status = 'lost' then 1 else 0 end);
+begin
+  if g.status = 'cashed' then
+    g.payout := floor(g.bet * kasyno.tower_mult(g.cols, g.traps, k));
+    perform kasyno.pay_win(g.user_id, g.payout, 'tower');
+  else
+    g.payout := 0;
+  end if;
+  update kasyno.tower_games set status = g.status, payout = g.payout, picks = g.picks, updated_at = now()
+  where user_id = g.user_id;
+  perform kasyno.record_bet(g.user_id, 'tower', g.bet, g.payout, jsonb_build_object(
+    'difficulty', g.difficulty, 'level', k,
+    'multiplier', case when g.status = 'cashed' then kasyno.tower_mult(g.cols, g.traps, k) else 0 end,
+    'picks', to_jsonb(g.picks), 'layout', g.layout));
+  return g;
+end $$;
+
+create or replace function public.dk_tower_state(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.tower_games;
+begin
+  select * into g from kasyno.tower_games where user_id = u.id;
+  return kasyno.tower_view(g, u.id);
+end $$;
+
+create or replace function public.dk_tower_start(p_token text default null, p_amount numeric default null, p_difficulty text default 'medium')
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); bet bigint := kasyno.cents(p_amount); g kasyno.tower_games;
+        c int; t int; lay jsonb := '[]'; i int;
+begin
+  perform kasyno.validate_stake(bet);
+  select cols, traps into c, t from kasyno.tower_cfg(p_difficulty);
+  if c is null then perform kasyno.fail('Nieznany poziom trudności'); end if;
+  select * into g from kasyno.tower_games where user_id = u.id for update;
+  if found and g.status = 'running' then perform kasyno.fail('Najpierw zakończ obecną wspinaczkę'); end if;
+  perform kasyno.take_bet(u.id, bet, 'tower');
+  for i in 1..9 loop
+    lay := lay || jsonb_build_array((select jsonb_agg(x order by x) from (
+             select x from generate_series(0, c - 1) x order by extensions.gen_random_bytes(8) limit t) s));
+  end loop;
+  delete from kasyno.tower_games where user_id = u.id;
+  insert into kasyno.tower_games(user_id, bet, difficulty, cols, traps, layout, picks, status)
+  values (u.id, bet, p_difficulty, c, t, lay, '{}', 'running')
+  returning * into g;
+  return kasyno.tower_view(g, u.id);
+end $$;
+
+create or replace function public.dk_tower_pick(p_token text default null, p_col int default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.tower_games; row_i int;
+begin
+  select * into g from kasyno.tower_games where user_id = u.id for update;
+  if not found or g.status <> 'running' then perform kasyno.fail('Nie masz trwającej gry – kliknij „Graj”'); end if;
+  if p_col is null or p_col < 0 or p_col >= g.cols then perform kasyno.fail('Nieprawidłowe pole'); end if;
+  row_i := cardinality(g.picks);                    -- piętro liczone od 0
+  g.picks := g.picks || p_col;
+  if (g.layout -> row_i) @> to_jsonb(p_col) then
+    g.status := 'lost';
+    g := kasyno.tower_finish(g);
+  elsif cardinality(g.picks) = 9 then
+    g.status := 'cashed';                           -- szczyt wieży
+    g := kasyno.tower_finish(g);
+  else
+    update kasyno.tower_games set picks = g.picks, updated_at = now() where user_id = u.id;
+  end if;
+  return kasyno.tower_view(g, u.id);
+end $$;
+
+create or replace function public.dk_tower_cashout(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.tower_games;
+begin
+  select * into g from kasyno.tower_games where user_id = u.id for update;
+  if not found or g.status <> 'running' then perform kasyno.fail('Nie masz trwającej gry'); end if;
+  if cardinality(g.picks) = 0 then perform kasyno.fail('Wejdź przynajmniej na pierwsze piętro, zanim wypłacisz'); end if;
+  g.status := 'cashed';
+  g := kasyno.tower_finish(g);
+  return kasyno.tower_view(g, u.id);
 end $$;
 
 -- ═══════════════════════════ API: panel administratora ═══════════════════════════

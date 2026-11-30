@@ -1197,5 +1197,316 @@ const Games = (() => {
     }
   });
 
-  return { symbolHtml, rouletteDetails };
+  // ───────────────────────── MINY ─────────────────────────
+  const GEM_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M16 9h32l12 16-28 32L4 25z" fill="#ff3b63"/><path d="M16 9l7 16h18l7-16z" fill="#ff8aa0"/><path d="M4 25h56L32 57z" fill="#c8123d"/><path d="M23 25l9 32 9-32z" fill="#e8264f"/><path d="M16 9L4 25h19zM48 9l12 16H41z" fill="#ff6283"/><path d="M20 13l4 8" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".7"/></svg>`;
+  const BOMB_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="28" cy="38" r="19" fill="#22222b"/><circle cx="28" cy="38" r="19" fill="none" stroke="#000" stroke-width="2"/><circle cx="21" cy="31" r="6" fill="#fff" opacity=".22"/><rect x="35" y="14" width="11" height="11" rx="2" transform="rotate(45 40.5 19.5)" fill="#454552"/><path d="M44 15c4-7 11-7 13-2" stroke="#d6b05a" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="57" cy="12" r="5" fill="#ff9f1a"/><circle cx="57" cy="12" r="2.4" fill="#fff6b0"/></svg>`;
+  const minesMult = (m, k) => {
+    if (k <= 0) return 1;
+    let r = 0.99;
+    for (let i = 0; i < k; i++) r *= (25 - i) / (25 - m - i);
+    return Math.floor(r * 100 + 1e-9) / 100;
+  };
+  const fmtX2 = (m) => Number(m).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '×';
+
+  route('mines', (view) => {
+    view.innerHTML = `
+      <div class="game-shell">
+        <div class="game-side">
+          ${betField('mn-bet', store.get('bet.mines', 1))}
+          <div class="field" style="margin:0">
+            <label><span>Miny</span><span>Kryształy</span></label>
+            <div class="range-box"><b id="mn-m">3</b><input type="range" id="mn-range" min="1" max="24" step="1" aria-label="Liczba min"><b id="mn-g">22</b></div>
+          </div>
+          <button class="btn btn-green btn-lg btn-block" id="mn-btn">${I.bomb}Graj</button>
+          <button class="btn btn-block" id="mn-rand" disabled>${I.shuffle}Losowe pole</button>
+          <div class="field" style="margin:0">
+            <label><span>Wypłata teraz (<span id="mn-mult">1,00×</span>)</span><span class="dim" id="mn-next"></span></label>
+            <div class="stat-pill"><span id="mn-profit">${amt(0)}</span></div>
+          </div>
+          <p class="dim" style="font-size:13px;margin:0">Odkrywaj pola z kryształami. Każdy kryształ podnosi mnożnik – wypłać, zanim trafisz na bombę. Więcej min = większe mnożniki. Przewaga kasyna: 1%.</p>
+        </div>
+        <div class="game-stage" id="mn-stage">
+          <div class="mines-wrap">
+            <div class="mines-grid" id="mn-grid">${Array.from({ length: 25 }, (_, i) => `<button class="mt" data-i="${i}" aria-label="Pole ${i + 1}"></button>`).join('')}</div>
+            <div class="mines-foot"><span class="pill" id="mn-max">Maks. mnożnik –</span></div>
+          </div>
+        </div>
+      </div>
+      ${gameFooter('Miny')}`;
+
+    const getBet = wireBet(view, 'mn-bet', 'mines');
+    const range = $('#mn-range'), btn = $('#mn-btn'), rand = $('#mn-rand'), grid = $('#mn-grid'), stage = $('#mn-stage');
+    range.value = store.get('mines.count', 3);
+    let game = null, busy = false, shown = new Set();
+
+    const running = () => game?.status === 'running';
+    function drawSetup() {
+      const m = +range.value;
+      $('#mn-m').textContent = m;
+      $('#mn-g').textContent = 25 - m;
+      if (!running()) $('#mn-max').textContent = `Maks. mnożnik ${fmtX2(minesMult(m, 25 - m))}`;
+    }
+    range.oninput = () => { store.set('mines.count', +range.value); drawSetup(); };
+
+    function draw() {
+      const g = game;
+      const over = g && g.status !== 'running';
+      const revealed = new Set(g?.revealed || []);
+      const mines = new Set(g?.mineTiles || []);
+      $$('.mt', grid).forEach((t) => {
+        const i = +t.dataset.i;
+        let cls = 'mt', html = '';
+        if (g && revealed.has(i)) {
+          if (g.hit === i) { cls += ' show bomb hit'; html = BOMB_SVG; } else { cls += ' show gem'; html = GEM_SVG; }
+        } else if (over && g.mineTiles) {
+          if (mines.has(i)) { cls += ' show bomb dim'; html = BOMB_SVG; } else { cls += ' show gem dim'; html = GEM_SVG; }
+        }
+        if (g && revealed.has(i) && !shown.has(i)) cls += ' pop';
+        if (running() && !revealed.has(i)) cls += ' live';
+        t.className = cls;
+        t.innerHTML = html;
+      });
+      shown = new Set(g?.revealed || []);
+      const mult = g ? Number(g.multiplier) : 1;
+      $('#mn-mult').textContent = fmtX2(g && g.status !== 'lost' ? mult : 1);
+      $('#mn-profit').innerHTML = amt(g && g.status !== 'lost' && g.safe > 0 ? Math.floor(g.bet * mult) : 0);
+      $('#mn-next').textContent = running() && g.nextMultiplier ? `następne: ${fmtX2(g.nextMultiplier)}` : '';
+      if (running()) $('#mn-max').textContent = `Maks. mnożnik ${fmtX2(g.maxMultiplier)}`;
+      setButtons();
+    }
+    function setButtons() {
+      const run = running();
+      btn.classList.toggle('btn-green', !run);
+      btn.classList.toggle('btn-orange', run);
+      if (run) {
+        btn.innerHTML = game.safe > 0 ? `Wypłać ${amt(Math.floor(game.bet * Number(game.multiplier)))}` : 'Odkryj pierwsze pole';
+        btn.disabled = busy || game.safe === 0;
+      } else {
+        btn.innerHTML = `${I.bomb}Graj`;
+        btn.disabled = busy;
+      }
+      rand.disabled = busy || !run;
+      range.disabled = run;
+      $('#mn-bet').disabled = run;
+    }
+
+    function finished(r) {
+      setUser(r.user);
+      if (r.game.status === 'cashed') {
+        resultPop(stage, { mult: Number(r.game.multiplier), payout: r.game.payout, kind: r.game.payout >= r.game.bet ? 'win' : 'push' });
+        pushRecent(stage, fmtX2(r.game.multiplier), true);
+      } else if (r.game.status === 'lost') {
+        stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
+      }
+    }
+
+    async function act(path, body) {
+      if (busy) return null;
+      busy = true; setButtons();
+      try {
+        const r = await api(path, body);
+        game = r.game;
+        draw();
+        if (game && game.status !== 'running') finished(r);
+        return r;
+      } catch (e) {
+        toast(e.message, 'err');
+        return null;
+      } finally {
+        busy = false; setButtons();
+      }
+    }
+
+    btn.onclick = async () => {
+      if (!requireLogin()) return;
+      if (running()) return act('/games/mines/cashout', {});
+      clearPop(stage);
+      shown = new Set();
+      const r = await act('/games/mines/start', { amount: getBet() / 100, mines: +range.value });
+      if (r) setUser(r.user);
+    };
+    grid.onclick = (e) => {
+      const t = e.target.closest('.mt');
+      if (!t) return;
+      if (!running()) { if (requireLogin()) toast('Ustaw stawkę i kliknij „Graj”'); return; }
+      if ((game.revealed || []).includes(+t.dataset.i)) return;
+      act('/games/mines/reveal', { tile: +t.dataset.i });
+    };
+    rand.onclick = () => {
+      if (!running()) return;
+      const free = [...Array(25).keys()].filter((i) => !(game.revealed || []).includes(i));
+      act('/games/mines/reveal', { tile: free[Math.floor(Math.random() * free.length)] });
+    };
+
+    drawSetup();
+    draw();
+    if (state.user) {
+      api('/games/mines').then((r) => {
+        if (r.game && r.game.status === 'running') {
+          game = r.game; shown = new Set(game.revealed); range.value = game.mines; drawSetup(); draw();
+        }
+      }).catch(() => {});
+    }
+  });
+
+  // ───────────────────────── DIABELSKA WIEŻA ─────────────────────────
+  const TOWER_DIFFS = {
+    easy: { name: 'Łatwy', cols: 4, traps: 1 },
+    medium: { name: 'Średni', cols: 3, traps: 1 },
+    hard: { name: 'Trudny', cols: 2, traps: 1 },
+    expert: { name: 'Ekspert', cols: 3, traps: 2 },
+    master: { name: 'Mistrz', cols: 4, traps: 3 },
+  };
+  const towerMults = (cols, traps) => {
+    const out = [];
+    let r = 0.99;
+    for (let i = 1; i <= 9; i++) { r *= cols / (cols - traps); out.push(Math.floor(r * 100 + 1e-9) / 100); }
+    return out;
+  };
+  const SKULL_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 6C18 6 9 16 9 29c0 8 4 13 9 16v9h28v-9c5-3 9-8 9-16C55 16 46 6 32 6z" fill="#f1e7d6"/><circle cx="23" cy="30" r="6.5" fill="#2a0a14"/><circle cx="41" cy="30" r="6.5" fill="#2a0a14"/><circle cx="23" cy="30" r="2" fill="#ff3b55"/><circle cx="41" cy="30" r="2" fill="#ff3b55"/><path d="M32 37l-4 7h8z" fill="#2a0a14"/><path d="M25 54v-7M32 54v-7M39 54v-7" stroke="#2a0a14" stroke-width="3"/></svg>`;
+  const DEVIL_SVG = `<svg viewBox="0 0 120 100" aria-hidden="true">
+    <path d="M30 40C18 26 18 10 24 2c2 14 10 22 20 26z" fill="#ff3b55"/><path d="M90 40c12-14 12-30 6-38-2 14-10 22-20 26z" fill="#ff3b55"/>
+    <ellipse cx="60" cy="56" rx="36" ry="34" fill="#d1153a"/><ellipse cx="60" cy="60" rx="30" ry="26" fill="#e8264f"/>
+    <path d="M38 48l14 6M82 48l-14 6" stroke="#2a0a14" stroke-width="4" stroke-linecap="round"/>
+    <ellipse cx="46" cy="60" rx="6" ry="7" fill="#fff6b0"/><ellipse cx="74" cy="60" rx="6" ry="7" fill="#fff6b0"/>
+    <circle cx="47" cy="61" r="3" fill="#2a0a14"/><circle cx="73" cy="61" r="3" fill="#2a0a14"/>
+    <path d="M42 74q18 14 36 0" stroke="#2a0a14" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <path d="M48 77l3 6 3-5M66 78l3 5 3-6" fill="#fff"/></svg>`;
+
+  route('tower', (view) => {
+    view.innerHTML = `
+      <div class="game-shell">
+        <div class="game-side">
+          ${betField('tw-bet', store.get('bet.tower', 1))}
+          <div class="field" style="margin:0"><label for="tw-diff">Poziom trudności</label>
+            <select class="select" id="tw-diff">${Object.entries(TOWER_DIFFS).map(([k, d]) =>
+              `<option value="${k}">${d.name} – ${d.cols} ${d.cols === 2 ? 'pola' : 'pola'}, ${d.traps} ${d.traps === 1 ? 'pułapka' : 'pułapki'}</option>`).join('')}</select></div>
+          <button class="btn btn-green btn-lg btn-block" id="tw-btn">${I.tower}Graj</button>
+          <button class="btn btn-block" id="tw-rand" disabled>${I.shuffle}Losowe pole</button>
+          <div class="field" style="margin:0">
+            <label><span>Wypłata teraz (<span id="tw-mult">1,00×</span>)</span><span class="dim" id="tw-next"></span></label>
+            <div class="stat-pill"><span id="tw-profit">${amt(0)}</span></div>
+          </div>
+          <p class="dim" style="font-size:13px;margin:0">Wspinaj się na szczyt Diabelskiej Wieży. Na każdym piętrze wybierz jedno pole – żeton prowadzi wyżej, czaszka kończy grę. Wypłać w dowolnym momencie. Przewaga kasyna: 1%.</p>
+        </div>
+        <div class="game-stage" id="tw-stage">
+          <div class="recent-results"></div>
+          <div class="tower-scene">
+            <div class="tower-devil">${DEVIL_SVG}<i class="flame f1"></i><i class="flame f2"></i><i class="flame f3"></i></div>
+            <div class="tower" id="tw-tower"></div>
+          </div>
+        </div>
+      </div>
+      ${gameFooter('Diabelska Wieża')}`;
+
+    const getBet = wireBet(view, 'tw-bet', 'tower');
+    const diffSel = $('#tw-diff'), btn = $('#tw-btn'), rand = $('#tw-rand'), tower = $('#tw-tower'), stage = $('#tw-stage');
+    diffSel.value = store.get('tower.diff', 'medium');
+    if (!TOWER_DIFFS[diffSel.value]) diffSel.value = 'medium';
+    let game = null, busy = false, shownLevel = 0;
+    const running = () => game?.status === 'running';
+
+    function draw() {
+      const g = game;
+      const d = g ? { cols: g.cols, traps: g.traps } : TOWER_DIFFS[diffSel.value];
+      const mults = g ? g.multipliers.map(Number) : towerMults(d.cols, d.traps);
+      const picks = g?.picks || [];
+      const over = g && g.status !== 'running';
+      const level = g ? g.level : 0;              // liczba zaliczonych pięter
+      const lostRow = g?.status === 'lost' ? picks.length - 1 : -1;
+      let html = '';
+      for (let r = 8; r >= 0; r--) {
+        const active = running() && r === level;
+        html += `<div class="tw-row ${active ? 'active' : ''} ${r < level ? 'passed' : ''}" data-r="${r}">`;
+        for (let c = 0; c < d.cols; c++) {
+          let cls = 'tw-tile', inner = `<span class="tw-x">${fmtX2(mults[r])}</span>`;
+          const picked = picks[r] === c;
+          const trap = over && g.layout && g.layout[r].includes(c);
+          if (picked && r === lostRow) { cls += ' trap hit'; inner = SKULL_SVG; }
+          else if (picked) { cls += ' safe'; inner = coin(); }
+          else if (over && g.layout) { cls += trap ? ' trap dim' : ' safe dim'; inner = trap ? SKULL_SVG : coin(); }
+          if (picked && r >= shownLevel && r !== lostRow) cls += ' pop';
+          if (picked && r === lostRow) cls += ' pop';
+          if (active) cls += ' live';
+          html += `<button class="${cls}" data-r="${r}" data-c="${c}">${inner}</button>`;
+        }
+        html += '</div>';
+      }
+      tower.innerHTML = html;
+      tower.style.setProperty('--cols', d.cols);
+      shownLevel = picks.length;
+      const mult = g && g.status !== 'lost' ? Number(g.multiplier) : 1;
+      $('#tw-mult').textContent = fmtX2(mult);
+      $('#tw-profit').innerHTML = amt(g && g.status !== 'lost' && level > 0 ? Math.floor(g.bet * mult) : 0);
+      $('#tw-next').textContent = running() && level < 9 ? `następne: ${fmtX2(mults[level])}` : '';
+      setButtons();
+    }
+    function setButtons() {
+      const run = running();
+      btn.classList.toggle('btn-green', !run);
+      btn.classList.toggle('btn-orange', run);
+      if (run) {
+        btn.innerHTML = game.level > 0 ? `Wypłać ${amt(Math.floor(game.bet * Number(game.multiplier)))}` : 'Wybierz pole na 1. piętrze';
+        btn.disabled = busy || game.level === 0;
+      } else {
+        btn.innerHTML = `${I.tower}Graj`;
+        btn.disabled = busy;
+      }
+      rand.disabled = busy || !run;
+      diffSel.disabled = run;
+      $('#tw-bet').disabled = run;
+    }
+    diffSel.onchange = () => { store.set('tower.diff', diffSel.value); if (!running()) { game = null; draw(); } };
+
+    async function act(path, body) {
+      if (busy) return null;
+      busy = true; setButtons();
+      try {
+        const r = await api(path, body);
+        game = r.game;
+        draw();
+        if (game.status === 'cashed') {
+          setUser(r.user);
+          resultPop(stage, { mult: Number(game.multiplier), payout: game.payout, kind: game.payout >= game.bet ? 'win' : 'push' });
+          pushRecent(stage, fmtX2(game.multiplier), true);
+        } else if (game.status === 'lost') {
+          setUser(r.user);
+          pushRecent(stage, '0,00×', false);
+          stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
+        }
+        return r;
+      } catch (e) {
+        toast(e.message, 'err');
+        return null;
+      } finally {
+        busy = false; setButtons();
+      }
+    }
+
+    btn.onclick = async () => {
+      if (!requireLogin()) return;
+      if (running()) return act('/games/tower/cashout', {});
+      clearPop(stage);
+      shownLevel = 0;
+      const r = await act('/games/tower/start', { amount: getBet() / 100, difficulty: diffSel.value });
+      if (r) setUser(r.user);
+    };
+    tower.onclick = (e) => {
+      const t = e.target.closest('.tw-tile');
+      if (!t) return;
+      if (!running()) { if (requireLogin()) toast('Ustaw stawkę i kliknij „Graj”'); return; }
+      if (+t.dataset.r !== game.level) return;
+      act('/games/tower/pick', { col: +t.dataset.c });
+    };
+    rand.onclick = () => { if (running()) act('/games/tower/pick', { col: Math.floor(Math.random() * game.cols) }); };
+
+    draw();
+    if (state.user) {
+      api('/games/tower').then((r) => {
+        if (r.game && r.game.status === 'running') { game = r.game; shownLevel = game.picks.length; diffSel.value = game.difficulty; draw(); }
+      }).catch(() => {});
+    }
+  });
+
+  return { symbolHtml, rouletteDetails, TOWER_DIFFS };
 })();
