@@ -10,6 +10,6 @@
 //  NIGDY nie wklejaj tu klucza „secret” ani „service_role”!
 // ═══════════════════════════════════════════════════════════════
 window.DK_CONFIG = {
-  supabaseUrl: '',
-  supabaseKey: '',
+  supabaseUrl: 'https://ozktythoxaxobrvgkiia.supabase.co',
+  supabaseKey: 'sb_publishable_hU1ih4-gT7RKqHzzUcxMTg_o9-4bus7',
 };
