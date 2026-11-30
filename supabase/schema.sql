@@ -1746,9 +1746,10 @@ begin
     insert into kasyno.cr_rounds(crash_point, bet_start, fly_start, crash_at)
     values (cp, t, t + interval '7 seconds', t + interval '7 seconds' + (ln(cp) / 0.00006) * interval '1 millisecond')
     returning * into r;
+    -- zakłady z kolejki przechodzą do nowej rundy (WHERE jest wymagane przez Supabase – safeupdate)
+    with moved as (delete from kasyno.cr_queue q where q.user_id is not null returning q.user_id, q.bet, q.auto)
     insert into kasyno.cr_bets(round_id, user_id, bet, auto)
-    select r.id, q.user_id, q.bet, q.auto from kasyno.cr_queue q;
-    delete from kasyno.cr_queue;
+    select r.id, m.user_id, m.bet, m.auto from moved m;
   end if;
   return r;
 end $$;
