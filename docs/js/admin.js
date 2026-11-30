@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, amt, pln, esc, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc } = App;
+  const { I, api, toast, coin, fmt, amt, pln, esc, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES } = App;
 
   let tab = 'overview';
 
@@ -240,16 +240,27 @@
   // ───────── ustawienia ─────────
   async function settings() {
     const { settings: s } = await api('/admin/settings');
-    const num = (k, label, hint, step = '0.5') => `<div class="field"><label>${label}<span class="dim">${hint}</span></label>
+    const num = (k, label, hint, step = 'any') => `<div class="field"><label>${label}<span class="dim">${hint}</span></label>
       <input class="input" type="number" name="${k}" step="${step}" min="0" value="${s[k]}"></div>`;
     body().innerHTML = `
       <form id="st" class="card" style="max-width:560px">
         ${num('startBalance', 'Żetony na start dla nowego konta', 'ŻK')}
         ${num('dailyBonus', 'Bonus dzienny', 'ŻK · 0 = wyłączony')}
-        ${num('minBet', 'Minimalna stawka', 'ŻK')}
-        ${num('maxBet', 'Maksymalna stawka', 'ŻK')}
+        ${num('minBet', 'Minimalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
+        ${num('maxBet', 'Maksymalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('chipValuePln', 'Umowna wartość 1 ŻK', 'zł', '0.01')}
         <label class="check" style="margin:6px 0 18px"><input type="checkbox" name="registrationOpen" ${s.registrationOpen ? 'checked' : ''}> Rejestracja nowych kont otwarta</label>
+
+        <h3 style="margin-top:8px">Limity stawek w grach</h3>
+        <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zostaw puste pole, żeby gra używała stawki domyślnej (${fmt(s.minBet * 100)} – ${fmt(s.maxBet * 100)} ŻK). W ruletce limit dotyczy łącznej stawki na stole w jednym spinie.</p>
+        <div class="table-wrap" style="background:var(--bg);margin-bottom:18px"><table class="tbl limits-tbl">
+          <thead><tr><th>Gra</th><th>Min. stawka (ŻK)</th><th>Maks. stawka (ŻK)</th></tr></thead>
+          <tbody>${GAMES.map((g) => {
+            const l = s.gameLimits?.[g.id] ?? {};
+            return `<tr><td><b>${esc(g.name)}</b></td>
+              <td><input class="input" type="number" step="any" min="0.01" data-g="${g.id}" data-k="minBet" value="${l.minBet ?? ''}" placeholder="${fmt(s.minBet * 100)}"></td>
+              <td><input class="input" type="number" step="any" min="0.01" data-g="${g.id}" data-k="maxBet" value="${l.maxBet ?? ''}" placeholder="${fmt(s.maxBet * 100)}"></td></tr>`;
+          }).join('')}</tbody></table></div>
         <button class="btn btn-blue btn-lg" type="submit">Zapisz ustawienia</button>
       </form>`;
     $('#st').onsubmit = async (e) => {
@@ -258,6 +269,11 @@
       const payload = {};
       for (const k of ['startBalance', 'dailyBonus', 'minBet', 'maxBet', 'chipValuePln']) payload[k] = Number(f[k].value);
       payload.registrationOpen = f.registrationOpen.checked;
+      payload.gameLimits = {};
+      $$('.limits-tbl input', f).forEach((inp) => {
+        if (inp.value.trim() === '') return;
+        (payload.gameLimits[inp.dataset.g] ??= {})[inp.dataset.k] = Number(inp.value);
+      });
       try {
         await api('/admin/settings', { settings: payload });
         state.config = await api('/config');

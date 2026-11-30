@@ -40,6 +40,8 @@ const App = (() => {
     cog: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
     list: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
     plus: svg('<path d="M12 5v14M5 12h14"/>'),
+    bomb: svg('<circle cx="10" cy="14" r="7"/><path d="M15 9l2-2M17 7c1-2 3-3 5-1"/>'),
+    tower: svg('<path d="M6 21V9l2-2V3h2v2h4V3h2v4l2 2v12z"/><path d="M10 21v-4a2 2 0 0 1 4 0v4M10 11h4"/>'),
     rocket: svg('<path d="M3 20l5-5M4 21l2-2M3 17l4-4"/><path d="M9 15l-2-2c2-6 7-10 14-10 0 7-4 12-10 14z"/><circle cx="15" cy="9" r="1.6"/>'),
   };
 
@@ -118,6 +120,14 @@ const App = (() => {
     [/^\/games\/crash$/, () => ['dk_crash_status', {}]],
     [/^\/games\/crash\/start$/, (m, b) => ['dk_crash_start', { p_amount: b.amount, p_auto: b.auto ?? null }]],
     [/^\/games\/crash\/cashout$/, () => ['dk_crash_cashout', {}]],
+    [/^\/games\/mines$/, () => ['dk_mines_state', {}]],
+    [/^\/games\/mines\/start$/, (m, b) => ['dk_mines_start', { p_amount: b.amount, p_mines: b.mines }]],
+    [/^\/games\/mines\/reveal$/, (m, b) => ['dk_mines_reveal', { p_tile: b.tile }]],
+    [/^\/games\/mines\/cashout$/, () => ['dk_mines_cashout', {}]],
+    [/^\/games\/tower$/, () => ['dk_tower_state', {}]],
+    [/^\/games\/tower\/start$/, (m, b) => ['dk_tower_start', { p_amount: b.amount, p_difficulty: b.difficulty }]],
+    [/^\/games\/tower\/pick$/, (m, b) => ['dk_tower_pick', { p_col: b.col }]],
+    [/^\/games\/tower\/cashout$/, () => ['dk_tower_cashout', {}]],
     [/^\/admin\/stats$/, () => ['dk_admin_stats', {}]],
     [/^\/admin\/users$/, (m, b) => (b === undefined ? ['dk_admin_users', {}]
       : ['dk_admin_create_user', { p_username: b.username, p_password: b.password, p_is_admin: !!b.isAdmin }])],
@@ -133,7 +143,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_crash_status', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets']);
+    'dk_crash_status', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -407,8 +417,31 @@ const App = (() => {
       <path d="M80 19 l2 1.5 M88 19 l-2 1.5 M81 23 q3 2.5 6 0" stroke="#140d1e" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`;
   }
 
+  function minesArt() {
+    const cell = (x, y, inner = '') => `<g transform="translate(${x} ${y})"><rect width="26" height="26" rx="5" fill="#0d3a43" stroke="#0007"/>${inner}</g>`;
+    const gem = '<path d="M7 7h12l5 6-11 10L2 13z" fill="#ff3b63"/><path d="M2 13h22L13 23z" fill="#c8123d"/>';
+    const bomb = '<circle cx="12" cy="15" r="7" fill="#1b1b22"/><path d="M16 9c2-3 5-3 6-1" stroke="#d6b05a" stroke-width="2" fill="none"/><circle cx="22" cy="8" r="2.5" fill="#ff9f1a"/>';
+    return `<svg viewBox="0 0 100 100">${cell(7, 7)}${cell(37, 7, gem)}${cell(67, 7)}${cell(7, 37, gem)}${cell(37, 37, bomb)}${cell(67, 37, gem)}${cell(7, 67)}${cell(37, 67, gem)}${cell(67, 67)}</svg>`;
+  }
+  function towerArt() {
+    let rows = '';
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 3; c++) {
+        const y = 86 - r * 14, x = 24 + c * 18;
+        const fill = r === 1 && c === 0 ? '#f6c544' : r === 0 && c === 2 ? '#f6c544' : r === 2 && c === 1 ? '#f6c544' : '#2a1250';
+        rows += `<rect x="${x}" y="${y}" width="15" height="11" rx="2" fill="${fill}" stroke="#0006"/>`;
+      }
+    }
+    return `<svg viewBox="0 0 100 100"><rect x="20" y="20" width="60" height="80" rx="4" fill="#4c1d95" stroke="#1e0b3d" stroke-width="2"/>${rows}
+      <path d="M38 14C34 9 34 4 36 1c1 5 4 7 7 8zM62 14c4-5 4-10 2-13-1 5-4 7-7 8z" fill="#ff3b55"/>
+      <circle cx="50" cy="16" r="12" fill="#d1153a" stroke="#fff" stroke-width="2"/>
+      <path d="M44 14l3 1.5M56 14l-3 1.5M45 20q5 4 10 0" stroke="#2a0a14" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;
+  }
+
   const GAMES = [
     { id: 'crash', name: 'Crash', sub: 'Wypłać na czas', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
+    { id: 'mines', name: 'Miny', sub: 'Kryształy i bomby', cat: 'random', bg: 'linear-gradient(165deg,#2ec4b6 0%,#13808a 55%,#0b3f4e 100%)', art: minesArt, icon: 'bomb' },
+    { id: 'tower', name: 'Wieża', sub: 'Diabelska wspinaczka', cat: 'random', bg: 'linear-gradient(165deg,#a78bfa 0%,#6d28d9 55%,#2e1065 100%)', art: towerArt, icon: 'tower' },
     { id: 'roulette', name: 'Ruletka', sub: 'Europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
     { id: 'blackjack', name: 'Blackjack', sub: '3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
@@ -805,6 +838,8 @@ const App = (() => {
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
     if (b.game === 'blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
+    if (b.game === 'mines') return `${d.mines} ${d.mines === 1 ? 'mina' : d.mines < 5 ? 'miny' : 'min'} · ${d.safe} ${d.safe === 1 ? 'kryształ' : d.safe > 1 && d.safe < 5 ? 'kryształy' : 'kryształów'}${d.hit !== null && d.hit !== undefined ? ' · trafiona bomba' : ''}`;
+    if (b.game === 'tower') return `${esc(Games.TOWER_DIFFS[d.difficulty]?.name ?? d.difficulty)} · piętro ${d.level}/9${b.payout === 0 ? ' · czaszka' : ''}`;
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }
