@@ -127,6 +127,14 @@ const Sound = (() => {
       tone(1700 - i * 120, 0.03, { type: 'triangle', vol: 0.1 * (1 - i * 0.17), delay: d, attack: 0.002 });
       hiss(0.012, { freq: 3500, q: 1.5, vol: 0.05 * (1 - i * 0.17), delay: d, attack: 0.002 });
     }),
+    peg: (p = 0) => tone(1250 + p * 500 + Math.random() * 160, 0.05, { type: 'triangle', vol: 0.045, attack: 0.002 }),   // kulka o kołek
+    plinkoLand: (m = 0) => {                             // kulka w przegródce – im większy mnożnik, tym radośniej
+      m = Number(m);
+      if (m < 1) { tone(300, 0.12, { type: 'triangle', vol: 0.09 }); return; }
+      if (m < 2) { tone(660, 0.1, { type: 'triangle', vol: 0.1 }); tone(880, 0.14, { type: 'triangle', vol: 0.1, delay: 0.07 }); return; }
+      const notes = m >= 50 ? [523, 659, 784, 1047, 1319, 1568] : m >= 10 ? [659, 784, 1047, 1319] : [784, 1047, 1319];
+      notes.forEach((f, i) => tone(f, 0.2, { type: 'triangle', vol: 0.14, delay: i * 0.07 }));
+    },
     reelStart: () => hiss(0.4, { freq: 1500, slideTo: 3500, q: 0.6, vol: 0.12 }),
     reelStop: () => { tone(120, 0.1, { vol: 0.3 }); hiss(0.05, { freq: 1400, vol: 0.12 }); },
     dice: () => {
@@ -158,7 +166,7 @@ const Sound = (() => {
       if (!enabled || !S[name]) return;
       const a = ac();
       if (!a) return;
-      if (name === 'tick' || name === 'fret') { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; }
+      if (name === 'tick' || name === 'fret' || name === 'peg') { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; }
       try { S[name](...args); } catch { /* dźwięk nie jest krytyczny */ }
     },
     /** Dźwięk z opóźnieniem w ms (np. do animacji rozdawania kart). */
