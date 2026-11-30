@@ -136,12 +136,18 @@ const App = (() => {
     const headers = { 'Content-Type': 'application/json', apikey: CFG.supabaseKey };
     if (String(CFG.supabaseKey).startsWith('eyJ')) headers.Authorization = 'Bearer ' + CFG.supabaseKey;
     let res;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : 0;
     try {
       res = await fetch(CFG.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, {
-        method: 'POST', headers, body: JSON.stringify({ p_token: session.get(), ...args }),
+        method: 'POST', headers, body: JSON.stringify({ p_token: session.get(), ...args }), signal: ctrl?.signal,
       });
-    } catch {
-      throw new Error('Brak połączenia z bazą danych. Sprawdź internet i spróbuj ponownie.');
+    } catch (e) {
+      throw new Error(e?.name === 'AbortError'
+        ? 'Baza danych nie odpowiada. Jeśli projekt Supabase był długo nieużywany, mógł zostać uśpiony – wejdź na supabase.com i kliknij „Restore project”.'
+        : 'Brak połączenia z bazą danych. Sprawdź internet i spróbuj ponownie.');
+    } finally {
+      clearTimeout(timer);
     }
     let data = null;
     try { data = await res.json(); } catch { /* brak treści */ }
@@ -859,12 +865,18 @@ const App = (() => {
     route('history', historyView);
     route('profile', profileView);
     if (!configured()) { setupView(); return; }
+    // Najpierw rysujemy układ strony i ekran ładowania – strona nigdy nie jest pusta.
+    state.config = { chipValuePln: 0.5, vipLevels: [], slotsPaytable: [], minBet: 0.5, maxBet: 1000, registrationOpen: true, dailyBonus: 0 };
+    renderChrome();
+    $('.top-actions')?.remove();
+    $('#view').innerHTML = `<div class="empty" style="padding:80px 20px">${logoSvg().replace('<svg', '<svg style="width:56px;height:56px;margin:0 auto 14px"')}Łączenie z kasynem…</div>`;
     try {
       const [config, me] = await Promise.all([api('/config'), api('/me')]);
       state.config = config;
       state.user = me.user;
     } catch (e) {
       renderChrome();
+      $('.top-actions')?.remove();
       $('#view').innerHTML = `<div class="card"><h3>Nie udało się połączyć z bazą danych</h3><p class="muted">${esc(e.message)}</p>
         <button class="btn btn-blue" onclick="location.reload()">Spróbuj ponownie</button></div>`;
       return;
