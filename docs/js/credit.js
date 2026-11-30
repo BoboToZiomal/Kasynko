@@ -103,7 +103,7 @@ const Credit = (() => {
         <div class="input-group"><div class="input-wrap"><input class="input" id="cr-pay" type="number" min="0.01" step="any" value="${Math.min(l.remaining, state.user.balance) / 100}"><span class="suffix">${coin()}</span></div></div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-blue btn-lg" data-cr="repay">Spłać</button>
         <button class="btn btn-green btn-lg" data-cr="repayall">Spłać całość (${fmt(l.remaining)} ŻK)</button></div>
-      <p class="dim" style="font-size:13px;margin:12px 0 0">${l.late ? 'Kredyt jest po terminie – za spłatę dostaniesz już tylko 10 pkt.' : 'Im szybciej spłacisz całość (licząc od przyjęcia kredytu), tym więcej punktów zdolności dostaniesz – do 100 pkt.'}</p>
+      <p class="dim" style="font-size:13px;margin:12px 0 0">${l.late ? 'Kredyt jest po terminie – za spłatę dostaniesz już tylko 5 pkt.' : 'Im szybciej spłacisz całość (licząc od przyjęcia kredytu), tym więcej punktów zdolności dostaniesz – do 40 pkt.'}</p>
     </div>`;
   }
 
@@ -153,7 +153,7 @@ const Credit = (() => {
             <div><b>2. Decyzja admina</b><span>Administrator akceptuje wniosek (może zmienić warunki) albo go odrzuca.</span></div>
             <div><b>3. Przyjęcie</b><span>Klikasz „Przyjmij kredyt” i dostajesz żetony. Od tej chwili liczy się termin.</span></div>
             <div><b>4. Spłata</b><span>Oddajesz kwotę z odsetkami – w całości lub w ratach, kiedy chcesz przed terminem.</span></div>
-            <div><b>Zdolność kredytowa</b><span>Spłata w terminie daje 30–100 pkt: im szybciej oddasz, tym więcej (pełna premia przy spłacie od razu, zero premii po 7 dniach). Mały kredyt względem limitu daje mniej punktów. Spóźnienie: −100 pkt i kara ${pct(d.lateFeePct)} kwoty.</span></div>
+            <div><b>Zdolność kredytowa</b><span>Spłata w terminie daje 10–40 pkt: im szybciej oddasz, tym więcej (pełna premia przy spłacie od razu, zero premii po 7 dniach). Mały kredyt względem limitu daje mniej punktów. Spóźnienie: −100 pkt i kara ${pct(d.lateFeePct)} kwoty.</span></div>
           </div></div>
         <div class="section"><div class="section-head"><h2>${I.crown}Poziomy zdolności</h2></div>${levelsTable(c)}</div>
         <div class="section"><div class="section-head"><h2>${I.history}Twoje kredyty</h2></div>${historyTable(d.history)}</div>`;

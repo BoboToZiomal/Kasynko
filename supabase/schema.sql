@@ -2517,12 +2517,12 @@ begin
   l.repaid := l.repaid + p_amt;
   if l.repaid >= l.total_due then
     if p_forced then pts := 0;
-    elsif l.late then pts := 10;
+    elsif l.late then pts := 5;
     else
       hours := extract(epoch from now() - l.granted_at) / 3600;
       speed := greatest(0, 1 - hours / 168);                       -- po 7 dniach już bez premii za szybkość
       size := least(1, l.amount::numeric / greatest(1, coalesce(l.limit_at, l.amount) * 0.5));
-      pts := round((30 + 70 * speed) * size);
+      pts := round((10 + 30 * speed) * size);                     -- 10–40 pkt
     end if;
     update kasyno.loans set repaid = l.repaid, status = 'repaid', closed_at = now(), score_delta = score_delta + pts where id = l.id;
   else
