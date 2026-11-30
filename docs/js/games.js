@@ -29,7 +29,7 @@ const Games = (() => {
     $$('.ig-btn', input.closest('.input-group')).forEach((b) => (b.onclick = () => {
       let v = Number(input.value) || 0;
       v = b.dataset.x === 'half' ? v / 2 : v * 2;
-      const { minBet, maxBet } = state.config;
+      const { minBet, maxBet } = limitsFor(key);
       v = Math.min(maxBet, Math.max(minBet, Math.round(v * 100) / 100));
       input.value = v;
       upd();
@@ -39,9 +39,15 @@ const Games = (() => {
     return () => Math.round((Number(input.value) || 0) * 100);
   }
 
-  function gameFooter(name, extra = '') {
+  /** Limity stawki w danej grze (ustawione przez admina albo globalne). */
+  function limitsFor(game) {
+    const l = state.config.gameLimits?.[game];
+    return { minBet: Number(l?.minBet ?? state.config.minBet), maxBet: Number(l?.maxBet ?? state.config.maxBet) };
+  }
+  function gameFooter(name, game, note = '') {
+    const { minBet, maxBet } = limitsFor(game);
     return `<div class="game-footer"><span class="gf-title">${esc(name)}</span><span>Diabełskie Originals</span>
-      <span class="right">${extra || `Limity: ${fmt(state.config.minBet * 100)} – ${fmt(state.config.maxBet * 100)} ŻK`}</span></div>`;
+      <span class="right">Limity${note}: ${fmt(minBet * 100)} – ${fmt(maxBet * 100)} ŻK</span></div>`;
   }
 
   let popTimer;
@@ -462,7 +468,7 @@ const Games = (() => {
           <div class="board-scroll"><div class="board" id="board">${boardHtml()}</div></div>
         </div>
       </div>
-      ${gameFooter('Ruletka europejska')}`;
+      ${gameFooter('Ruletka europejska', 'roulette', ' (łączna stawka)')}`;
 
     const wheel = createWheel($('#wheel'), $('#wheel-wrap'));
     let alive = true;
@@ -638,7 +644,7 @@ const Games = (() => {
           </div>
         </div>
       </div>
-      ${gameFooter('Blackjack')}`;
+      ${gameFooter('Blackjack', 'blackjack')}`;
 
     const getBet = wireBet(view, 'bj-bet', 'blackjack');
     const dealBtn = $('#bj-deal');
@@ -782,7 +788,7 @@ const Games = (() => {
           </div>
         </div>
       </div>
-      ${gameFooter('Siódemki — automat owocowy')}`;
+      ${gameFooter('Siódemki — automat owocowy', 'slots')}`;
 
     const getBet = wireBet(view, 'sl-bet', 'slots');
     const fast = $('#sl-fast');
@@ -885,7 +891,7 @@ const Games = (() => {
           </div>
         </div>
       </div>
-      ${gameFooter('Kości')}`;
+      ${gameFooter('Kości', 'dice')}`;
 
     const getBet = wireBet(view, 'd-bet', 'dice');
     const range = $('#d-range'), mult = $('#d-mult'), tIn = $('#d-target'), cIn = $('#d-chance');
@@ -985,7 +991,7 @@ const Games = (() => {
           </div>
         </div>
       </div>
-      ${gameFooter('Crash')}`;
+      ${gameFooter('Crash', 'crash')}`;
 
     const getBet = wireBet(view, 'cr-bet', 'crash');
     const autoIn = $('#cr-auto'), btn = $('#cr-btn'), multEl = $('#cr-mult'), subEl = $('#cr-sub');
@@ -1232,7 +1238,7 @@ const Games = (() => {
           </div>
         </div>
       </div>
-      ${gameFooter('Miny')}`;
+      ${gameFooter('Miny', 'mines')}`;
 
     const getBet = wireBet(view, 'mn-bet', 'mines');
     const range = $('#mn-range'), btn = $('#mn-btn'), rand = $('#mn-rand'), grid = $('#mn-grid'), stage = $('#mn-stage');
@@ -1397,7 +1403,7 @@ const Games = (() => {
           </div>
         </div>
       </div>
-      ${gameFooter('Diabelska Wieża')}`;
+      ${gameFooter('Diabelska Wieża', 'tower')}`;
 
     const getBet = wireBet(view, 'tw-bet', 'tower');
     const diffSel = $('#tw-diff'), btn = $('#tw-btn'), rand = $('#tw-rand'), tower = $('#tw-tower'), stage = $('#tw-stage');

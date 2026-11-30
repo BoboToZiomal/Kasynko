@@ -180,7 +180,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"dailyBonus":10,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5}'::jsonb
+  select '{"startBalance":100,"dailyBonus":10,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{}}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -192,13 +192,34 @@ begin
   return round(v * 100)::bigint;
 end $$;
 
-create or replace function kasyno.validate_stake(c bigint) returns void
+-- Gry z osobnymi limitami stawek (klucz → nazwa do komunikatów).
+create or replace function kasyno.game_names() returns jsonb
+language sql immutable set search_path = '' as $$
+  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości"}'::jsonb
+$$;
+
+/** Obowiązujące limity stawki w grze: własne ustawienie gry albo limit globalny. */
+create or replace function kasyno.game_limits(p_game text, out min_bet numeric, out max_bet numeric)
 language plpgsql stable set search_path = '' as $$
-declare s jsonb := kasyno.settings_all();
+declare s jsonb := kasyno.settings_all(); gl jsonb := s->'gameLimits'->p_game;
 begin
+  min_bet := coalesce((gl->>'minBet')::numeric, (s->>'minBet')::numeric);
+  max_bet := coalesce((gl->>'maxBet')::numeric, (s->>'maxBet')::numeric);
+end $$;
+
+drop function if exists kasyno.validate_stake(bigint);
+create or replace function kasyno.validate_stake(c bigint, p_game text default null) returns void
+language plpgsql stable set search_path = '' as $$
+declare lim record; label text := coalesce(' w grze ' || (kasyno.game_names()->>p_game), '');
+begin
+  select * into lim from kasyno.game_limits(p_game);
   if c is null or c <= 0 then perform kasyno.fail('Stawka musi być większa od zera'); end if;
-  if c < round((s->>'minBet')::numeric * 100) then perform kasyno.fail('Minimalna stawka to ' || (s->>'minBet') || ' ŻK'); end if;
-  if c > round((s->>'maxBet')::numeric * 100) then perform kasyno.fail('Maksymalna stawka to ' || (s->>'maxBet') || ' ŻK'); end if;
+  if c < round(lim.min_bet * 100) then
+    perform kasyno.fail('Minimalna stawka' || label || ' to ' || replace(trim_scale(lim.min_bet)::text, '.', ',') || ' ŻK');
+  end if;
+  if c > round(lim.max_bet * 100) then
+    perform kasyno.fail('Maksymalna stawka' || label || ' to ' || replace(trim_scale(lim.max_bet)::text, '.', ',') || ' ŻK');
+  end if;
 end $$;
 
 create or replace function kasyno.log_tx(p_uid bigint, p_type text, p_amount bigint, p_game text, p_note text, p_admin bigint)
@@ -433,6 +454,8 @@ begin
   return jsonb_build_object(
     'minBet', s->'minBet', 'maxBet', s->'maxBet', 'chipValuePln', s->'chipValuePln',
     'registrationOpen', s->'registrationOpen', 'dailyBonus', s->'dailyBonus',
+    'gameLimits', (select jsonb_object_agg(g, jsonb_build_object('minBet', l.min_bet, 'maxBet', l.max_bet))
+                   from jsonb_object_keys(kasyno.game_names()) g, lateral kasyno.game_limits(g) l),
     'vipLevels', '[{"name":"Grzesznik","from":0},{"name":"Diablik","from":1000},{"name":"Czart","from":5000},{"name":"Bies","from":25000},{"name":"Lucyfer","from":100000}]'::jsonb,
     'slotsPaytable', '[{"combo":["seven","seven","seven"],"multiplier":1000},{"combo":["diamond","diamond","diamond"],"multiplier":250},{"combo":["star","star","star"],"multiplier":100},{"combo":["bell","bell","bell"],"multiplier":50},{"combo":["grape","grape","grape"],"multiplier":20},{"combo":["lemon","lemon","lemon"],"multiplier":15},{"combo":["cherry","cherry","cherry"],"multiplier":10},{"combo":["cherry","cherry","any"],"multiplier":1.2}]'::jsonb);
 end $$;
@@ -552,7 +575,7 @@ begin
     total := total + a;
   end loop;
 
-  perform kasyno.validate_stake(total);
+  perform kasyno.validate_stake(total, 'roulette');
   perform kasyno.take_bet(u.id, total, 'roulette');
 
   n := kasyno.rand_int(37);
@@ -594,7 +617,7 @@ declare
   t numeric := round(p_target, 2);
   winning int; chance numeric; mult numeric; roll numeric; won boolean; payout bigint;
 begin
-  perform kasyno.validate_stake(bet);
+  perform kasyno.validate_stake(bet, 'dice');
   if t is null or t < 2 or t > 98 then perform kasyno.fail('Próg musi być w zakresie 2–98'); end if;
   if p_mode is null or p_mode not in ('under', 'over') then perform kasyno.fail('Wybierz: poniżej lub powyżej'); end if;
   winning := case when p_mode = 'under' then round(t * 100) else 9999 - round(t * 100) end;
@@ -635,7 +658,7 @@ declare
   grid jsonb := '[]'; line text[] := '{}'; reel jsonb; i int; mid text;
   mult numeric := 0; payout bigint;
 begin
-  perform kasyno.validate_stake(bet);
+  perform kasyno.validate_stake(bet, 'slots');
   perform kasyno.take_bet(u.id, bet, 'slots');
   for i in 1..3 loop
     mid := kasyno.slot_symbol();
@@ -793,7 +816,7 @@ create or replace function public.dk_bj_deal(p_token text default null, p_amount
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u kasyno.users := kasyno.auth(p_token); bet bigint := kasyno.cents(p_amount); g kasyno.bj_games; i int;
 begin
-  perform kasyno.validate_stake(bet);
+  perform kasyno.validate_stake(bet, 'blackjack');
   select * into g from kasyno.bj_games where user_id = u.id for update;
   if found and g.phase = 'player' then perform kasyno.fail('Najpierw dokończ obecne rozdanie'); end if;
   perform kasyno.take_bet(u.id, bet, 'blackjack');
@@ -911,7 +934,7 @@ create or replace function public.dk_crash_start(p_token text default null, p_am
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u kasyno.users := kasyno.auth(p_token); bet bigint := kasyno.cents(p_amount); c kasyno.crash_games; r numeric; cp numeric;
 begin
-  perform kasyno.validate_stake(bet);
+  perform kasyno.validate_stake(bet, 'crash');
   if p_auto is not null and (p_auto < 1.01 or p_auto > 1000) then
     perform kasyno.fail('Auto-wypłata musi być w zakresie 1,01–1000');
   end if;
@@ -1018,7 +1041,7 @@ create or replace function public.dk_mines_start(p_token text default null, p_am
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u kasyno.users := kasyno.auth(p_token); bet bigint := kasyno.cents(p_amount); g kasyno.mines_games;
 begin
-  perform kasyno.validate_stake(bet);
+  perform kasyno.validate_stake(bet, 'mines');
   if p_mines is null or p_mines < 1 or p_mines > 24 then perform kasyno.fail('Liczba min musi być od 1 do 24'); end if;
   select * into g from kasyno.mines_games where user_id = u.id for update;
   if found and g.status = 'running' then perform kasyno.fail('Najpierw zakończ obecną grę'); end if;
@@ -1147,7 +1170,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u kasyno.users := kasyno.auth(p_token); bet bigint := kasyno.cents(p_amount); g kasyno.tower_games;
         c int; t int; lay jsonb := '[]'; i int;
 begin
-  perform kasyno.validate_stake(bet);
+  perform kasyno.validate_stake(bet, 'tower');
   select cols, traps into c, t from kasyno.tower_cfg(p_difficulty);
   if c is null then perform kasyno.fail('Nieznany poziom trudności'); end if;
   select * into g from kasyno.tower_games where user_id = u.id for update;
@@ -1306,6 +1329,7 @@ end $$;
 create or replace function public.dk_admin_settings(p_token text default null, p_settings jsonb default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare a kasyno.users := kasyno.auth_admin(p_token); k text; v jsonb; n numeric; s jsonb;
+        gk text; gv jsonb; mn numeric; mx numeric; newgl jsonb; lim record;
 begin
   if p_settings is not null then
     for k, v in select * from jsonb_each(p_settings) loop
@@ -1316,12 +1340,35 @@ begin
         n := round((v #>> '{}')::numeric, 2);
         if n is null or n < 0 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
+      elsif k = 'gameLimits' then
+        -- {gra: {minBet, maxBet}}; puste/null = limit globalny
+        if jsonb_typeof(v) <> 'object' then perform kasyno.fail('Nieprawidłowe limity gier'); end if;
+        newgl := '{}';
+        for gk, gv in select * from jsonb_each(v) loop
+          if not kasyno.game_names() ? gk then perform kasyno.fail('Nieznana gra: ' || gk); end if;
+          mn := round(nullif(gv->>'minBet', '')::numeric, 2);
+          mx := round(nullif(gv->>'maxBet', '')::numeric, 2);
+          if (mn is not null and mn <= 0) or (mx is not null and mx <= 0) then
+            perform kasyno.fail('Stawki w grze ' || (kasyno.game_names()->>gk) || ' muszą być większe od 0');
+          end if;
+          if mn is not null or mx is not null then
+            newgl := newgl || jsonb_build_object(gk, jsonb_strip_nulls(jsonb_build_object('minBet', mn, 'maxBet', mx)));
+          end if;
+        end loop;
+        insert into kasyno.settings values ('gameLimits', newgl) on conflict (key) do update set value = excluded.value;
       end if;
     end loop;
     s := kasyno.settings_all();
     if (s->>'minBet')::numeric <= 0 or (s->>'minBet')::numeric > (s->>'maxBet')::numeric then
       perform kasyno.fail('Minimalna stawka musi być większa od 0 i nie większa niż maksymalna');
     end if;
+    for gk in select jsonb_object_keys(kasyno.game_names()) loop
+      select * into lim from kasyno.game_limits(gk);
+      if lim.min_bet > lim.max_bet then
+        perform kasyno.fail('W grze ' || (kasyno.game_names()->>gk) || ' minimalna stawka (' || trim_scale(lim.min_bet)
+          || ') jest większa niż maksymalna (' || trim_scale(lim.max_bet) || ')');
+      end if;
+    end loop;
   end if;
   return jsonb_build_object('settings', kasyno.settings_all());
 end $$;

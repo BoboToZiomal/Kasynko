@@ -683,6 +683,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
   .game-footer { flex-wrap: wrap; }
 }
 
+.limits-tbl td { padding: 8px 10px; }
+.limits-tbl .input { height: 38px; min-width: 110px; }
+
 /* ───────── Miny ───────── */
 .range-box { display: flex; align-items: center; gap: 12px; background: var(--bg); border-radius: var(--radius); padding: 10px 14px; }
 .range-box b { min-width: 22px; text-align: center; font-size: 16px; }
