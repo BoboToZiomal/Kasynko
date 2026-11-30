@@ -851,3 +851,59 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .mb-seat.split .bj-total { font-size: 11px; padding: 2px 7px; min-width: 0; }
 .mb-seat .bj-total { white-space: nowrap; font-size: 12px; padding: 3px 9px; }
 .mb-seat.split .bj-total { font-size: 10px; padding: 2px 6px; }
+
+/* Ruletka: wyraźne oddzielenie tuzinów (1–12 | 13–24 | 25–36) */
+.board .rc.dz { margin-left: 8px; }
+.board .rc.dz::before { content: ''; position: absolute; left: -8px; top: -3px; bottom: -3px; width: 3px; border-radius: 2px; background: linear-gradient(180deg, #f6c544, #d1153a); opacity: .85; pointer-events: none; }
+.board .rc.dozen-cell { font-size: 14px; letter-spacing: .5px; background: rgba(246,197,68,.06); border-color: rgba(246,197,68,.35); }
+
+/* ───────── Płynniejsze, wolniejsze animacje ───────── */
+.view-in { animation: viewIn .5s cubic-bezier(.22,1,.36,1); }
+@keyframes viewIn { from { opacity: 0; translate: 0 12px; } }
+.pcard.deal { animation: dealIn .7s cubic-bezier(.2,.85,.25,1) backwards; }
+@keyframes dealIn {
+  0% { opacity: 0; translate: 180px -240px; rotate: -24deg; scale: .85; }
+  65% { opacity: 1; translate: -4px 3px; rotate: 1.5deg; scale: 1.01; }
+  100% { translate: 0 0; rotate: 0deg; scale: 1; }
+}
+.pcard.flip { animation: flipIn .65s cubic-bezier(.3,.8,.3,1) backwards; }
+@keyframes flipIn { 0% { transform: perspective(600px) rotateY(90deg); filter: brightness(.55); } 100% { transform: perspective(600px) rotateY(0deg); } }
+.chip-on { animation: chipIn .42s cubic-bezier(.2,1.5,.4,1); }
+@keyframes chipIn { from { scale: .3; opacity: 0; } }
+.chip-btn { transition: transform .25s cubic-bezier(.22,1,.36,1), outline-color .2s; }
+.result-pop { animation: resultIn .55s cubic-bezier(.2,1.3,.4,1); transition: opacity .45s ease, scale .45s ease; }
+@keyframes resultIn { from { opacity: 0; scale: .6; } }
+.result-pop.out { opacity: 0; scale: .92; }
+.mt.pop svg, .tw-tile.pop svg { animation: tileIn .65s cubic-bezier(.2,1.4,.4,1); }
+@keyframes tileIn { from { scale: .2; rotate: -25deg; opacity: 0; } }
+.mt, .tw-tile { transition: transform .22s cubic-bezier(.22,1,.36,1), background .25s, box-shadow .25s; }
+.toast { animation: toastIn .5s cubic-bezier(.22,1,.36,1); }
+@keyframes toastIn { from { opacity: 0; translate: 30px 0; } }
+.modal-back { animation: fadeIn .3s ease; }
+.modal { animation: modalIn .4s cubic-bezier(.22,1,.36,1); }
+@keyframes modalIn { from { opacity: 0; scale: .95; translate: 0 14px; } }
+.dice-marker { transition: left .9s cubic-bezier(.22,1,.36,1); }
+.tile-art { transition: transform .4s cubic-bezier(.22,1,.36,1), box-shadow .4s; }
+.btn { transition: background .22s, transform .14s, opacity .22s, filter .22s, box-shadow .22s; }
+.hero-track { transition: transform 1s cubic-bezier(.22,1,.36,1); }
+.wins-track { transition: transform .9s cubic-bezier(.22,1,.36,1); }
+.wallet .bal.flash-up { animation: flashUp 1.2s ease; }
+.recent-results span { animation: toastIn .45s cubic-bezier(.22,1,.36,1); }
+.bj-hand, .mb-seat, .mb-hand { transition: background .35s, box-shadow .35s, border-color .35s, transform .2s; }
+.reels.win .payline { animation: blink .55s 4; }
+.side-link, .tabs button, .seg button { transition: background .25s, color .25s; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+/* Kody promocyjne */
+.code-form .label { display: flex; align-items: center; gap: 8px; justify-content: flex-start; margin-bottom: 8px; }
+.code-form .label svg { width: 18px; height: 18px; color: var(--gold); }
+.code-row { display: flex; gap: 8px; }
+.code-row .input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: 1px; }
+.code-card { margin-bottom: 14px; }
+.code-admin h3 { display: flex; align-items: center; gap: 8px; }
+.code-admin h3 svg { width: 18px; height: 18px; color: var(--gold); }
+.code-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.code-txt { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1px; color: var(--gold); }
+@media (max-width: 640px) { .code-grid { grid-template-columns: 1fr; } }

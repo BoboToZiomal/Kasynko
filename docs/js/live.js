@@ -21,11 +21,13 @@
     if (u && state.user && (u.balance !== state.user.balance || u.wagered !== state.user.wagered || u.approved !== state.user.approved)) setUser(u);
   }
   /** Powtarzane pobieranie stanu; kończy się po opuszczeniu strony. */
-  function poller(fn, interval) {
-    let stopped = false, timer = 0;
+  function poller(fn, interval, onError) {
+    let stopped = false, timer = 0, fails = 0;
     const run = async () => {
       if (stopped) return;
-      if (!document.hidden) { try { await fn(); } catch { /* chwilowy błąd sieci */ } }
+      if (!document.hidden) {
+        try { await fn(); fails = 0; } catch (e) { fails++; if (onError && fails >= 2) onError(e); }
+      }
       if (!stopped) timer = setTimeout(run, typeof interval === 'function' ? interval() : interval);
     };
     run();
@@ -33,6 +35,11 @@
     return () => { clearTimeout(timer); run(); };       // natychmiastowe odświeżenie
   }
   const secs = (ms) => Math.max(0, Math.ceil(ms / 1000));
+  /** Komunikat w polu statusu, gdy gra nie może połączyć się z bazą. */
+  const connError = (el) => (e) => {
+    if (!el) return;
+    el.innerHTML = `<b class="neg">Brak połączenia z grą.</b> ${esc(e.message)}`;
+  };
   const liveBadge = '<span class="live-badge"><i></i>NA ŻYWO</span>';
 
   function resultsList(players, opts = {}) {
@@ -207,7 +214,7 @@
       }
     }
 
-    const refresh = poller(async () => { if (!sending) apply(await fetchState('/live/roulette')); }, 1000);
+    const refresh = poller(async () => { if (!sending) apply(await fetchState('/live/roulette')); }, 1000, connError($('#lr-status .ls-text')));
     G.buildHotspots(board);
     const ro = new ResizeObserver(() => {
       G.buildHotspots(board);                                   // strefy narysowane od nowa – żetony też
@@ -244,6 +251,7 @@
       if (r <= 0) return toast('Nie masz więcej żetonów albo osiągnięto limit stawki w rundzie', 'err');
       a = Math.min(a, r);
       pending.set(el.dataset.k, (pending.get(el.dataset.k) || 0) + a);
+      Sound.play('chip');
       drawBoard();
       clearTimeout(sendTimer);
       sendTimer = setTimeout(flush, 350);
@@ -373,10 +381,21 @@
       ctx.fillText(exploded ? '💥' : '😈', hx, hy);
     }
 
+    let lastPh = null, lastCount = null;
     function frame() {
       raf = requestAnimationFrame(frame);
       if (!st) return;
       const ph = phase();
+      if (lastPh && ph !== lastPh) {
+        if (ph === 'flying') Sound.play('launch');
+        if (ph === 'crashed') Sound.play('bomb');
+      }
+      lastPh = ph;
+      if (ph === 'betting') {
+        const c = secs(st.round.flyStart - srvNow());
+        if (c !== lastCount && c <= 3 && c > 0) Sound.play('countdown');
+        lastCount = c;
+      }
       const mine = me();
       const cashedAt = mine?.status === 'cashed' ? Number(mine.cashout) : null;
       if (ph === 'betting') {
@@ -455,7 +474,10 @@
       setBtn();
     }
 
-    poller(async () => { if (!busy) apply(await fetchState('/live/crash')); }, () => (phase() === 'flying' ? 350 : 1000));
+    poller(async () => { if (!busy) apply(await fetchState('/live/crash')); }, () => (phase() === 'flying' ? 350 : 1000), (e) => {
+      multEl.textContent = '—'; multEl.className = 'cr-mult wait';
+      subEl.innerHTML = `<b>Brak połączenia z grą.</b> ${esc(e.message)}`; subEl.className = 'cr-sub bad';
+    });
     const btnTimer = setInterval(() => { if (!busy) setBtn(); }, 250);
     onLeave(() => clearInterval(btnTimer));
 
@@ -464,7 +486,7 @@
       const act = btn.dataset.act;
       busy = true; setBtn();
       try {
-        if (act === 'bet') apply(await fetchState('/live/crash/bet', { amount: getBet() / 100, auto: autoVal() }));
+        if (act === 'bet') { apply(await fetchState('/live/crash/bet', { amount: getBet() / 100, auto: autoVal() })); Sound.play('chip'); }
         else if (act === 'cancel') { apply(await fetchState('/live/crash/cancel', {})); toast('Zakład wycofany', 'ok'); }
         else if (act === 'cashout') apply(await fetchState('/live/crash/cashout', {}));
       } catch (e) { toast(e.message, 'err'); } finally { busy = false; setBtn(); }
@@ -472,21 +494,26 @@
   });
 
   // ═════════════════════════ BLACKJACK PRZY STOLE ═════════════════════════
+  // Najpierw zajmujesz miejsce (kliknięcie wolnego miejsca), potem obstawiasz.
   route('live_blackjack', (view) => {
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
           <div class="live-status" id="mb-status"><div class="ls-text">Łączenie…</div><div class="ls-bar"><i id="mb-bar"></i></div></div>
+          <div class="mb-hint" id="mb-hint">${I.spade}<span><b>Kliknij wolne miejsce</b> przy stole, aby usiąść.</span></div>
           ${G.betField('mb-bet', G.store.get('bet.live_blackjack', 10))}
-          <div class="mb-hint" id="mb-hint">${I.spade}<span>Ustaw stawkę i <b>kliknij wolne miejsce</b> przy stole, aby usiąść.</span></div>
+          <button class="btn btn-green btn-lg btn-block" id="mb-betbtn" disabled>${I.spade}Postaw zakład</button>
           <div class="bj-actions">
             <button class="btn" data-a="hit" disabled>Dobierz</button>
             <button class="btn" data-a="stand" disabled>Stój</button>
             <button class="btn" data-a="double" disabled>Podwój</button>
             <button class="btn" data-a="split" disabled>Rozdziel</button>
           </div>
-          <button class="btn btn-ghost btn-block" id="mb-cancel" disabled>Wycofaj zakład i wstań</button>
-          <p class="dim" style="font-size:13px;margin:0">Stół dla 5 graczy. Rozdanie startuje 10 s po pierwszym zakładzie. Gracze grają po kolei – na ruch jest 20 s, potem automatycznie „Stój”. Parę kart o tej samej wartości możesz rozdzielić na dwie ręce (asy dostają po jednej karcie). Krupier stoi na 17, blackjack płaci 3:2.</p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <button class="btn btn-sm" id="mb-cancel" disabled>Wycofaj zakład</button>
+            <button class="btn btn-sm btn-ghost" id="mb-leave" disabled>Wstań od stołu</button>
+          </div>
+          <p class="dim" style="font-size:13px;margin:0">Usiądź na wolnym miejscu, a potem postaw zakład. Rozdanie startuje 10 s po pierwszym zakładzie. Gracze grają po kolei – na ruch jest 20 s, potem automatycznie „Stój”. Parę kart o tej samej wartości możesz rozdzielić na dwie ręce. Krupier stoi na 17, blackjack płaci 3:2.</p>
         </div>
         <div class="game-stage" id="mb-stage">
           <div class="bj-table live">
@@ -500,18 +527,20 @@
       ${G.gameFooter('Blackjack przy stole', 'live_blackjack')}`;
 
     const getBet = G.wireBet(view, 'mb-bet', 'live_blackjack');
-    const cancelBtn = $('#mb-cancel'), actBtns = $$('.bj-actions [data-a]'), stage = $('#mb-stage'), seatsEl = $('#mb-seats');
-    let st = null, busy = false, shown = { round: null, dealer: 0, hands: {} }, poppedRound = null;
+    const betBtn = $('#mb-betbtn'), cancelBtn = $('#mb-cancel'), leaveBtn = $('#mb-leave');
+    const actBtns = $$('.bj-actions [data-a]'), stage = $('#mb-stage'), seatsEl = $('#mb-seats');
+    let st = null, busy = false, shown = { round: null, dealer: 0, hidden: false, hands: {} }, poppedRound = null, myTurnKey = null;
 
-    const canSit = () => st && (st.phase === 'waiting' || st.phase === 'betting') && st.mySeat == null;
+    const seated = () => st && st.mySeat != null;
+    const bettingOpen = () => st && (st.phase === 'waiting' || st.phase === 'betting');
 
     function drawStatus() {
       if (!st) return;
       const left = st.deadline ? st.deadline - srvNow() : 0;
       const turn = st.seats.find((s) => s.seat === st.turnSeat);
       let text, pct = 0;
-      if (st.phase === 'waiting') text = 'Stół czeka na graczy – <b>kliknij wolne miejsce</b>, aby zacząć';
-      else if (st.phase === 'betting') { text = `Rozdanie za <b>${secs(left)} s</b> – dosiądź się!`; pct = (left / 10000) * 100; }
+      if (st.phase === 'waiting') text = seated() ? '<b>Postaw zakład</b>, aby rozpocząć rozdanie' : 'Stół czeka na graczy – <b>kliknij wolne miejsce</b>';
+      else if (st.phase === 'betting') { text = `Rozdanie za <b>${secs(left)} s</b> – obstawiaj!`; pct = (left / 10000) * 100; }
       else if (st.phase === 'playing') {
         const hand = turn && turn.hands.length > 1 ? ` (ręka ${turn.activeHand})` : '';
         text = turn?.mine ? `<b>Twój ruch${hand}!</b> Zostało ${secs(left)} s` : `Ruch gracza <b>${esc(turn?.username ?? '')}</b>${hand} · ${secs(left)} s`;
@@ -526,10 +555,17 @@
 
     const RES = G.RESULT_TXT;
     const SHORT = { win: 'Wygr.', blackjack: 'BJ', push: 'Remis', lose: 'Przegr.', bust: 'Fura' };   // dla dwóch rąk po splicie
-    function handHtml(s, h, idx, k, step) {
+    const STEP = 400;
+
+    function handHtml(s, h, idx, k) {
       const keyId = `${s.seat}-${idx}`;
       const before = shown.hands[keyId] ?? 0;
-      const cards = h.cards.map((c, i) => G.cardHtml(c, i >= before ? 'deal' : '', i >= before ? (k.n++) * step : 0)).join('');
+      const cards = h.cards.map((c, i) => {
+        const isNew = i >= before;
+        const delay = isNew ? (k.n++) * STEP : 0;
+        if (isNew) Sound.later(delay, 'card');
+        return G.cardHtml(c, isNew ? 'deal' : '', delay);
+      }).join('');
       const resCls = h.result ? (h.result === 'win' || h.result === 'blackjack' ? 'win' : h.result === 'push' ? 'push' : 'lose') : '';
       const active = st.phase === 'playing' && st.turnSeat === s.seat && s.hands.length > 1 && s.activeHand === idx + 1;
       return `<div class="mb-hand ${active ? 'active' : ''}">
@@ -540,76 +576,98 @@
     }
 
     function draw() {
-      if (shown.round !== st.roundNo || st.phase === 'waiting') shown = { round: st.roundNo, dealer: 0, hands: {} };
+      if (shown.round !== st.roundNo || st.phase === 'waiting' || st.phase === 'betting') {
+        if (shown.round !== st.roundNo) shown = { round: st.roundNo, dealer: 0, hidden: false, hands: {} };
+      }
       const k = { n: 0 };
-      const step = 220;
-      const dealerHtml = st.dealer.cards.map((c, i) => G.cardHtml(c, i >= shown.dealer ? 'deal' : '', i >= shown.dealer ? (k.n++) * step : 0)).join('');
-      $('#mb-dealer').innerHTML = st.dealer.cards.length
-        ? `<div class="bj-cards">${dealerHtml}</div><div class="bj-total">Krupier · ${st.dealer.total}</div>`
-        : '<div class="mb-empty-dealer">Krupier czeka na rozdanie</div>';
-      const sit = canSit();
-      let html = '';
+      const seatsHtml = [];
       for (let n = 1; n <= st.maxSeats; n++) {
         const s = st.seats.find((x) => x.seat === n);
         if (!s) {
-          html += `<button class="mb-seat empty ${sit ? 'joinable' : ''}" data-seat="${n}" ${sit ? '' : 'disabled'}>
-            <div class="mb-free">${sit ? `${I.plus}<span>Usiądź tutaj</span><small>miejsce ${n}</small>` : `<span>Wolne miejsce ${n}</span>`}</div></button>`;
+          const can = !seated();
+          seatsHtml.push(`<button class="mb-seat empty ${can ? 'joinable' : ''}" data-seat="${n}" ${can ? '' : 'disabled'}>
+            <div class="mb-free">${can ? `${I.plus}<span>Usiądź tutaj</span><small>miejsce ${n}</small>` : `<span>Wolne miejsce ${n}</span>`}</div></button>`);
           continue;
         }
-        const hasCards = s.hands.some((h) => h.cards.length);
         const turn = st.phase === 'playing' && st.turnSeat === n;
-        const totalBet = s.hands.reduce((a, h) => a + h.bet, 0);
-        const pushOnly = s.hands.every((h) => h.result === 'push');
-        html += `<div class="mb-seat ${s.mine ? 'mine' : ''} ${turn ? 'turn' : ''} ${s.hands.length > 1 ? 'split' : ''}">
-          ${hasCards ? `<div class="mb-hands">${s.hands.map((h, i) => handHtml(s, h, i, k, step)).join('')}</div>`
-            : '<div class="mb-wait">czeka na karty</div>'}
+        const totalBet = s.hands.reduce((a, h) => a + h.bet, 0) || s.bet || 0;
+        const pushOnly = s.hands.length && s.hands.every((h) => h.result === 'push');
+        let body;
+        if (s.hands.some((h) => h.cards.length)) body = `<div class="mb-hands">${s.hands.map((h, i) => handHtml(s, h, i, k)).join('')}</div>`;
+        else if (s.hasBet) body = '<div class="mb-wait">czeka na karty</div>';
+        else if (st.phase === 'playing' || st.phase === 'results') body = '<div class="mb-wait">gra od następnego rozdania</div>';
+        else body = `<div class="mb-wait">${s.mine ? 'postaw zakład' : 'bez zakładu'}</div>`;
+        seatsHtml.push(`<div class="mb-seat ${s.mine ? 'mine' : ''} ${turn ? 'turn' : ''} ${s.hands.length > 1 ? 'split' : ''}">
+          ${body}
           <div class="mb-name">${s.mine ? '<b>Ty</b>' : esc(s.username)}</div>
-          <div class="mb-bet">${coin()}${fmt(totalBet)}${s.payout ? (pushOnly ? ` <span class="dim">zwrot ${fmt(s.payout)}</span>` : ` <span class="pos">+${fmt(s.payout)}</span>`) : ''}</div>
-        </div>`;
+          <div class="mb-bet">${s.hasBet ? `${coin()}${fmt(totalBet)}` : '<span class="dim">—</span>'}${s.payout ? (pushOnly ? ` <span class="dim">zwrot ${fmt(s.payout)}</span>` : ` <span class="pos">+${fmt(s.payout)}</span>`) : ''}</div>
+        </div>`);
       }
-      seatsEl.innerHTML = html;
+      // krupier: karty po kartach graczy; odkrycie zakrytej karty = odwrócenie
+      const dealerHtml = st.dealer.cards.map((c, i) => {
+        const flip = shown.hidden && i === 1 && c !== '??';
+        const isNew = i >= shown.dealer || flip;
+        const delay = isNew ? (k.n++) * STEP : 0;
+        if (isNew) Sound.later(delay, flip ? 'flip' : 'card');
+        return G.cardHtml(c, isNew ? (flip ? 'flip' : 'deal') : '', delay);
+      }).join('');
+      $('#mb-dealer').innerHTML = st.dealer.cards.length
+        ? `<div class="bj-cards">${dealerHtml}</div><div class="bj-total">Krupier · ${st.dealer.total}</div>`
+        : '<div class="mb-empty-dealer">Krupier czeka na rozdanie</div>';
+      seatsEl.innerHTML = seatsHtml.join('');
       shown.dealer = st.dealer.cards.length;
+      shown.hidden = st.dealer.cards.includes('??');
       for (const s of st.seats) s.hands.forEach((h, i) => { shown.hands[`${s.seat}-${i}`] = h.cards.length; });
+      return k.n * STEP;
     }
 
     function setButtons() {
-      const seated = st && st.mySeat != null;
-      cancelBtn.disabled = busy || !(seated && (st.phase === 'betting' || st.phase === 'waiting'));
+      const me = st?.seats.find((s) => s.mine);
+      betBtn.disabled = busy || !seated() || !bettingOpen() || !!me?.hasBet;
+      betBtn.innerHTML = me?.hasBet ? `${I.spade}Zakład postawiony` : `${I.spade}Postaw zakład`;
+      cancelBtn.disabled = busy || !(me?.hasBet && bettingOpen());
+      leaveBtn.disabled = busy || !seated() || (me?.hasBet && st.phase === 'playing');
       actBtns.forEach((b) => (b.disabled = busy || !st || !st.actions.includes(b.dataset.a)));
-      $('#mb-bet').disabled = !!seated;
-      $('#mb-hint').innerHTML = seated
-        ? `${I.spade}<span>Siedzisz na miejscu <b>${st.mySeat}</b>.</span>`
-        : canSit() ? `${I.spade}<span>Ustaw stawkę i <b>kliknij wolne miejsce</b> przy stole, aby usiąść.</span>`
-          : `${I.spade}<span>Rozdanie trwa – usiądziesz w następnym.</span>`;
+      $('#mb-bet').disabled = !!me?.hasBet;
+      $('#mb-hint').innerHTML = seated()
+        ? `${I.spade}<span>Siedzisz na miejscu <b>${st.mySeat}</b>. ${me?.hasBet ? 'Zakład przyjęty.' : bettingOpen() ? 'Ustaw stawkę i kliknij <b>Postaw zakład</b>.' : 'Zakład postawisz w następnym rozdaniu.'}</span>`
+        : `${I.spade}<span><b>Kliknij wolne miejsce</b> przy stole, aby usiąść.</span>`;
     }
 
     function apply(r) {
       st = r;
       syncUser(r.user);
-      draw(); drawStatus(); setButtons();
+      const dealWait = draw();
+      drawStatus(); setButtons();
+      const turnKey = st.phase === 'playing' ? `${st.roundNo}-${st.turnSeat}` : null;
+      const turn = st.seats.find((s) => s.seat === st.turnSeat);
+      if (turnKey && turn?.mine && myTurnKey !== turnKey) Sound.later(dealWait, 'myturn');
+      myTurnKey = turnKey;
       if (st.phase === 'results' && poppedRound !== st.roundNo) {
         poppedRound = st.roundNo;
-        const mine = st.seats.find((s) => s.mine);
+        const mine = st.seats.find((s) => s.mine && s.hasBet);
         if (mine) {
           const bet = mine.hands.reduce((a, h) => a + h.bet, 0);
-          setTimeout(() => G.resultPop(stage, { mult: mine.payout / bet, payout: mine.payout, kind: mine.payout > bet ? 'win' : mine.payout === bet ? 'push' : 'lose' }), 600);
+          setTimeout(() => G.resultPop(stage, { mult: mine.payout / bet, payout: mine.payout, kind: mine.payout > bet ? 'win' : mine.payout === bet ? 'push' : 'lose' }), dealWait + 500);
         }
       }
     }
 
-    poller(async () => { if (!busy) apply(await fetchState('/live/blackjack')); }, 1000);
+    poller(async () => { if (!busy) apply(await fetchState('/live/blackjack')); }, 1000, connError($('#mb-status .ls-text')));
 
-    async function act(path, body) {
+    async function act(path, body, sound) {
       if (busy) return;
       busy = true; setButtons();
-      try { apply(await fetchState(path, body)); } catch (e) { toast(e.message, 'err'); } finally { busy = false; if (st) setButtons(); }
+      try { apply(await fetchState(path, body)); if (sound) Sound.play(sound); } catch (e) { toast(e.message, 'err'); } finally { busy = false; if (st) setButtons(); }
     }
     seatsEl.addEventListener('click', (e) => {
       const seat = e.target.closest('.mb-seat.joinable');
       if (!seat || !requireLogin()) return;
-      act('/live/blackjack/bet', { amount: getBet() / 100, seat: +seat.dataset.seat });
+      act('/live/blackjack/sit', { seat: +seat.dataset.seat }, 'click');
     });
+    betBtn.onclick = () => act('/live/blackjack/bet', { amount: getBet() / 100 }, 'chip');
     cancelBtn.onclick = () => act('/live/blackjack/cancel', {});
+    leaveBtn.onclick = () => act('/live/blackjack/leave', {});
     actBtns.forEach((b) => (b.onclick = () => act('/live/blackjack/action', { action: b.dataset.a })));
   });
 })();

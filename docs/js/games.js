@@ -53,7 +53,7 @@ const Games = (() => {
   }
 
   let popTimer;
-  function resultPop(host, { mult, payout, kind, lines = null, note = '' }) {
+  function resultPop(host, { mult, payout, kind, lines = null, note = '', silent = false }) {
     clearPop(host);
     const el = document.createElement('div');
     el.className = `result-pop ${kind}`;
@@ -63,7 +63,8 @@ const Games = (() => {
       ${lines && lines.length ? `<div class="lines">${lines.join('')}</div>` : ''}`;
     host.append(el);
     clearTimeout(popTimer);
-    popTimer = setTimeout(() => el.remove(), lines && lines.length ? 4500 : 2600);
+    if (!silent) Sound.play(kind === 'lose' ? 'lose' : kind === 'push' ? 'push' : mult >= 10 ? 'bigwin' : 'win');
+    popTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, lines && lines.length ? 4500 : 2800);
   }
   const clearPop = (host) => $$('.result-pop', host).forEach((e) => e.remove());
 
@@ -217,6 +218,7 @@ const Games = (() => {
         const u = (now - spin.t0) / spin.T;
         if (u >= 1) {
           rest = spin.pocket;
+          Sound.play('ballDrop');
           const done = spin.resolve;
           spin = null;
           done();
@@ -233,6 +235,8 @@ const Games = (() => {
             const p = (u - DROP) / (1 - DROP);
             r = R_TRACK - (R_TRACK - R_REST) * bounce(p);
             phi += SEG * 0.7 * Math.sin(p * Math.PI * 7) * (1 - p) * (1 - p); // odbicia od przegródek
+            const pk = Math.floor(mod(phi, TAU) / SEG + 0.5);
+            if (pk !== spin.lastPk) { spin.lastPk = pk; Sound.play('tick', 1 - p * 0.7); }   // kulka przeskakuje przegródki
           }
           return { phi, r };
         }
@@ -285,7 +289,8 @@ const Games = (() => {
           const r0 = cur ? cur.r : R_TRACK;
           const pocket = WHEEL.indexOf(number);
           const turns = Math.max(2, Math.round(TURNS * Math.min(1, ms / SPIN_MS)));
-          spin = { t0: now, T: ms, phi0, r0, D: mod(pocket * SEG - phi0, TAU) - TAU * turns, pocket, resolve };
+          spin = { t0: now, T: ms, phi0, r0, D: mod(pocket * SEG - phi0, TAU) - TAU * turns, pocket, resolve, lastPk: null };
+          Sound.play('spin');
         });
       },
       destroy() {
@@ -367,19 +372,19 @@ const Games = (() => {
     for (let c = 0; c < 12; c++) {
       for (let r = 0; r < 3; r++) {
         const n = c * 3 + (3 - r);
-        h += `<div class="rc ${App.colorOf(n)}" data-k="straight:${n}" style="grid-row:${r + 1};grid-column:${c + 2}">${n}</div>`;
+        h += `<div class="rc ${App.colorOf(n)}${c === 4 || c === 8 ? ' dz' : ''}" data-k="straight:${n}" style="grid-row:${r + 1};grid-column:${c + 2}">${n}</div>`;
       }
     }
     [3, 2, 1].forEach((col, r) => {
       h += `<div class="rc outside" data-k="column:${col}" style="grid-row:${r + 1};grid-column:14">2:1</div>`;
     });
     ['1–12', '13–24', '25–36'].forEach((t, i) => {
-      h += `<div class="rc outside" data-k="dozen:${i + 1}" style="grid-row:4;grid-column:${2 + i * 4}/span 4">${t}</div>`;
+      h += `<div class="rc outside dozen-cell${i ? ' dz' : ''}" data-k="dozen:${i + 1}" style="grid-row:4;grid-column:${2 + i * 4}/span 4">${t}</div>`;
     });
     const outs = [['low', '1–18'], ['even', 'Parzyste'], ['red', ''], ['black', ''], ['odd', 'Nieparzyste'], ['high', '19–36']];
     outs.forEach(([k, t], i) => {
       const cls = k === 'red' ? 'red-bet' : k === 'black' ? 'black-bet' : '';
-      h += `<div class="rc outside ${cls}" data-k="${k}:" style="grid-row:5;grid-column:${2 + i * 2}/span 2">${t}</div>`;
+      h += `<div class="rc outside ${cls}${i === 2 || i === 4 ? ' dz' : ''}" data-k="${k}:" style="grid-row:5;grid-column:${2 + i * 2}/span 2">${t}</div>`;
     });
     return h;
   }
@@ -516,6 +521,7 @@ const Games = (() => {
       ? 'Nie masz więcej żetonów do postawienia' : `Maksymalna łączna stawka w ruletce to ${fmt(limitsFor('roulette').maxBet * 100)} ŻK`, 'err');
     const place = (key, amount) => {
       if (spinning) return;
+      if (amount > 0) Sound.play('chip');
       if (amount > 0 && amount > room()) {
         if (room() <= 0) return tooMuch();
         amount = room();                 // dołóż tyle, ile jeszcze można
@@ -674,7 +680,7 @@ const Games = (() => {
       $('#bj-msg').classList.add('hidden');
       if (fresh) prev = { dealer: 0, hands: [], hidden: false };
       let k = 0;
-      const step = 260;
+      const step = 430;
       const revealFrom = prev.hidden && game.phase === 'done' ? 1 : prev.dealer;
       // Kolejność rozdawania: najpierw karty gracza, potem krupiera (przy rozdaniu naprzemiennie).
       const handsHtml = game.hands.map((h, hi) => {
@@ -683,6 +689,7 @@ const Games = (() => {
         const cards = h.cards.map((c, ci) => {
           const isNew = ci >= before;
           const delay = isNew ? (fresh ? ci * 2 * step : k++ * step) : 0;
+          if (isNew) Sound.later(delay, 'card');
           return cardHtml(c, isNew ? 'deal' : '', delay);
         }).join('');
         const resCls = h.result ? (h.result === 'win' || h.result === 'blackjack' ? 'win' : h.result === 'push' ? 'push' : 'lose') : '';
@@ -697,7 +704,9 @@ const Games = (() => {
       const dealerCards = game.dealer.cards.map((c, ci) => {
         const isNew = ci >= revealFrom;
         const delay = isNew ? (fresh ? (ci * 2 + 1) * step : (playerNew + (ci - revealFrom)) * step) : 0;
-        return cardHtml(c, isNew ? 'deal' : '', delay);
+        const flip = isNew && !fresh && prev.hidden && ci === 1;           // odkrycie zakrytej karty krupiera
+        if (isNew) Sound.later(delay, flip ? 'flip' : 'card');
+        return cardHtml(c, isNew ? (flip ? 'flip' : 'deal') : '', delay);
       }).join('');
       $('#bj-dealer').innerHTML = `<div class="bj-cards">${dealerCards}</div><div class="bj-total">${game.dealer.total}</div>`;
       $('#bj-player').innerHTML = `<div class="bj-hands">${handsHtml}</div>`;
@@ -731,6 +740,7 @@ const Games = (() => {
 
     dealBtn.onclick = async () => {
       if (busy || !requireLogin()) return;
+      Sound.play('chip');
       clearPop($('#bj-stage'));
       busy = true; controls(null);
       try {
@@ -785,12 +795,25 @@ const Games = (() => {
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
+          <div class="seg" id="sl-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
           ${betField('sl-bet', store.get('bet.slots', 1))}
+          <div id="sl-auto" class="hidden" style="display:flex;flex-direction:column;gap:12px">
+            <div class="field" style="margin:0"><label for="sl-count">Liczba spinów</label>
+              <select class="select" id="sl-count">
+                ${[10, 25, 50, 100, 250, 0].map((n) => `<option value="${n}">${n === 0 ? '∞ (do zatrzymania)' : n}</option>`).join('')}
+              </select></div>
+            <div class="field" style="margin:0"><label for="sl-stopwin">Zatrzymaj przy wygranej od <span class="dim">puste = nie</span></label>
+              <div class="input-wrap"><input class="input" id="sl-stopwin" type="number" min="0" step="any" placeholder="np. 50"><span class="suffix">${coin()}</span></div></div>
+            <div class="field" style="margin:0"><label for="sl-stoplow">Zatrzymaj, gdy saldo spadnie poniżej <span class="dim">puste = nie</span></label>
+              <div class="input-wrap"><input class="input" id="sl-stoplow" type="number" min="0" step="any" placeholder="np. 20"><span class="suffix">${coin()}</span></div></div>
+          </div>
           <button class="btn btn-green btn-lg btn-block" id="sl-spin">${I.slots}Kręć</button>
           <label class="check"><input type="checkbox" id="sl-fast"> Szybkie kręcenie</label>
-          <p class="dim" style="font-size:13px;margin:0">Wygrywa środkowa linia. Trzy takie same symbole lub dwie wiśnie. RTP ≈ 96,6%.</p>
+          <div class="stat-pill hidden" id="sl-autostat"><span class="muted">Auto</span><span id="sl-autoinfo"></span></div>
+          <p class="dim" style="font-size:13px;margin:0">Wygrywa środkowa linia. Trzy takie same symbole lub dwie wiśnie. RTP ≈ 96,6%. W trybie Auto automat kręci sam – możesz go zatrzymać w każdej chwili.</p>
         </div>
         <div class="game-stage" id="sl-stage">
+          <div class="recent-results"></div>
           <div class="slots-stage">
             <div class="slot-machine">
               <div class="slot-title">SIÓDEMKI</div>
@@ -809,21 +832,48 @@ const Games = (() => {
     const fast = $('#sl-fast');
     fast.checked = store.get('slots.fast', false);
     fast.onchange = () => store.set('slots.fast', fast.checked);
-    const btn = $('#sl-spin');
-    let spinning = false;
+    const btn = $('#sl-spin'), stage = $('#sl-stage');
+    let spinning = false, mode = 'manual', auto = null, alive = true;
+    const timers = [];
+    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); });
+    const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, ms)));
 
-    btn.onclick = async () => {
-      if (spinning || !requireLogin()) return;
-      spinning = true; btn.disabled = true;
-      clearPop($('#sl-stage'));
+    $$('#sl-mode button').forEach((b) => (b.onclick = () => {
+      if (auto) return;
+      mode = b.dataset.m;
+      $$('#sl-mode button').forEach((x) => x.classList.toggle('active', x === b));
+      $('#sl-auto').classList.toggle('hidden', mode !== 'auto');
+      setBtn();
+    }));
+
+    function setBtn() {
+      if (auto) {
+        btn.className = 'btn btn-red btn-lg btn-block';
+        btn.innerHTML = 'Zatrzymaj auto';
+        btn.disabled = false;
+      } else {
+        btn.className = 'btn btn-green btn-lg btn-block';
+        btn.innerHTML = mode === 'auto' ? `${I.slots}Start auto` : `${I.slots}Kręć`;
+        btn.disabled = spinning;
+      }
+      $$('#sl-mode button, #sl-count, #sl-stopwin, #sl-stoplow').forEach((el) => (el.disabled = !!auto));
+      $('#sl-bet').disabled = !!auto;
+    }
+
+    /** Jeden spin z animacją. Zwraca wynik albo null przy błędzie. */
+    async function spinOnce() {
+      spinning = true; setBtn();
+      clearPop(stage);
       $('#reels').classList.remove('win');
       let r;
       try {
         r = await api('/games/slots/spin', { amount: getBet() / 100 });
       } catch (e) {
-        toast(e.message, 'err'); spinning = false; btn.disabled = false; return;
+        toast(e.message, 'err'); spinning = false; setBtn(); return null;
       }
+      if (!alive) return null;
       showBalance(r.user.balance - r.payout);
+      Sound.play('reelStart');
       const reels = $$('#reels .reel');
       const symH = $('.sym', reels[0]).offsetHeight;
       const quick = fast.checked;
@@ -831,34 +881,73 @@ const Games = (() => {
       reels.forEach((reel, i) => {
         const strip = $('.reel-strip', reel);
         const current = $$('.sym', strip).slice(0, 3).map((e) => e.innerHTML);
-        const fillers = Array.from({ length: (quick ? 8 : 18) + i * (quick ? 3 : 6) }, () => SYM[randSym()]);
+        const fillers = Array.from({ length: (quick ? 10 : 24) + i * (quick ? 4 : 8) }, () => SYM[randSym()]);
         const final = r.grid[i].map((s) => SYM[s]);
         const all = [...final, ...fillers, ...current];
         strip.style.transition = 'none';
         strip.innerHTML = all.map((h) => `<div class="sym">${h}</div>`).join('');
-        const dist = (all.length - 3) * symH;
-        strip.style.transform = `translateY(-${dist}px)`;
+        strip.style.transform = `translateY(-${(all.length - 3) * symH}px)`;
         void strip.offsetHeight;
-        const dur = (quick ? 0.45 : 1.1) + i * (quick ? 0.15 : 0.4);
+        const dur = (quick ? 0.7 : 1.7) + i * (quick ? 0.25 : 0.55);
         maxT = Math.max(maxT, dur);
-        strip.style.transition = `transform ${dur}s cubic-bezier(.2,.75,.25,1.05)`;
+        strip.style.transition = `transform ${dur}s cubic-bezier(.12,.72,.2,1.04)`;
         strip.style.transform = 'translateY(0)';
+        timers.push(setTimeout(() => Sound.play('reelStop'), dur * 1000 - 40));
       });
-      const t = setTimeout(() => {
-        reels.forEach((reel, i) => {
-          const strip = $('.reel-strip', reel);
-          strip.style.transition = 'none';
-          strip.innerHTML = r.grid[i].map((s) => `<div class="sym">${SYM[s]}</div>`).join('');
-        });
-        spinning = false; btn.disabled = false;
-        setUser(r.user);
-        if (r.won) {
-          $('#reels').classList.add('win');
-          resultPop($('#sl-stage'), { mult: r.multiplier, payout: r.payout, kind: r.payout > r.bet ? 'win' : 'push' });
-        }
-        pushRecent($('#sl-stage'), r.won ? `${r.multiplier}×` : '0×', r.payout > r.bet);
-      }, maxT * 1000 + 80);
-      onLeave(() => clearTimeout(t));
+      // tykanie bębnów w trakcie kręcenia
+      const tickEnd = performance.now() + maxT * 1000 - 250;
+      const tick = () => { if (alive && performance.now() < tickEnd) { Sound.play('tick', 0.6); timers.push(setTimeout(tick, quick ? 60 : 85)); } };
+      tick();
+      await wait(maxT * 1000 + 120);
+      if (!alive) return null;
+      reels.forEach((reel, i) => {
+        const strip = $('.reel-strip', reel);
+        strip.style.transition = 'none';
+        strip.innerHTML = r.grid[i].map((s) => `<div class="sym">${SYM[s]}</div>`).join('');
+      });
+      setUser(r.user);
+      if (r.won) {
+        $('#reels').classList.add('win');
+        resultPop(stage, { mult: r.multiplier, payout: r.payout, kind: r.payout > r.bet ? 'win' : 'push' });
+      }
+      pushRecent(stage, r.won ? `${String(r.multiplier).replace('.', ',')}×` : '0×', r.payout > r.bet);
+      spinning = false; setBtn();
+      return r;
+    }
+
+    async function runAuto() {
+      const total = +$('#sl-count').value;
+      const stopWin = Math.round((parseFloat($('#sl-stopwin').value) || 0) * 100);
+      const stopLow = Math.round((parseFloat($('#sl-stoplow').value) || 0) * 100);
+      const stats = { done: 0, profit: 0 };
+      auto = stats;
+      $('#sl-autostat').classList.remove('hidden');
+      setBtn();
+      let reason = 'Auto zakończone';
+      while (auto && alive) {
+        if (total && auto.done >= total) { reason = `Auto zakończone: ${total} spinów`; break; }
+        if (stopLow && (state.user?.balance ?? 0) - getBet() < stopLow) { reason = 'Auto zatrzymane: saldo poniżej progu'; break; }
+        $('#sl-autoinfo').innerHTML = `spin ${auto.done + 1}${total ? ' / ' + total : ''} · bilans <span class="${auto.profit >= 0 ? 'pos' : 'neg'}">${auto.profit >= 0 ? '+' : ''}${fmt(auto.profit)}</span>`;
+        const r = await spinOnce();
+        if (!r || !auto) { reason = r ? 'Auto zatrzymane' : 'Auto przerwane'; break; }
+        auto.done++; auto.profit += r.payout - r.bet;
+        $('#sl-autoinfo').innerHTML = `${auto.done}${total ? ' / ' + total : ''} · bilans <span class="${auto.profit >= 0 ? 'pos' : 'neg'}">${auto.profit >= 0 ? '+' : ''}${fmt(auto.profit)}</span>`;
+        if (stopWin && r.payout >= stopWin) { reason = `Auto zatrzymane: wygrana ${fmt(r.payout)} ŻK`; break; }
+        await wait(fast.checked ? 250 : 550);
+      }
+      if (alive) {
+        const summary = stats.done ? ` (${stats.done} ${stats.done === 1 ? 'spin' : 'spinów'}, bilans ${stats.profit >= 0 ? '+' : ''}${fmt(stats.profit)} ŻK)` : '';
+        toast(reason + summary, 'ok');
+      }
+      auto = null;
+      setBtn();
+    }
+
+    btn.onclick = () => {
+      if (!requireLogin()) return;
+      if (auto) { auto = null; btn.disabled = true; btn.innerHTML = 'Zatrzymuję…'; return; }
+      if (spinning) return;
+      if (mode === 'auto') runAuto(); else spinOnce();
     };
   });
 
@@ -960,7 +1049,9 @@ const Games = (() => {
       if (busy || !requireLogin()) return;
       busy = true; btn.disabled = true;
       try {
+        Sound.play('dice');
         const r = await api('/games/dice/roll', { amount: getBet() / 100, target, mode });
+        Sound.later(700, r.won ? 'win' : 'lose');
         const m = $('#d-marker');
         m.classList.remove('hidden', 'win', 'lose');
         m.style.left = r.roll + '%';
@@ -1075,6 +1166,7 @@ const Games = (() => {
         resultPop(stage, { mult: Number(r.game.multiplier), payout: r.game.payout, kind: r.game.payout >= r.game.bet ? 'win' : 'push' });
         pushRecent(stage, fmtX2(r.game.multiplier), true);
       } else if (r.game.status === 'lost') {
+        Sound.play('bomb');
         stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
       }
     }
@@ -1086,6 +1178,8 @@ const Games = (() => {
         const r = await api(path, body);
         game = r.game;
         draw();
+        if (path.endsWith('/reveal') && game && game.status !== 'lost') Sound.play('gem', game.safe);
+        if (path.endsWith('/start')) Sound.play('chip');
         if (game && game.status !== 'running') finished(r);
         return r;
       } catch (e) {
@@ -1244,6 +1338,8 @@ const Games = (() => {
         const r = await api(path, body);
         game = r.game;
         draw();
+        if (path.endsWith('/pick') && game.status !== 'lost') Sound.play('gem', game.level * 2);
+        if (path.endsWith('/start')) Sound.play('chip');
         if (game.status === 'cashed') {
           setUser(r.user);
           resultPop(stage, { mult: Number(game.multiplier), payout: game.payout, kind: game.payout >= game.bet ? 'win' : 'push' });
@@ -1251,6 +1347,7 @@ const Games = (() => {
         } else if (game.status === 'lost') {
           setUser(r.user);
           pushRecent(stage, '0,00×', false);
+          Sound.play('bomb');
           stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
         }
         return r;

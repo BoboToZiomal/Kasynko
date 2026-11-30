@@ -40,6 +40,8 @@ const App = (() => {
     cog: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
     list: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
     plus: svg('<path d="M12 5v14M5 12h14"/>'),
+    sound: svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'),
+    mute: svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>'),
     bomb: svg('<circle cx="10" cy="14" r="7"/><path d="M15 9l2-2M17 7c1-2 3-3 5-1"/>'),
     tower: svg('<path d="M6 21V9l2-2V3h2v2h4V3h2v4l2 2v12z"/><path d="M10 21v-4a2 2 0 0 1 4 0v4M10 11h4"/>'),
     rocket: svg('<path d="M3 20l5-5M4 21l2-2M3 17l4-4"/><path d="M9 15l-2-2c2-6 7-10 14-10 0 7-4 12-10 14z"/><circle cx="15" cy="9" r="1.6"/>'),
@@ -119,6 +121,10 @@ const App = (() => {
     [/^\/me$/, () => ['dk_me', {}]],
     [/^\/me\/password$/, (m, b) => ['dk_change_password', { p_old: b.oldPassword, p_new: b.newPassword }]],
     [/^\/bonus\/(daily|weekly|monthly)$/, (m) => ['dk_claim_bonus', { p_kind: m[1] }]],
+    [/^\/codes\/redeem$/, (m, b) => ['dk_redeem_code', { p_code: b.code }]],
+    [/^\/admin\/codes$/, (m, b) => (b === undefined ? ['dk_admin_codes', {}] : ['dk_admin_code_save', {
+      p_code: b.code, p_amount: b.amount, p_max_uses: b.maxUses ?? null, p_expires_at: b.expiresAt ?? null, p_active: b.active ?? true, p_note: b.note ?? null }])],
+    [/^\/admin\/codes\/delete$/, (m, b) => ['dk_admin_code_delete', { p_code: b.code }]],
     [/^\/config$/, () => ['dk_config', {}]],
     [/^\/lobby$/, () => ['dk_lobby', {}]],
     [/^\/leaderboard$/, () => ['dk_leaderboard', {}]],
@@ -137,7 +143,9 @@ const App = (() => {
     [/^\/live\/crash\/cashout$/, () => ['dk_cr_cashout', {}]],
     [/^\/live\/crash\/cancel$/, () => ['dk_cr_cancel', {}]],
     [/^\/live\/blackjack$/, () => ['dk_mbj_state', {}]],
-    [/^\/live\/blackjack\/bet$/, (m, b) => ['dk_mbj_bet', { p_amount: b.amount, p_seat: b.seat ?? null }]],
+    [/^\/live\/blackjack\/sit$/, (m, b) => ['dk_mbj_sit', { p_seat: b.seat ?? null }]],
+    [/^\/live\/blackjack\/bet$/, (m, b) => ['dk_mbj_bet', { p_amount: b.amount }]],
+    [/^\/live\/blackjack\/leave$/, () => ['dk_mbj_leave', {}]],
     [/^\/live\/blackjack\/cancel$/, () => ['dk_mbj_cancel', {}]],
     [/^\/live\/blackjack\/action$/, (m, b) => ['dk_mbj_action', { p_action: b.action }]],
     [/^\/games\/mines$/, () => ['dk_mines_state', {}]],
@@ -166,7 +174,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access']);
+    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -219,6 +227,7 @@ const App = (() => {
   function toast(msg, type = '') {
     const el = document.createElement('div');
     el.className = `toast ${type}`;
+    if (type === 'err') Sound.play('error');
     el.textContent = msg;
     $('#toasts').append(el);
     setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; }, 3200);
@@ -301,9 +310,11 @@ const App = (() => {
           <div class="s">≈ ${pln(u.balance)} (wartość umowna, 1 ŻK = ${pln(100)})</div>
         </div>
         ${bonusRows(u)}
+        ${codeForm('w-code')}
         <p class="muted" style="font-size:14px;margin:0">Żetony doładowuje administrator strony — napisz do niego, jeśli chcesz dokupić żetony lub rozliczyć się ze znajomymi.</p>`,
       onMount(modal, close) {
         $$('[data-bonus]', modal).forEach((b) => (b.onclick = async () => { await claimBonus(b.dataset.bonus); close(); }));
+        wireCodeForm(modal, 'w-code', close);
       },
     });
   }
@@ -323,10 +334,38 @@ const App = (() => {
     }).join('') + `<p class="dim" style="font-size:13px;margin:0 0 12px">Twój poziom VIP: <b>${esc(u.vip.level)}</b> – bonusy ×${String(u.vip.bonusMult ?? 1).replace('.', ',')}.</p>`;
   }
 
+  /** Formularz „Masz kod?” – w portfelu i w promocjach. */
+  const codeForm = (id) => `<form class="code-form" id="${id}">
+      <label class="label" for="${id}-in">${I.gift}<span>Masz kod promocyjny?</span></label>
+      <div class="code-row"><input class="input" id="${id}-in" placeholder="np. DIABEL666" maxlength="32" autocomplete="off" spellcheck="false">
+      <button class="btn btn-blue" type="submit">Użyj kodu</button></div></form>`;
+  function wireCodeForm(root, id, after) {
+    const f = $('#' + id, root);
+    if (!f) return;
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!requireLogin()) return;
+      const inp = $('#' + id + '-in', root);
+      const code = inp.value.trim();
+      if (!code) return inp.focus();
+      const btn = $('button', f);
+      btn.disabled = true;
+      try {
+        const r = await api('/codes/redeem', { code });
+        setUser(r.user);
+        Sound.play('bonus');
+        toast(`Kod ${r.code} użyty: +${fmt(r.amount)} ŻK`, 'ok');
+        inp.value = '';
+        after?.();
+      } catch (ex) { toast(ex.message, 'err'); } finally { btn.disabled = false; }
+    };
+  }
+
   async function claimBonus(kind = 'daily') {
     try {
       const r = await api('/bonus/' + kind, {});
       setUser(r.user);
+      Sound.play('bonus');
       toast(`Odebrano ${BONUS_NAMES[kind].toLowerCase()}: ${fmt(r.amount)} ŻK`, 'ok');
       if (state.route === 'promotions') render();
     } catch (e) { toast(e.message, 'err'); }
@@ -560,12 +599,14 @@ const App = (() => {
           <button class="wallet-btn" id="wallet-btn">${I.wallet}<span>Portfel</span></button>
         </div>
         <div class="top-actions">
+          <button class="icon-btn" id="sound-btn" aria-label="Dźwięk" title="${Sound.enabled ? 'Wycisz dźwięki' : 'Włącz dźwięki'}">${Sound.enabled ? I.sound : I.mute}</button>
           <a class="icon-btn hide-sm" href="#/leaderboard" aria-label="Ranking">${I.trophy}</a>
           <div class="user-menu">
             <button class="icon-btn" id="user-btn" aria-label="Konto">${I.user}</button>
           </div>
         </div>` : `
         <div class="top-actions">
+          <button class="icon-btn" id="sound-btn" aria-label="Dźwięk" title="${Sound.enabled ? 'Wycisz dźwięki' : 'Włącz dźwięki'}">${Sound.enabled ? I.sound : I.mute}</button>
           <button class="btn btn-outline-orange" id="login-btn">Zaloguj się</button>
           <button class="btn btn-grad hide-sm" id="register-btn">Zarejestruj się</button>
         </div>`}`;
@@ -578,6 +619,8 @@ const App = (() => {
       ${u ? `<a href="#/profile" class="${r === 'profile' ? 'active' : ''}">${I.user}<span>Profil</span></a>`
           : `<button id="m-login">${I.user}<span>Zaloguj</span></button>`}`;
 
+    const sb = $('#sound-btn');
+    if (sb) sb.onclick = () => { Sound.toggle(); sb.innerHTML = Sound.enabled ? I.sound : I.mute; sb.title = Sound.enabled ? 'Wycisz dźwięki' : 'Włącz dźwięki'; };
     const toggleNav = () => document.body.classList.toggle('nav-open');
     $('#burger').onclick = toggleNav;
     $('#nav-close').onclick = () => document.body.classList.remove('nav-open');
@@ -638,6 +681,7 @@ const App = (() => {
     const view = $('#view');
     view.innerHTML = '';
     window.scrollTo(0, 0);
+    view.classList.remove('view-in'); void view.offsetWidth; view.classList.add('view-in');   // płynne wejście podstrony
     (routes[state.route])(view);
   }
 
@@ -826,6 +870,7 @@ const App = (() => {
     };
     view.innerHTML = `
       <h1 class="page-title">${I.gift}Promocje</h1>
+      <div class="card code-card">${codeForm('p-code')}</div>
       <div class="promo-list">
         ${card('daily', '#BONUS DZIENNY', 'Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.', '')}
         ${card('weekly', '#BONUS TYGODNIOWY', 'Raz w tygodniu większa porcja żetonów.', 'background:radial-gradient(circle at 85% 30%, rgba(167,139,250,.35), transparent 45%), linear-gradient(120deg, #3b1d7a, #140a3a)')}
@@ -837,6 +882,7 @@ const App = (() => {
       </div>`;
     $$('[data-login]', view).forEach((b) => b.addEventListener('click', () => authModal('login')));
     $$('[data-bonus]', view).forEach((b) => b.addEventListener('click', () => claimBonus(b.dataset.bonus)));
+    wireCodeForm(view, 'p-code');
   }
 
   function vipTable() {
@@ -908,7 +954,7 @@ const App = (() => {
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }
-  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu' };
+  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny' };
 
   function historyView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć historię.</div>'; return; }
