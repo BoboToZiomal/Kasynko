@@ -129,40 +129,58 @@ const App = (() => {
     [/^\/admin\/settings$/, (m, b) => ['dk_admin_settings', { p_settings: b?.settings ?? null }]],
   ];
 
+  // Odczyty można bezpiecznie powtórzyć po chwilowym błędzie sieci lub serwera.
+  // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
+  // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
+  const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
+    'dk_crash_status', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets']);
+  const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
   async function api(path, body) {
     const route = ROUTES.find(([re]) => re.test(path));
     if (!route) throw new Error('Nieznana operacja: ' + path);
     const [fn, args] = route[1](path.match(route[0]), body);
     const headers = { 'Content-Type': 'application/json', apikey: CFG.supabaseKey };
     if (String(CFG.supabaseKey).startsWith('eyJ')) headers.Authorization = 'Bearer ' + CFG.supabaseKey;
-    let res;
-    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : 0;
-    try {
-      res = await fetch(CFG.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, {
-        method: 'POST', headers, body: JSON.stringify({ p_token: session.get(), ...args }), signal: ctrl?.signal,
-      });
-    } catch (e) {
-      throw new Error(e?.name === 'AbortError'
-        ? 'Baza danych nie odpowiada. Jeśli projekt Supabase był długo nieużywany, mógł zostać uśpiony – wejdź na supabase.com i kliknij „Restore project”.'
-        : 'Brak połączenia z bazą danych. Sprawdź internet i spróbuj ponownie.');
-    } finally {
-      clearTimeout(timer);
-    }
-    let data = null;
-    try { data = await res.json(); } catch { /* brak treści */ }
-    if (!res.ok) {
-      if (res.status === 401) {
-        session.set(null);
-        if (state.user) { state.user = null; renderChrome(); }
+    const readOnly = READ_ONLY.has(fn);
+
+    for (let attempt = 0; ; attempt++) {
+      const canRetry = attempt < (readOnly ? 3 : 2);
+      let res;
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : 0;
+      try {
+        res = await fetch(CFG.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, {
+          method: 'POST', headers, body: JSON.stringify({ p_token: session.get(), ...args }), signal: ctrl?.signal,
+        });
+      } catch (e) {
+        if (readOnly && canRetry) { await wait(400 * (attempt + 1)); continue; }
+        throw new Error(e?.name === 'AbortError'
+          ? 'Baza danych nie odpowiada. Jeśli projekt Supabase był długo nieużywany, mógł zostać uśpiony – wejdź na supabase.com i kliknij „Restore project”.'
+          : readOnly ? 'Brak połączenia z bazą danych. Sprawdź internet i spróbuj ponownie.'
+            : 'Połączenie zostało przerwane. Sprawdź saldo i historię gier, zanim zagrasz ponownie.');
+      } finally {
+        clearTimeout(timer);
       }
-      if (res.status === 404 && data?.code === 'PGRST202') throw new Error('Baza nie jest skonfigurowana – uruchom plik supabase/schema.sql w Supabase.');
-      throw new Error(data?.message || `Błąd (${res.status})`);
+      let data = null;
+      try { data = await res.json(); } catch { /* brak treści */ }
+      if (!res.ok) {
+        const transient = ROLLED_BACK.has(data?.code) || (readOnly && [502, 503, 504, 520, 522, 524].includes(res.status));
+        if (transient && canRetry) { await wait(250 * (attempt + 1) + Math.random() * 200); continue; }
+        if (res.status === 401) {
+          session.set(null);
+          if (state.user) { state.user = null; renderChrome(); }
+        }
+        if (res.status === 404 && data?.code === 'PGRST202') throw new Error('Baza nie jest skonfigurowana – uruchom plik supabase/schema.sql w Supabase.');
+        if (res.status >= 500 || transient) throw new Error('Serwer jest chwilowo przeciążony – spróbuj ponownie za moment.');
+        throw new Error(data?.message || `Błąd (${res.status})`);
+      }
+      if (data && data.error) throw new Error(data.error);
+      if (data && data.token) session.set(data.token);
+      if (fn === 'dk_logout') session.set(null);
+      return data ?? {};
     }
-    if (data && data.error) throw new Error(data.error);
-    if (data && data.token) session.set(data.token);
-    if (fn === 'dk_logout') session.set(null);
-    return data ?? {};
   }
 
   function toast(msg, type = '') {
@@ -685,7 +703,7 @@ const App = (() => {
     };
     load();
     const lt = setInterval(() => { winIdx++; strip(); }, 4000);
-    const lr = setInterval(load, 20000);
+    const lr = setInterval(() => { if (!document.hidden) load(); }, 20000);
     onLeave(() => { clearInterval(lt); clearInterval(lr); });
   }
 
