@@ -146,6 +146,7 @@ create index if not exists access_user on kasyno.access_log(user_id, id desc);
 alter table kasyno.users add column if not exists is_approved boolean not null default true;
 alter table kasyno.users add column if not exists last_weekly timestamptz;
 alter table kasyno.users add column if not exists last_monthly timestamptz;
+alter table kasyno.users add column if not exists last_hourly timestamptz;
 
 -- ── Gry wieloosobowe: ruletka na żywo, crash, blackjack przy stole ──
 create table if not exists kasyno.lr_rounds (
@@ -338,7 +339,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10}'::jsonb
+  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -459,23 +460,23 @@ end $$;
 
 create or replace function kasyno.bonus_period(p_kind text) returns interval
 language sql immutable set search_path = '' as $$
-  select case p_kind when 'daily' then interval '24 hours' when 'weekly' then interval '7 days' when 'monthly' then interval '30 days' end
+  select case p_kind when 'hourly' then interval '1 hour' when 'daily' then interval '24 hours' when 'weekly' then interval '7 days' when 'monthly' then interval '30 days' end
 $$;
 
-/** Kwota bonusu (w setnych ŻK): kwota bazowa z ustawień × mnożnik poziomu VIP. */
+/** Kwota bonusu (w setnych ŻK): kwota bazowa z ustawień × mnożnik poziomu VIP (bonus godzinny – bez mnożnika). */
 create or replace function kasyno.bonus_amount(p_kind text, p_wagered bigint) returns bigint
 language sql stable set search_path = '' as $$
   select round(coalesce((kasyno.settings_all() ->> (p_kind || 'Bonus'))::numeric, 0)
-               * (kasyno.vip(p_wagered) ->> 'bonusMult')::numeric * 100)::bigint
+               * case when p_kind = 'hourly' then 1 else (kasyno.vip(p_wagered) ->> 'bonusMult')::numeric end * 100)::bigint
 $$;
 
 create or replace function kasyno.bonus_json(u kasyno.users) returns jsonb
 language plpgsql stable set search_path = '' as $$
 declare r jsonb := '{}'; k text; amt bigint; last timestamptz;
 begin
-  foreach k in array array['daily', 'weekly', 'monthly'] loop
+  foreach k in array array['hourly', 'daily', 'weekly', 'monthly'] loop
     amt := kasyno.bonus_amount(k, u.wagered);
-    last := case k when 'daily' then u.last_bonus when 'weekly' then u.last_weekly else u.last_monthly end;
+    last := case k when 'hourly' then u.last_hourly when 'daily' then u.last_bonus when 'weekly' then u.last_weekly else u.last_monthly end;
     r := r || jsonb_build_object(k, jsonb_build_object(
       'amount', amt,
       'availableAt', case when amt > 0 then coalesce(kasyno.ms(last + kasyno.bonus_period(k)), 0) end));
@@ -697,14 +698,16 @@ end $$;
 create or replace function public.dk_claim_bonus(p_token text default null, p_kind text default 'daily')
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u kasyno.users := kasyno.auth(p_token); amt bigint; per interval; v jsonb;
-        label text := case p_kind when 'daily' then 'Bonus dzienny' when 'weekly' then 'Bonus tygodniowy' when 'monthly' then 'Bonus miesięczny' end;
+        label text := case p_kind when 'hourly' then 'Bonus godzinny' when 'daily' then 'Bonus dzienny' when 'weekly' then 'Bonus tygodniowy' when 'monthly' then 'Bonus miesięczny' end;
 begin
   if label is null then perform kasyno.fail('Nieznany bonus'); end if;
   if not u.is_approved then perform kasyno.fail('Twoje konto czeka na akceptację administratora'); end if;
   amt := kasyno.bonus_amount(p_kind, u.wagered);
   if amt <= 0 then perform kasyno.fail(label || ' jest wyłączony'); end if;
   per := kasyno.bonus_period(p_kind);
-  if p_kind = 'daily' then
+  if p_kind = 'hourly' then
+    update kasyno.users set last_hourly = now() where id = u.id and (last_hourly is null or last_hourly <= now() - per);
+  elsif p_kind = 'daily' then
     update kasyno.users set last_bonus = now() where id = u.id and (last_bonus is null or last_bonus <= now() - per);
   elsif p_kind = 'weekly' then
     update kasyno.users set last_weekly = now() where id = u.id and (last_weekly is null or last_weekly <= now() - per);
@@ -712,12 +715,12 @@ begin
     update kasyno.users set last_monthly = now() where id = u.id and (last_monthly is null or last_monthly <= now() - per);
   end if;
   if not found then
-    perform kasyno.fail(case p_kind when 'daily' then 'Bonus dzienny już odebrany – wróć jutro!'
+    perform kasyno.fail(case p_kind when 'hourly' then 'Bonus godzinny już odebrany – wróć za godzinę!' when 'daily' then 'Bonus dzienny już odebrany – wróć jutro!'
                                     when 'weekly' then 'Bonus tygodniowy już odebrany – wróć za tydzień!'
                                     else 'Bonus miesięczny już odebrany – wróć za miesiąc!' end);
   end if;
   v := kasyno.vip(u.wagered);
-  perform kasyno.adjust(u.id, amt, 'bonus', label || ' · VIP ' || (v ->> 'level') || ' ×' || replace(trim_scale((v ->> 'bonusMult')::numeric)::text, '.', ','), null);
+  perform kasyno.adjust(u.id, amt, 'bonus', case when p_kind = 'hourly' then label else label || ' · VIP ' || (v ->> 'level') || ' ×' || replace(trim_scale((v ->> 'bonusMult')::numeric)::text, '.', ',') end, null);
   return jsonb_build_object('amount', amt, 'kind', p_kind, 'user', kasyno.user_json(u.id));
 end $$;
 
@@ -734,7 +737,7 @@ declare s jsonb := kasyno.settings_all();
 begin
   return jsonb_build_object(
     'minBet', s->'minBet', 'maxBet', s->'maxBet', 'chipValuePln', s->'chipValuePln',
-    'registrationOpen', s->'registrationOpen', 'dailyBonus', s->'dailyBonus',
+    'registrationOpen', s->'registrationOpen', 'hourlyBonus', s->'hourlyBonus', 'dailyBonus', s->'dailyBonus',
     'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus',
     'gameLimits', (select jsonb_object_agg(g, jsonb_build_object('minBet', l.min_bet, 'maxBet', l.max_bet))
                    from jsonb_object_keys(kasyno.game_names()) g, lateral kasyno.game_limits(g) l),
@@ -2406,7 +2409,7 @@ begin
         n := round((v #>> '{}')::numeric);
         if n is null or n < 0 or n > 1000 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
-      elsif k in ('startBalance', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln') then
+      elsif k in ('startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln') then
         n := round((v #>> '{}')::numeric, 2);
         if n is null or n < 0 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;

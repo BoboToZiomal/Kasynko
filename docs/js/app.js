@@ -122,7 +122,7 @@ const App = (() => {
     [/^\/auth\/logout$/, () => ['dk_logout', {}]],
     [/^\/me$/, () => ['dk_me', {}]],
     [/^\/me\/password$/, (m, b) => ['dk_change_password', { p_old: b.oldPassword, p_new: b.newPassword }]],
-    [/^\/bonus\/(daily|weekly|monthly)$/, (m) => ['dk_claim_bonus', { p_kind: m[1] }]],
+    [/^\/bonus\/(hourly|daily|weekly|monthly)$/, (m) => ['dk_claim_bonus', { p_kind: m[1] }]],
     [/^\/codes\/redeem$/, (m, b) => ['dk_redeem_code', { p_code: b.code }]],
     [/^\/admin\/codes$/, (m, b) => (b === undefined ? ['dk_admin_codes', {}] : ['dk_admin_code_save', {
       p_code: b.code, p_amount: b.amount, p_max_uses: b.maxUses ?? null, p_expires_at: b.expiresAt ?? null, p_active: b.active ?? true, p_note: b.note ?? null }])],
@@ -330,11 +330,13 @@ const App = (() => {
     });
   }
 
-  const BONUS_NAMES = { daily: 'Bonus dzienny', weekly: 'Bonus tygodniowy', monthly: 'Bonus miesięczny' };
-  const BONUS_EVERY = { daily: 'co 24 godziny', weekly: 'co 7 dni', monthly: 'co 30 dni' };
+  const BONUS_NAMES = { hourly: 'Bonus godzinny', daily: 'Bonus dzienny', weekly: 'Bonus tygodniowy', monthly: 'Bonus miesięczny' };
+  const BONUS_EVERY = { hourly: 'co godzinę', daily: 'co 24 godziny', weekly: 'co 7 dni', monthly: 'co 30 dni' };
   /** Wiersze bonusów (portfel) – tylko włączone bonusy. */
   function bonusRows(u) {
-    const list = Object.entries(u.bonuses || { daily: u.bonus }).filter(([, b]) => b && b.availableAt !== null);
+    const order = ['hourly', 'daily', 'weekly', 'monthly'];
+    const list = Object.entries(u.bonuses || { daily: u.bonus }).filter(([, b]) => b && b.availableAt !== null)
+      .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
     if (!list.length) return '';
     return list.map(([k, b]) => {
       const ready = b.availableAt <= Date.now();
@@ -342,7 +344,7 @@ const App = (() => {
         <div style="flex:1"><div class="k">${BONUS_NAMES[k]} <span class="dim">· ${BONUS_EVERY[k]}</span></div><div style="font-weight:800">${amt(b.amount)} ŻK</div>
         <div class="s">${ready ? 'Gotowy do odebrania!' : 'Następny: ' + dateTime(b.availableAt)}</div></div>
         <button class="btn btn-green" data-bonus="${k}" ${ready && u.approved !== false ? '' : 'disabled'}>${I.gift}Odbierz</button></div>`;
-    }).join('') + `<p class="dim" style="font-size:13px;margin:0 0 12px">Twój poziom VIP: <b>${esc(u.vip.level)}</b> – bonusy ×${String(u.vip.bonusMult ?? 1).replace('.', ',')}.</p>`;
+    }).join('') + `<p class="dim" style="font-size:13px;margin:0 0 12px">Twój poziom VIP: <b>${esc(u.vip.level)}</b> – bonusy ×${String(u.vip.bonusMult ?? 1).replace('.', ',')} (bonus godzinny jest stały).</p>`;
   }
 
   /** Formularz „Masz kod?” – w portfelu i w promocjach. */
@@ -888,7 +890,7 @@ const App = (() => {
         <div style="flex:1;min-width:220px">
           <div class="tag">${tag}</div>
           <h3>${base > 0 ? `${fmt((b ? b.amount : base * 100))} ŻK ${BONUS_EVERY[k]}` : BONUS_NAMES[k] + ' jest obecnie wyłączony'}</h3>
-          <p class="muted" style="margin:0 0 16px">${text}${base > 0 ? ` Podstawa ${fmt(base * 100)} ŻK × mnożnik VIP${u ? ` (Twój: ×${String(mult).replace('.', ',')})` : ''}.` : ''}</p>
+          <p class="muted" style="margin:0 0 16px">${text}${base > 0 && k !== 'hourly' ? ` Podstawa ${fmt(base * 100)} ŻK × mnożnik VIP${u ? ` (Twój: ×${String(mult).replace('.', ',')})` : ''}.` : ''}</p>
           ${!u ? '<button class="btn btn-white" data-login style="background:#fff;color:#120a3a;border-radius:999px">Zaloguj się, aby odebrać</button>'
             : base > 0 ? `<button class="btn btn-green btn-lg" data-bonus="${k}" ${ready && u.approved !== false ? '' : 'disabled'}>${I.gift}${ready ? 'Odbierz bonus' : 'Następny: ' + dateTime(b.availableAt)}</button>` : ''}
         </div>
@@ -899,6 +901,7 @@ const App = (() => {
       <h1 class="page-title">${I.gift}Promocje</h1>
       <div class="card code-card">${codeForm('p-code')}</div>
       <div class="promo-list">
+        ${card('hourly', '#BONUS GODZINNY', 'Co godzinę darmowe żetony – ta sama kwota dla każdego gracza.', 'background:radial-gradient(circle at 85% 30%, rgba(46,196,182,.35), transparent 45%), linear-gradient(120deg, #0f4c5c, #0b1d2a)')}
         ${card('daily', '#BONUS DZIENNY', 'Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.', '')}
         ${card('weekly', '#BONUS TYGODNIOWY', 'Raz w tygodniu większa porcja żetonów.', 'background:radial-gradient(circle at 85% 30%, rgba(167,139,250,.35), transparent 45%), linear-gradient(120deg, #3b1d7a, #140a3a)')}
         ${card('monthly', '#BONUS MIESIĘCZNY', 'Największy bonus – raz w miesiącu.', 'background:radial-gradient(circle at 85% 30%, rgba(246,197,68,.35), transparent 45%), linear-gradient(120deg, #6b1530, #1e0a20)')}
