@@ -1077,7 +1077,8 @@ const Games = (() => {
   /** Krótki zapis mnożnika na przegródce: 0,3 · 5,4 · 41 · 1,2K. */
   function plinkoLabel(m) {
     if (m >= 1000) return (Math.round(m / 100) / 10).toLocaleString('pl-PL') + 'K';
-    return m.toLocaleString('pl-PL', { maximumFractionDigits: 1 });
+    if (m >= 10) return Math.round(m).toLocaleString('pl-PL');
+    return m.toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   }
 
   route('plinko', (view) => {
@@ -1107,7 +1108,7 @@ const Games = (() => {
           </div>
           <button class="btn btn-green btn-lg btn-block" id="pk-drop">${I.plinko}Zrzuć kulkę</button>
           <div class="stat-pill hidden" id="pk-autostat"><span class="muted">Auto</span><span id="pk-autoinfo"></span></div>
-          <p class="dim" style="font-size:13px;margin:0">Kulka odbija się od kołków i wpada do przegródki z mnożnikiem. Im wyższe ryzyko i więcej rzędów, tym większe skrajne wygrane i mniejsze w środku. Zwrot ≈ 98%. Możesz zrzucać wiele kulek naraz.</p>
+          <p class="dim" style="font-size:13px;margin:0">Kulka odbija się od kołków i wpada do przegródki z mnożnikiem. Im wyższe ryzyko i więcej rzędów, tym większe skrajne wygrane i mniejsze w środku. Zwrot ≈ 98–99%. Na niskim ryzyku większość kulek oddaje co najmniej stawkę, na eksperckim rzadko – ale skrajne przegródki płacą nawet 6666×. Możesz zrzucać wiele kulek naraz.</p>
         </div>
         <div class="game-stage" id="pk-stage">
           <div class="recent-results"></div>
