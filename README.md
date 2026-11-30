@@ -8,7 +8,7 @@ To tylko waluta w grze. Strona nie obsługuje prawdziwych płatności, a saldo z
 
 ## Jak to działa
 
-- **Strona** (folder `public/`) to zwykłe pliki HTML/JS/CSS hostowane za darmo na **GitHub Pages**.
+- **Strona** (folder `docs/`) to zwykłe pliki HTML/JS/CSS hostowane za darmo na **GitHub Pages**.
 - **Baza danych** to darmowy projekt **Supabase**. Trzyma konta, salda i historię. Co ważne, **cała logika gier**
   (losowanie, wypłaty, blackjack, crash) działa w bazie jako funkcje SQL (`supabase/schema.sql`).
   Przeglądarka tylko je wywołuje, więc nikt nie podejrzy ani nie zmieni wyniku.
@@ -28,7 +28,7 @@ To tylko waluta w grze. Strona nie obsługuje prawdziwych płatności, a saldo z
 > ⚠️ Nigdy nie używaj klucza **secret** / **service_role**. Klucz publishable/anon jest publiczny z założenia.
 
 ### 2. Połączenie strony z bazą
-Na GitHubie otwórz plik [`public/config.js`](public/config.js), kliknij ✏️ (Edit) i wklej obie wartości:
+Na GitHubie otwórz plik [`docs/config.js`](docs/config.js), kliknij ✏️ (Edit) i wklej obie wartości:
 
 ```js
 window.DK_CONFIG = {
@@ -40,10 +40,10 @@ window.DK_CONFIG = {
 Zapisz przyciskiem **Commit changes** (bezpośrednio do gałęzi `main`).
 
 ### 3. Włączenie GitHub Pages
-1. W repozytorium: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-2. Kod musi być na gałęzi `main`. Każdy push do `main` automatycznie publikuje stronę
-   (zakładka **Actions** → „Publikacja na GitHub Pages”).
-3. Strona będzie pod adresem **https://bobotoziomal.github.io/Kasynko/**
+1. W repozytorium: **Settings → Pages → Build and deployment**.
+2. **Source: Deploy from a branch**, **Branch: `main`**, folder **`/docs`** → **Save**.
+3. Po 1–2 minutach strona będzie pod adresem **https://bobotoziomal.github.io/Kasynko/**
+   (każda zmiana w `main` publikuje się automatycznie).
 
 ### 4. Pierwsze konto = administrator
 Wejdź na stronę i **załóż swoje konto jako pierwsze**. Pierwsze konto automatycznie dostaje uprawnienia administratora.
@@ -86,8 +86,8 @@ Zakładka **Panel admina** (widoczna tylko dla adminów):
 
 ## Testowanie lokalne
 
-Strona to statyczne pliki, więc po uzupełnieniu `public/config.js` wystarczy dowolny serwer plików, np.:
+Strona to statyczne pliki, więc po uzupełnieniu `docs/config.js` wystarczy dowolny serwer plików, np.:
 
 ```bash
-npx serve public
+npx serve docs
 ```
