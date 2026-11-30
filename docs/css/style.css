@@ -907,3 +907,17 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .code-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .code-txt { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1px; color: var(--gold); }
 @media (max-width: 640px) { .code-grid { grid-template-columns: 1fr; } }
+
+/* ───────── Plinko ───────── */
+.plinko-stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px 12px 28px; gap: 4px; min-height: 420px; }
+.plinko-stage canvas { display: block; max-width: 100%; }
+.plinko-slots { display: flex; gap: 0; max-width: 100%; }
+.pk-slot {
+  flex: 1 1 0; min-width: 0; margin: 0 1.5px; padding: 7px 0 6px; border-radius: 6px; text-align: center;
+  background: var(--pk-bg); color: var(--pk-fg); font-weight: 800; font-size: var(--slot-font, 13px); line-height: 1;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .25); white-space: nowrap; overflow: hidden;
+  transition: transform .2s;
+}
+.pk-slot.hit { animation: pkHit .5s cubic-bezier(.22, 1, .36, 1); }
+@keyframes pkHit { 0% { transform: translateY(0); } 30% { transform: translateY(7px); filter: brightness(1.5); } 100% { transform: translateY(0); } }
+@media (max-width: 640px) { .plinko-stage { min-height: 300px; padding: 4px 4px 20px; } .pk-slot { margin: 0 1px; border-radius: 4px; padding: 5px 0 4px; } }

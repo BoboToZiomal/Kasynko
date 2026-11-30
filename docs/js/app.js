@@ -43,6 +43,7 @@ const App = (() => {
     sound: svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'),
     mute: svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>'),
     bomb: svg('<circle cx="10" cy="14" r="7"/><path d="M15 9l2-2M17 7c1-2 3-3 5-1"/>'),
+    plinko: svg('<circle cx="12" cy="4" r="1.3" fill="currentColor"/><circle cx="8" cy="9" r="1.3" fill="currentColor"/><circle cx="16" cy="9" r="1.3" fill="currentColor"/><circle cx="4" cy="14" r="1.3" fill="currentColor"/><circle cx="12" cy="14" r="1.3" fill="currentColor"/><circle cx="20" cy="14" r="1.3" fill="currentColor"/><path d="M3 19h18v2H3z"/>'),
     tower: svg('<path d="M6 21V9l2-2V3h2v2h4V3h2v4l2 2v12z"/><path d="M10 21v-4a2 2 0 0 1 4 0v4M10 11h4"/>'),
     rocket: svg('<path d="M3 20l5-5M4 21l2-2M3 17l4-4"/><path d="M9 15l-2-2c2-6 7-10 14-10 0 7-4 12-10 14z"/><circle cx="15" cy="9" r="1.6"/>'),
   };
@@ -132,6 +133,7 @@ const App = (() => {
     [/^\/games\/roulette\/spin$/, (m, b) => ['dk_roulette_spin', { p_bets: b.bets }]],
     [/^\/games\/dice\/roll$/, (m, b) => ['dk_dice_roll', { p_amount: b.amount, p_target: b.target, p_mode: b.mode }]],
     [/^\/games\/slots\/spin$/, (m, b) => ['dk_slots_spin', { p_amount: b.amount }]],
+    [/^\/games\/plinko\/drop$/, (m, b) => ['dk_plinko_drop', { p_amount: b.amount, p_risk: b.risk, p_rows: b.rows }]],
     [/^\/games\/blackjack$/, () => ['dk_bj_state', {}]],
     [/^\/games\/blackjack\/deal$/, (m, b) => ['dk_bj_deal', { p_amount: b.amount }]],
     [/^\/games\/blackjack\/action$/, (m, b) => ['dk_bj_action', { p_action: b.action }]],
@@ -479,6 +481,17 @@ const App = (() => {
     return `<svg viewBox="0 0 100 100">${die(36, 58, -16, [[-9, -9], [0, 0], [9, 9]])}${die(66, 38, 14, [[-9, -9], [9, -9], [-9, 9], [9, 9], [0, 0]])}</svg>`;
   }
 
+  function plinkoArt() {
+    let pegs = '';
+    for (let r = 0; r < 6; r++) for (let j = 0; j < r + 3; j++) pegs += `<circle cx="${50 + (j - (r + 2) / 2) * 11}" cy="${22 + r * 10}" r="1.9" fill="#fff"/>`;
+    const cols = ['#ffd54a', '#ff9f1c', '#ff5a3c', '#d6143a', '#ff5a3c', '#ff9f1c', '#ffd54a'];
+    const slots = cols.map((c, k) => `<rect x="${50 + (k - 3) * 11 - 4.7}" y="83" width="9.4" height="8" rx="2" fill="${c}"/>`).join('');
+    return `<svg viewBox="0 0 100 100">${pegs}${slots}
+      <path d="M61 30c-2-4-1-7 0-9 0 3 2 5 4 6zM71 30c2-4 1-7 0-9 0 3-2 5-4 6z" fill="#ffd54a"/>
+      <circle cx="66" cy="36" r="7.5" fill="#ff2d4a" stroke="#fff" stroke-width="2"/>
+      <path d="M62.5 35l2 1.2M69.5 35l-2 1.2M63.5 39q2.5 2 5 0" stroke="#2a0a14" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>`;
+  }
+
   function crashArt() {
     return `<svg viewBox="0 0 100 100">
       <path d="M10 88 L10 14 M10 88 L92 88" stroke="#ffffff55" stroke-width="2"/>
@@ -519,6 +532,7 @@ const App = (() => {
     { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'spade' },
     { id: 'blackjack', name: 'Blackjack', sub: 'Solo · 3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
+    { id: 'plinko', name: 'Plinko', sub: 'Kulka i kołki', cat: 'random', bg: 'linear-gradient(165deg,#ff7a45 0%,#d81b60 52%,#3d0a4f 100%)', art: plinkoArt, icon: 'plinko' },
     { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
   ];
   const gameName = (id) => GAMES.find((g) => g.id === id)?.name ?? id;
@@ -948,6 +962,7 @@ const App = (() => {
   function betDesc(b) {
     const d = b.details || {};
     if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
+    if (b.game === 'plinko') return `${esc(Games.PLINKO_RISKS[d.risk]?.name ?? d.risk)} · ${d.rows} rzędów · ${Number(d.multiplier).toLocaleString('pl-PL')}×`;
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
     if (b.game === 'blackjack' || b.game === 'live_blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');

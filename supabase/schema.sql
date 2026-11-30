@@ -328,7 +328,7 @@ end $$;
 -- Gry z osobnymi limitami stawek (klucz → nazwa do komunikatów).
 create or replace function kasyno.game_names() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole"}'::jsonb
+  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko"}'::jsonb
 $$;
 
 /** Obowiązujące limity stawki w grze: własne ustawienie gry albo limit globalny. */
@@ -713,6 +713,7 @@ begin
     'gameLimits', (select jsonb_object_agg(g, jsonb_build_object('minBet', l.min_bet, 'maxBet', l.max_bet))
                    from jsonb_object_keys(kasyno.game_names()) g, lateral kasyno.game_limits(g) l),
     'vipLevels', kasyno.vip_levels(),
+    'plinkoTables', kasyno.plinko_tables(),
     'slotsPaytable', '[{"combo":["seven","seven","seven"],"multiplier":1000},{"combo":["diamond","diamond","diamond"],"multiplier":250},{"combo":["star","star","star"],"multiplier":100},{"combo":["bell","bell","bell"],"multiplier":50},{"combo":["grape","grape","grape"],"multiplier":20},{"combo":["lemon","lemon","lemon"],"multiplier":15},{"combo":["cherry","cherry","cherry"],"multiplier":10},{"combo":["cherry","cherry","any"],"multiplier":1.2}]'::jsonb);
 end $$;
 
@@ -889,6 +890,38 @@ begin
     jsonb_build_object('roll', roll, 'target', t, 'mode', p_mode, 'multiplier', mult));
   return jsonb_build_object('roll', roll, 'target', t, 'mode', p_mode, 'chance', chance, 'multiplier', mult,
     'won', won, 'payout', payout, 'bet', bet, 'user', kasyno.user_json(u.id));
+end $$;
+
+-- ═══════════════════════════ GRA: Plinko (RTP ≈ 97,5–99%) ═══════════════════════════
+/** Mnożniki przegródek: ryzyko → liczba rzędów → tablica (od lewej do prawej). */
+create or replace function kasyno.plinko_tables() returns jsonb
+language sql immutable set search_path = '' as $$ select '{"low":{"8":[5.5,2.9,1.5,0.8,0.3,0.8,1.5,2.9,5.5],"9":[6.2,3.4,1.9,1.0,0.5,0.5,1.0,1.9,3.4,6.2],"10":[7.1,4.0,2.3,1.3,0.7,0.4,0.7,1.3,2.3,4.0,7.1],"11":[8.0,4.7,2.7,1.6,0.9,0.5,0.5,0.9,1.6,2.7,4.7,8.0],"12":[9.1,5.4,3.2,1.8,1.2,0.7,0.4,0.7,1.2,1.8,3.2,5.4,9.1],"13":[10,6.3,3.8,2.2,1.4,0.9,0.5,0.5,0.9,1.4,2.2,3.8,6.3,10],"14":[12,7.2,4.5,2.8,1.7,1.1,0.7,0.3,0.7,1.1,1.7,2.8,4.5,7.2,12],"15":[13,8.3,5.2,3.3,2.1,1.3,0.8,0.5,0.5,0.8,1.3,2.1,3.3,5.2,8.3,13],"16":[15,9.6,6.1,3.9,2.5,1.6,1.0,0.6,0.4,0.6,1.0,1.6,2.5,3.9,6.1,9.6,15]},"medium":{"8":[13,3.6,1.3,0.6,0.4,0.6,1.3,3.6,13],"9":[17,5.0,1.7,0.8,0.5,0.5,0.8,1.7,5.0,17],"10":[23,6.9,2.5,1.0,0.6,0.4,0.6,1.0,2.5,6.9,23],"11":[30,9.3,3.4,1.4,0.7,0.5,0.5,0.7,1.4,3.4,9.3,30],"12":[39,13,4.6,1.9,0.9,0.6,0.4,0.6,0.9,1.9,4.6,13,39],"13":[52,17,6.2,2.6,1.1,0.7,0.5,0.5,0.7,1.1,2.6,6.2,17,52],"14":[69,23,8.4,3.5,1.6,0.9,0.5,0.4,0.5,0.9,1.6,3.5,8.4,23,69],"15":[91,30,11,4.6,2.1,1.1,0.7,0.4,0.4,0.7,1.1,2.1,4.6,11,30,91],"16":[120,41,15,6.1,2.9,1.4,0.8,0.5,0.4,0.5,0.8,1.4,2.9,6.1,15,41,120]},"high":{"8":[29,3.8,1.0,0.5,0.3,0.5,1.0,3.8,29],"9":[44,6.0,1.5,0.6,0.4,0.4,0.6,1.5,6.0,44],"10":[68,9.4,2.2,0.7,0.5,0.4,0.5,0.7,2.2,9.4,68],"11":[105,15,3.2,1.1,0.6,0.4,0.4,0.6,1.1,3.2,15,105],"12":[160,23,4.8,1.5,0.7,0.5,0.4,0.5,0.7,1.5,4.8,23,160],"13":[246,35,7.3,2.2,0.9,0.6,0.4,0.4,0.6,0.9,2.2,7.3,35,246],"14":[377,54,11,3.2,1.3,0.7,0.5,0.3,0.5,0.7,1.3,3.2,11,54,377],"15":[579,84,17,4.6,1.7,0.8,0.5,0.5,0.5,0.5,0.8,1.7,4.6,17,84,579],"16":[888,129,25,6.7,2.4,1.0,0.6,0.5,0.5,0.5,0.6,1.0,2.4,6.7,25,129,888]},"expert":{"8":[66,3.2,0.6,0.2,0.2,0.2,0.6,3.2,66],"9":[118,5.7,0.9,0.3,0.2,0.2,0.3,0.9,5.7,118],"10":[209,10,1.3,0.4,0.3,0.2,0.3,0.4,1.3,10,209],"11":[373,19,2.3,0.6,0.3,0.2,0.2,0.3,0.6,2.3,19,373],"12":[663,34,3.8,0.9,0.4,0.3,0.1,0.3,0.4,0.9,3.8,34,663],"13":[1181,60,6.5,1.3,0.4,0.3,0.3,0.3,0.3,0.4,1.3,6.5,60,1181],"14":[2103,108,11,2.1,0.7,0.3,0.3,0.3,0.3,0.3,0.7,2.1,11,108,2103],"15":[3744,193,19,3.4,1.0,0.4,0.3,0.3,0.3,0.3,0.4,1.0,3.4,19,193,3744],"16":[6666,345,33,5.4,1.5,0.6,0.3,0.3,0.3,0.3,0.3,0.6,1.5,5.4,33,345,6666]}}'::jsonb $$;
+
+/** Kulka spada przez p_rows rzędów kołków; w każdym rzędzie losowo w lewo (0) lub w prawo (1). */
+create or replace function public.dk_plinko_drop(p_token text default null, p_amount numeric default null,
+  p_risk text default null, p_rows int default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  u kasyno.users := kasyno.auth(p_token);
+  bet bigint := kasyno.cents(p_amount);
+  path int[] := '{}'; slot int := 0; d int; i int; mult numeric; payout bigint;
+begin
+  perform kasyno.validate_stake(bet, 'plinko');
+  if p_risk is null or p_risk not in ('low', 'medium', 'high', 'expert') then perform kasyno.fail('Wybierz poziom ryzyka'); end if;
+  if p_rows is null or p_rows < 8 or p_rows > 16 then perform kasyno.fail('Liczba rzędów: od 8 do 16'); end if;
+  perform kasyno.take_bet(u.id, bet, 'plinko');
+  for i in 1..p_rows loop
+    d := kasyno.rand_int(2);
+    path := path || d;
+    slot := slot + d;
+  end loop;
+  mult := (kasyno.plinko_tables()->p_risk->(p_rows::text)->>slot)::numeric;
+  payout := floor(bet * mult);
+  perform kasyno.pay_win(u.id, payout, 'plinko');
+  perform kasyno.record_bet(u.id, 'plinko', bet, payout,
+    jsonb_build_object('risk', p_risk, 'rows', p_rows, 'slot', slot, 'multiplier', mult));
+  return jsonb_build_object('path', to_jsonb(path), 'slot', slot, 'multiplier', mult, 'payout', payout, 'bet', bet,
+    'risk', p_risk, 'rows', p_rows, 'user', kasyno.user_json(u.id));
 end $$;
 
 -- ═══════════════════════════ GRA: automat (RTP ≈ 96,6%) ═══════════════════════════
