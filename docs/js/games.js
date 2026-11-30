@@ -45,15 +45,17 @@ const Games = (() => {
   }
 
   let popTimer;
-  function resultPop(host, { mult, payout, kind }) {
+  function resultPop(host, { mult, payout, kind, lines = null, note = '' }) {
     clearPop(host);
     const el = document.createElement('div');
     el.className = `result-pop ${kind}`;
     const label = kind === 'lose' ? 'Przegrana' : `${mult.toFixed(2)}×`;
-    el.innerHTML = `<div class="mult">${label}</div>${payout > 0 ? `<div class="won">${coin()}${fmt(payout)}</div>` : ''}`;
+    el.innerHTML = `<div class="mult">${label}</div>${note ? `<div class="note">${note}</div>` : ''}
+      ${payout > 0 ? `<div class="won">${coin()}${fmt(payout)}</div>` : ''}
+      ${lines && lines.length ? `<div class="lines">${lines.join('')}</div>` : ''}`;
     host.append(el);
     clearTimeout(popTimer);
-    popTimer = setTimeout(() => el.remove(), 2600);
+    popTimer = setTimeout(() => el.remove(), lines && lines.length ? 4500 : 2600);
   }
   const clearPop = (host) => $$('.result-pop', host).forEach((e) => e.remove());
 
@@ -307,6 +309,51 @@ const Games = (() => {
     }
   }
 
+  // Rozpisanie zakładów: nazwa, kurs, wypłata – do historii i okienka po spinie.
+  const OUT_NAMES = { red: 'Czerwone', black: 'Czarne', odd: 'Nieparzyste', even: 'Parzyste', low: '1–18', high: '19–36' };
+  const INSIDE_NAMES = { split: 'Split', street: 'Street', trio: 'Trio', corner: 'Corner', basket: 'Pierwsza czwórka', line: 'Linia' };
+  function betKey(b) {
+    if (b.type === 'straight') return `straight:${b.value}`;
+    if (INSIDE.has(b.type)) return `${b.type}:${[...(b.numbers || [])].sort((x, y) => x - y).join('-')}`;
+    return `${b.type}:${b.value ?? ''}`;
+  }
+  function betLabel(b) {
+    if (b.type === 'straight') return `Numer ${b.value}`;
+    if (INSIDE.has(b.type)) {
+      const n = [...(b.numbers || [])].sort((x, y) => x - y);
+      return b.type === 'line' ? `Linia ${n[0]}–${n[n.length - 1]}` : `${INSIDE_NAMES[b.type]} ${n.join('/')}`;
+    }
+    if (b.type === 'dozen') return `Tuzin ${['1–12', '13–24', '25–36'][b.value - 1]}`;
+    if (b.type === 'column') return `Kolumna ${b.value} (${b.value}, ${b.value + 3}, ${b.value + 6}…)`;
+    return OUT_NAMES[b.type] ?? b.type;
+  }
+  /** Łączny zwrot ze stawką (np. split = 18) i kurs (np. „17:1”). */
+  function betReturn(b) {
+    const count = b.type === 'straight' ? 1 : INSIDE.has(b.type) ? (b.numbers || []).length : 0;
+    const ret = count ? 36 / count : b.type === 'dozen' || b.type === 'column' ? 3 : 2;
+    return { ret, odds: `${ret - 1}:1` };
+  }
+  function rouletteBreakdown(number, bets) {
+    return (bets || []).map((b) => {
+      const { ret, odds } = betReturn(b);
+      const won = covers(betKey(b), number);
+      return { label: betLabel(b), amount: b.amount, ret, odds, won, payout: won ? b.amount * ret : 0 };
+    }).sort((x, y) => y.payout - x.payout);
+  }
+  const plBets = (n) => (n === 1 ? 'zakład' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'zakłady' : 'zakładów');
+  const bdRow = (r) => `<div class="bd-row ${r.won ? 'pos' : ''}">${r.won ? '✓' : '✗'} ${esc(r.label)}: ${fmt(r.amount)} ${r.won ? `× ${r.ret} = <b>${fmt(r.payout)}</b>` : ''} <span class="dim">(${r.odds})</span></div>`;
+  /** HTML do historii: wygrane zakłady + rozwijana lista wszystkich. */
+  function rouletteDetails(details) {
+    const rows = rouletteBreakdown(details.number, details.bets);
+    if (!rows.length) return '';
+    const wins = rows.filter((r) => r.won);
+    const lost = rows.filter((r) => !r.won);
+    const lostSum = lost.reduce((a, r) => a + r.amount, 0);
+    return `<div class="bd">${wins.map(bdRow).join('')}
+      ${lost.length ? `<div class="bd-row dim">✗ ${lost.length} ${plBets(lost.length)} przegrane (${fmt(lostSum)})</div>` : ''}
+      ${rows.length > 1 ? `<details><summary>Wszystkie zakłady (${rows.length})</summary>${rows.map(bdRow).join('')}</details>` : ''}</div>`;
+  }
+
   function boardHtml() {
     let h = `<div class="rc green zero" data-k="straight:0" style="grid-row:1/span 3;grid-column:1">0</div>`;
     for (let c = 0; c < 12; c++) {
@@ -545,7 +592,12 @@ const Games = (() => {
       drawLast(lastNums);
       setUser(r.user);
       const won = r.payout > 0;
-      resultPop($('#r-stage'), { mult: r.payout / r.bet, payout: r.payout, kind: r.payout > r.bet ? 'win' : won ? 'push' : 'lose' });
+      const wins = rouletteBreakdown(r.number, payload.map((b) => ({ ...b, amount: Math.round(b.amount * 100) }))).filter((x) => x.won);
+      resultPop($('#r-stage'), {
+        mult: r.payout / r.bet, payout: r.payout, kind: r.payout > r.bet ? 'win' : won ? 'push' : 'lose',
+        note: wins.length && payload.length > 1 ? `łącznie za ${fmt(r.bet)} ŻK` : '',
+        lines: wins.slice(0, 4).map(bdRow),
+      });
       pushRecent($('#r-stage'), String(r.number), r.payout > r.bet);
     };
   });
@@ -1145,5 +1197,5 @@ const Games = (() => {
     }
   });
 
-  return { symbolHtml };
+  return { symbolHtml, rouletteDetails };
 })();
