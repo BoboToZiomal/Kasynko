@@ -42,7 +42,7 @@
       if (tabBtn) tabBtn.innerHTML = `${I.users}Gracze${n ? ` <span class="tab-count">${n}</span>` : ''}`;
       const { stats } = await api('/admin/loans');
       const lb = $('#ad-tabs [data-t="loans"]');
-      if (lb) lb.innerHTML = `${I.bank}Kredyty${stats.pending ? ` <span class="tab-count">${stats.pending}</span>` : ''}`;
+      if (lb) lb.innerHTML = `${I.bank}Kredyty${stats.overdue ? ` <span class="tab-count" title="po terminie">${stats.overdue}</span>` : ''}`;
     } catch { /* ignoruj */ }
   }
 
@@ -397,7 +397,7 @@
     const st = d.stats;
     const stat = (k, v, sub = '') => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
     const by = (s) => d.loans.filter((l) => l.status === s);
-    const pending = by('pending'), offered = by('offered'), active = by('active');
+    const offered = by('offered'), active = by('active');
     const closed = d.loans.filter((l) => !['pending', 'offered', 'active'].includes(l.status));
     const who = (l) => `<div><b>${esc(l.username)}</b><div class="dim" style="font-size:12px;text-align:left">${esc(l.credit.level.name)} · ${l.credit.score} pkt · saldo ${fmt(l.balance)}</div></div>`;
     const busyIds = new Set(d.loans.filter((l) => ['pending', 'offered', 'active'].includes(l.status)).map((l) => l.userId));
@@ -405,26 +405,10 @@
 
     body().innerHTML = `
       <div class="stats-grid">
-        ${stat('Wnioski do rozpatrzenia', st.pending)}
         ${stat('Aktywne kredyty', st.active, st.overdue ? `<span class="neg">${st.overdue} po terminie</span>` : 'wszystkie w terminie')}
         ${stat('Do oddania przez graczy', coin() + fmt(st.outstanding), '≈ ' + pln(st.outstanding))}
         ${stat('Pożyczone łącznie', coin() + fmt(st.lent))}
         ${stat('Zarobione na odsetkach', coin() + fmt(st.interest))}
-      </div>
-
-      <div class="section"><div class="section-head"><h2>${I.history}Wnioski do rozpatrzenia (${pending.length})</h2></div>
-        ${pending.length ? pending.map((l) => `<div class="card loan-req" data-id="${l.id}">
-          <div class="lr-top">${who(l)}<div class="dim" style="font-size:13px">wniosek ${dateTime(l.createdAt)}<br>prosi o <b>${amt(l.requested)}</b> na ${l.days} ${l.days === 1 ? 'dzień' : 'dni'} · limit gracza ${fmt(l.credit.limit)} ŻK</div></div>
-          ${l.note ? `<div class="muted" style="margin:6px 0 10px">„${esc(l.note)}”</div>` : ''}
-          <div class="lr-grid">
-            <div class="field"><label>Kwota (ŻK)</label><input class="input" data-f="amount" type="number" min="1" step="any" value="${l.amount / 100}"></div>
-            <div class="field"><label>Oprocentowanie (%)</label><input class="input" data-f="rate" type="number" min="0" max="200" step="any" value="${l.rate}"></div>
-            <div class="field"><label>Okres (dni)</label><input class="input" data-f="days" type="number" min="1" max="90" step="1" value="${l.days}"></div>
-            <div class="field"><label>Wiadomość dla gracza</label><input class="input" data-f="note" maxlength="200" placeholder="opcjonalnie"></div>
-          </div>
-          <div class="row-actions"><button class="btn btn-green" data-l="approve" data-id="${l.id}">Zatwierdź i wyślij ofertę</button>
-            <button class="btn btn-ghost" data-l="reject" data-id="${l.id}" style="color:#ff8aa2">Odrzuć</button></div>
-        </div>`).join('') : '<div class="empty">Brak nowych wniosków.</div>'}
       </div>
 
       <div class="section"><div class="section-head"><h2>${I.bank}Aktywne kredyty (${active.length})</h2></div>
@@ -474,16 +458,7 @@
     $$('[data-l]', body()).forEach((b) => (b.onclick = () => {
       const l = d.loans.find((x) => x.id === +b.dataset.id);
       const a = b.dataset.l;
-      if (a === 'approve') {
-        const box = b.closest('.loan-req');
-        const v = (f) => $(`[data-f="${f}"]`, box).value;
-        run({ id: l.id, action: 'approve', amount: Number(v('amount')), rate: Number(v('rate')), days: Number(v('days')), note: v('note').trim() || null },
-          `Oferta wysłana do ${l.username} – gracz musi ją przyjąć`);
-      } else if (a === 'reject') {
-        const note = prompt(`Odrzucić wniosek gracza ${l.username}? Możesz podać powód (opcjonalnie):`, '');
-        if (note === null) return;
-        run({ id: l.id, action: 'reject', note: note.trim() || null }, 'Wniosek odrzucony');
-      } else if (a === 'cancel') {
+      if (a === 'cancel') {
         if (confirm(`Wycofać ofertę dla ${l.username}?`)) run({ id: l.id, action: 'cancel' }, 'Oferta wycofana');
       } else if (a === 'extend') {
         const days = prompt(`O ile dni przedłużyć termin spłaty dla ${l.username}?`, '3');
@@ -535,10 +510,10 @@
         <p class="muted" style="font-size:13px;margin:-4px 0 18px">Urządzenie rozpoznajemy po identyfikatorze zapisanym w przeglądarce (da się go obejść trybem prywatnym), dlatego najpewniejsza jest akceptacja kont. W zakładce „Gracze” konta z tym samym urządzeniem lub IP są oznaczone.</p>
 
         <h3 style="margin-top:8px">Kredyty</h3>
-        <label class="check" style="margin:0 0 10px"><input type="checkbox" name="loansEnabled" ${s.loansEnabled ? 'checked' : ''}> Gracze mogą składać wnioski o kredyt</label>
+        <label class="check" style="margin:0 0 10px"><input type="checkbox" name="loansEnabled" ${s.loansEnabled ? 'checked' : ''}> Gracze mogą brać kredyty</label>
         <div class="field"><label>Kara za spóźnienie ze spłatą<span class="dim">% kwoty kredytu, doliczana raz</span></label>
           <input class="input" type="number" name="loanLateFeePct" min="0" max="200" step="any" value="${s.loanLateFeePct}"></div>
-        <p class="muted" style="font-size:13px;margin:-4px 0 18px">Wnioski akceptujesz w zakładce „Kredyty”. Limit i oprocentowanie gracza zależą od jego zdolności kredytowej (punkty za szybkie spłaty).</p>
+        <p class="muted" style="font-size:13px;margin:-4px 0 18px">Gracz bierze kredyt sam, bez akceptacji – do limitu i z oprocentowaniem wynikającym z jego zdolności kredytowej (punkty za szybkie spłaty). Spłaty, przedłużenia i umorzenia znajdziesz w zakładce „Kredyty”.</p>
 
         <h3 style="margin-top:8px">Limity stawek w grach</h3>
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zostaw puste pole, żeby gra używała stawki domyślnej (${fmt(s.minBet * 100)} – ${fmt(s.maxBet * 100)} ŻK). W ruletce limit dotyczy łącznej stawki na stole w jednym spinie.</p>
