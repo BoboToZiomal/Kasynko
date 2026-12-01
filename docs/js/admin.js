@@ -222,6 +222,18 @@
           <input class="input" name="p" type="text" minlength="4" placeholder="Nowe hasło (min. 4 znaki)" required>
           <button class="btn btn-blue" type="submit">Zapisz</button>
         </form>
+        <div class="label" style="margin-bottom:8px">Żetony specjalne <span class="dim" style="text-transform:none;font-weight:600">– działają tylko w wybranej grze, wygrane idą na zwykłe saldo</span></div>
+        <div class="card tok-admin" style="background:var(--bg);margin-bottom:16px">
+          <div id="m-tok-list"></div>
+          <form id="m-tok" class="tok-form">
+            <select class="select" id="m-tok-game" required>${GAMES.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
+            <div class="input-wrap"><input class="input" id="m-tok-amount" type="number" step="any" required placeholder="Ile ŻK"><span class="suffix">${coin()}</span></div>
+            <div class="seg" id="m-tok-mode"><button type="button" data-m="add" class="active">Dodaj</button><button type="button" data-m="set">Ustaw</button></div>
+            <input class="input" id="m-tok-note" maxlength="200" placeholder="Notatka (opcjonalnie)">
+            <button class="btn btn-green" type="submit">Zapisz</button>
+          </form>
+          <p class="dim" style="font-size:12px;margin:8px 0 0">„Dodaj” z liczbą ujemną odejmuje. „Ustaw 0” zabiera wszystkie żetony specjalne z tej gry.</p>
+        </div>
         <div class="label" style="margin-bottom:8px">Ostatnie gry</div>
         <div class="table-wrap" id="m-bets" style="background:var(--bg)"><div class="empty">Ładowanie…</div></div>
         <div class="label" style="margin:16px 0 8px">Korekty salda</div>
@@ -237,6 +249,32 @@
           try { await api(`/admin/users/${u.id}/flags`, { isBlocked: !u.is_blocked }); toast('Zapisano', 'ok'); close(); users(); } catch (e) { toast(e.message, 'err'); }
         };
         modal.querySelector('[data-a="pass"]').onclick = () => $('#m-pass', modal).classList.toggle('hidden');
+        // żetony specjalne
+        let tokMode = 'add';
+        const drawTok = (t) => {
+          const list = Object.entries(t || {}).filter(([, a]) => a > 0);
+          $('#m-tok-list', modal).innerHTML = list.length
+            ? `<div class="tok-chips">${list.map(([g, a]) => `<button type="button" class="tok-chip" data-g="${g}">${esc(gameName(g))} <b>${fmt(a)} ŻK</b></button>`).join('')}</div>`
+            : '<div class="dim" style="margin-bottom:10px">Gracz nie ma żetonów specjalnych.</div>';
+          $$('.tok-chip', modal).forEach((c) => (c.onclick = () => { $('#m-tok-game', modal).value = c.dataset.g; }));
+        };
+        drawTok(u.tokens);
+        $$('#m-tok-mode button', modal).forEach((b) => (b.onclick = () => {
+          tokMode = b.dataset.m;
+          $$('#m-tok-mode button', modal).forEach((x) => x.classList.toggle('active', x === b));
+        }));
+        $('#m-tok', modal).onsubmit = async (e) => {
+          e.preventDefault();
+          const game = $('#m-tok-game', modal).value;
+          try {
+            const r = await api('/admin/tokens', { userId: u.id, game, amount: Number($('#m-tok-amount', modal).value), mode: tokMode, note: $('#m-tok-note', modal).value.trim() || null });
+            u.tokens = r.tokens;
+            drawTok(r.tokens);
+            $('#m-tok-amount', modal).value = ''; $('#m-tok-note', modal).value = '';
+            toast(`${u.username}: ${fmt(r.amount)} ŻK żetonów specjalnych w grze ${gameName(game)}`, 'ok');
+            if (u.id === state.user.id) { const { user } = await api('/me'); setUser(user); }
+          } catch (ex) { toast(ex.message, 'err'); }
+        };
         const ap = modal.querySelector('[data-a="approve"]');
         if (ap) ap.onclick = async () => { if (await approveUser(u, true)) { close(); users(); refreshPendingBadge(); } };
         modal.querySelector('[data-a="delete"]').onclick = async () => { if (await deleteUser(u)) { close(); users(); refreshPendingBadge(); } };
