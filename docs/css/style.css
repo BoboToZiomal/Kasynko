@@ -895,7 +895,8 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .reels.win .payline { animation: blink .55s 4; }
 .side-link, .tabs button, .seg button { transition: background .25s, color .25s; }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  /* animacje kafelków gier zostają – uruchamia je sam gracz najechaniem myszką i trwają chwilę */
+  :not(.tile-art *, .cc-art *), *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
 /* Kody promocyjne */
