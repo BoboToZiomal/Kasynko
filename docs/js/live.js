@@ -466,7 +466,7 @@
         if (mine?.status === 'active') {
           subEl.innerHTML = `W grze: ${fmt(mine.bet)} ŻK → teraz ${fmt(Math.floor(mine.bet * m))} ŻK`;
           subEl.className = 'cr-sub';
-          btn.innerHTML = `Wypłać ${amt(Math.floor(mine.bet * m))}`;
+          cashLabel(Math.floor(mine.bet * m));
         } else if (cashedAt) {
           subEl.innerHTML = `Wypłacono przy ${fmtX(cashedAt)} · <span class="pos">+${fmt(mine.payout)} ŻK</span>`;
           subEl.className = 'cr-sub ok';
@@ -486,6 +486,14 @@
     raf = requestAnimationFrame(frame);
     onLeave(() => cancelAnimationFrame(raf));
 
+    // Napis „Wypłać X” zmieniamy tylko gdy zmieni się kwota i bez podmiany elementów –
+    // wcześniej przycisk był przebudowywany co klatkę i przeglądarka gubiła kliknięcia.
+    let cashShown = null;
+    function cashLabel(v) {
+      let el = btn.querySelector('.cb-v');
+      if (!el) { btn.innerHTML = 'Wypłać <b class="cb-v"></b>&nbsp;ŻK'; el = btn.querySelector('.cb-v'); cashShown = null; }
+      if (v !== cashShown) { cashShown = v; el.textContent = fmt(v); }
+    }
     function setBtn() {
       const ph = phase();
       const mine = me();
@@ -496,6 +504,7 @@
         else { btn.innerHTML = `${I.rocket}Graj w tej rundzie`; btn.classList.add('btn-green'); btn.dataset.act = 'bet'; }
       } else if (ph === 'flying' && mine?.status === 'active') {
         btn.classList.add('btn-orange'); btn.dataset.act = 'cashout';
+        if (!btn.querySelector('.cb-v')) cashLabel(Math.floor(mine.bet * crashMult(srvNow() - st.round.flyStart)));
       } else if (st?.queued) {
         btn.innerHTML = 'Wycofaj zakład na następną rundę'; btn.classList.add('btn-red'); btn.dataset.act = 'cancel';
       } else {
@@ -533,22 +542,37 @@
       setBtn();
     }
 
-    poller(async () => { if (!busy) apply(await fetchState('/live/crash')); }, () => (phase() === 'flying' ? 350 : 1000), (e) => {
+    // numerujemy zapytania: odpowiedź starsza niż już pokazana (np. odświeżenie wysłane przed wypłatą) jest pomijana
+    let reqNo = 0, appliedNo = 0;
+    const load = async (path, body) => { const n = ++reqNo; const r = await fetchState(path, body); if (n > appliedNo) { appliedNo = n; apply(r); } };
+    poller(async () => { if (!busy) await load('/live/crash'); }, () => (phase() === 'flying' ? 350 : 1000), (e) => {
       multEl.textContent = '—'; multEl.className = 'cr-mult wait';
       subEl.innerHTML = `<b>Brak połączenia z grą.</b> ${esc(e.message)}`; subEl.className = 'cr-sub bad';
     });
     const btnTimer = setInterval(() => { if (!busy) setBtn(); }, 250);
     onLeave(() => clearInterval(btnTimer));
 
-    btn.onclick = async () => {
+    async function act(a) {
       if (busy || !requireLogin() || !st) return;
-      const act = btn.dataset.act;
       busy = true; setBtn();
       try {
-        if (act === 'bet') { apply(await fetchState('/live/crash/bet', { amount: getBet() / 100, auto: autoVal() })); Sound.play('chip'); }
-        else if (act === 'cancel') { apply(await fetchState('/live/crash/cancel', {})); toast('Zakład wycofany', 'ok'); }
-        else if (act === 'cashout') apply(await fetchState('/live/crash/cashout', {}));
+        if (a === 'bet') { await load('/live/crash/bet', { amount: getBet() / 100, auto: autoVal() }); Sound.play('chip'); }
+        else if (a === 'cancel') { await load('/live/crash/cancel', {}); toast('Zakład wycofany', 'ok'); }
+        else if (a === 'cashout') await load('/live/crash/cashout', {});
       } catch (e) { toast(e.message, 'err'); } finally { busy = false; setBtn(); }
+    }
+    // Wypłata już w chwili wciśnięcia (liczy się każdy ułamek sekundy). Kliknięcie, które potem przyjdzie
+    // z tego samego wciśnięcia, pomijamy – inaczej po wypłacie od razu postawiłoby zakład na następną rundę.
+    let skipClickUntil = 0;
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || btn.dataset.act !== 'cashout') return;
+      e.preventDefault();
+      skipClickUntil = Date.now() + 1500;
+      act('cashout');
+    });
+    btn.onclick = () => {
+      if (Date.now() < skipClickUntil) { skipClickUntil = 0; return; }
+      act(btn.dataset.act);
     };
   });
 
