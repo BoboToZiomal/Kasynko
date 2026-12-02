@@ -137,6 +137,7 @@ const App = (() => {
     [/^\/stats$/, () => ['dk_my_stats', {}]],
     [/^\/profile$/, (m, b) => ['dk_profile', { p_username: b.username }]],
     [/^\/avatar$/, (m, b) => ['dk_avatar_set', { p_data: b.data }]],
+    [/^\/recent$/, () => ['dk_recent_games', {}]],
     [/^\/avatars$/, (m, b) => ['dk_avatars', { p_names: b.names }]],
     [/^\/achievements$/, (m, b) => ['dk_achievements', { p_user: b?.user ?? null }]],
     [/^\/fair$/, () => ['dk_fair_state', {}]],
@@ -206,7 +207,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars']);
+    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -613,7 +614,7 @@ const App = (() => {
   ];
   const gameName = (id) => GAMES.find((g) => g.id === id)?.name ?? id;
 
-  function gameTile(g) {
+  function gameTile(g, meta) {
     const players = state.lobby?.perGame?.[g.id]?.players ?? 0;
     return `<a class="tile" href="#/${g.id}" data-game="${g.id}">
       <div class="tile-art" style="--tile-bg:${g.bg}">
@@ -623,7 +624,7 @@ const App = (() => {
         <div class="t-sub">${esc(g.sub)}</div>
         <div class="play-ov"><span>${I.play}</span></div>
       </div>
-      <div class="tile-meta"><i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś</div>
+      <div class="tile-meta">${meta ?? `<i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś`}</div>
     </a>`;
   }
   function gameThumb(id) {
@@ -824,18 +825,10 @@ const App = (() => {
         ${vipCard(u)}
       </section>` : ''}
 
-      <section class="section">
-        <div class="cat-cards">
-          <a class="cat-card" href="#/roulette">
-            <div class="cc-art" style="--cc-bg:linear-gradient(135deg,#0b6b45,#1fbf75)"><h3>Stoły</h3>${wheelArt()}</div>
-            <div class="cc-foot">${I.casino}Ruletka i Blackjack<span class="right"><i class="dot"></i><b id="online-n">–</b> online</span></div>
-          </a>
-          <a class="cat-card" href="#/crash">
-            <div class="cc-art" style="--cc-bg:linear-gradient(135deg,#4a0a5e,#d1153a)"><h3>Losowe</h3>${crashArt()}</div>
-            <div class="cc-foot">${I.rocket}Crash, Automat i Kości<span class="right">${I.flame}gorące</span></div>
-          </a>
-        </div>
-      </section>
+      ${u ? `<section class="section" id="recent-sec">
+        <div class="section-head"><h2>${I.history}Ostatnio grane</h2></div>
+        <div class="games-grid" id="recent-grid"><div class="empty recent-empty">Ładowanie…</div></div>
+      </section>` : ''}
 
       <section class="section">
         <div class="filters">
@@ -893,6 +886,19 @@ const App = (() => {
     }));
     $('#random-game').onclick = () => { location.hash = '#/' + GAMES[Math.floor(Math.random() * GAMES.length)].id; };
 
+    // ostatnio grane (tylko zalogowani)
+    let recent = null;
+    const rundy = (n) => { const d = n % 10, t = n % 100; return `${n} ${n === 1 ? 'runda' : d >= 2 && d <= 4 && (t < 12 || t > 14) ? 'rundy' : 'rund'}`; };
+    const drawRecent = () => {
+      const el = $('#recent-grid');
+      if (!el || !recent) return;
+      const list = recent.map((r) => ({ r, g: GAMES.find((x) => x.id === r.game) })).filter((x) => x.g).slice(0, 6);
+      el.innerHTML = list.length
+        ? list.map(({ g, r }) => gameTile(g, `${I.history}<span>${ago(r.last)} · <b>${rundy(r.rounds)}</b></span>`)).join('')
+        : '<div class="empty recent-empty">Tu pojawią się gry, w które ostatnio grałeś. Wybierz coś poniżej!</div>';
+    };
+    if (u) api('/recent').then((d) => { recent = d.games; drawRecent(); }).catch(() => $('#recent-sec')?.remove());
+
     // pasek wygranych
     let winIdx = 0;
     const strip = () => {
@@ -913,8 +919,8 @@ const App = (() => {
         state.lobby = await api('/lobby');
       } catch { return; }
       const L = state.lobby;
-      const on = $('#online-n'); if (on) on.textContent = L.online;
       drawGames();
+      drawRecent();
       const t = $('#wins-track');
       if (t) {
         t.innerHTML = L.wins.length ? L.wins.map((w) => `

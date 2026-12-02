@@ -3720,6 +3720,18 @@ begin
     'achievements', kasyno.ach_json(t.id));
 end $$;
 
+-- ═══════════════════════════ OSTATNIO GRANE (strona główna) ═══════════════════════════
+/** Gry, w które gracz ostatnio grał – od najświeższej, z liczbą rund. */
+create or replace function public.dk_recent_games(p_token text default null)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare uid bigint := kasyno.session_uid(p_token);
+begin
+  if uid is null then return '{"games":[]}'::jsonb; end if;
+  return jsonb_build_object('games', coalesce((select jsonb_agg(g order by g.last desc) from (
+    select game, kasyno.ms(max(created_at)) last, count(*) rounds
+    from kasyno.bets where user_id = uid group by game order by max(created_at) desc limit 12) g), '[]'::jsonb));
+end $$;
+
 -- ═══════════════════════════ AVATARY ═══════════════════════════
 /** Ustawia (albo usuwa – pusty p_data) avatar gracza. Obrazek przycina i zmniejsza przeglądarka. */
 create or replace function public.dk_avatar_set(p_token text default null, p_data text default null)
