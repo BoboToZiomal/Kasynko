@@ -3687,6 +3687,32 @@ begin
   return public.dk_fair_state(p_token);
 end $$;
 
+-- ═══════════════════════════ PROFIL GRACZA (publiczny) ═══════════════════════════
+/** Profil dowolnego gracza: od kiedy gra, VIP, statystyki, ulubione gry, osiągnięcia i wygrane wyzwania. */
+create or replace function public.dk_profile(p_token text default null, p_username text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare uid bigint := kasyno.session_uid(p_token); t kasyno.users;
+begin
+  select * into t from kasyno.users where lower(username) = lower(btrim(coalesce(p_username, '')));
+  if not found or not t.is_approved then perform kasyno.fail('Nie ma takiego gracza'); end if;
+  return jsonb_build_object(
+    'username', t.username, 'isAdmin', t.is_admin, 'me', coalesce(t.id = uid, false),
+    'createdAt', kasyno.ms(t.created_at), 'lastSeen', kasyno.ms(t.last_seen),
+    'online', t.last_seen > now() - interval '5 minutes',
+    'balance', t.balance, 'wagered', t.wagered, 'won', t.won, 'vip', kasyno.vip(t.wagered),
+    'totals', (select jsonb_build_object('rounds', count(*), 'wins', count(*) filter (where payout > bet),
+                 'bestWin', coalesce(max(payout - bet), 0), 'bestX', coalesce(max(case when bet > 0 then payout::numeric / bet end), 0))
+               from kasyno.bets where user_id = t.id),
+    'games', coalesce((select jsonb_agg(g order by g.rounds desc) from (
+        select game, count(*) rounds, sum(bet) bet, sum(payout) payout,
+               max(case when bet > 0 then round(payout::numeric / bet, 2) end) best_x
+        from kasyno.bets where user_id = t.id group by game order by count(*) desc limit 6) g), '[]'::jsonb),
+    'biggest', (select jsonb_build_object('game', game, 'bet', bet, 'payout', payout, 'at', kasyno.ms(created_at))
+                from kasyno.bets where user_id = t.id and payout > bet order by payout - bet desc, id limit 1),
+    'challengeWins', (select count(*) from kasyno.challenge_awards where user_id = t.id),
+    'achievements', kasyno.ach_json(t.id));
+end $$;
+
 -- ───────────────────────────── uprawnienia ─────────────────────────────
 do $$ declare r record; begin
   for r in select p.oid::regprocedure as f from pg_proc p

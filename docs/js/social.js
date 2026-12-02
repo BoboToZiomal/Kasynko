@@ -68,7 +68,7 @@ const Social = (() => {
       const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
       msgs = msgs.concat(add).slice(-80);
       list.innerHTML = msgs.length ? msgs.map((m) => `<div class="chat-msg${m.mine ? ' mine' : ''}" data-id="${m.id}">
-          <span class="chat-u${m.admin ? ' admin' : ''}">${esc(m.username)}</span><span class="chat-t">${esc(m.body)}</span>
+          <button type="button" class="chat-u${m.admin ? ' admin' : ''}" data-user="${esc(m.username)}" title="Profil gracza">${esc(m.username)}</button><span class="chat-t">${esc(m.body)}</span>
           <span class="chat-at">${new Date(m.at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span>
           ${state.user?.isAdmin ? `<button class="chat-del" data-del="${m.id}" title="Usuń wiadomość">×</button>` : ''}</div>`).join('')
         : '<div class="empty">Brak wiadomości – napisz pierwszy!</div>';
@@ -100,7 +100,8 @@ const Social = (() => {
   }
 
   // ───────── wyzwania tygodniowe ─────────
-  const fmtVal = (kind, v) => (kind === 'mult' ? `×${Number(v).toLocaleString('pl-PL', { maximumFractionDigits: 2 })}` : kind === 'rounds' ? `${v} rund` : `${fmt(v)} ŻK`);
+  const rund = (n) => { n = Number(n); const d = n % 10, t = n % 100; return `${n} ${n === 1 ? 'runda' : d >= 2 && d <= 4 && (t < 12 || t > 14) ? 'rundy' : 'rund'}`; };
+  const fmtVal = (kind, v) => (kind === 'mult' ? `×${Number(v).toLocaleString('pl-PL', { maximumFractionDigits: 2 })}` : kind === 'rounds' ? rund(v) : `${fmt(v)} ŻK`);
   function left(ms) {
     const m = Math.max(0, Math.floor(ms / 60000)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
     return d ? `${d} d ${h} godz.` : `${h} godz. ${m % 60} min`;
@@ -116,12 +117,12 @@ const Social = (() => {
           <div class="ch-h"><h3>${esc(k.name)}</h3>${Number(k.prize) > 0 ? `<span class="badge online">${coin()} ${fmt(Number(k.prize) * 100)} ŻK</span>` : ''}</div>
           <p class="dim" style="margin:-4px 0 10px;font-size:13px">${esc(k.desc)}</p>
           ${k.top.length ? `<ol class="ch-list">${k.top.map((t, i) => `<li class="${t.mine ? 'mine' : ''}"><span class="ch-rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
-            <span class="ch-name">${esc(t.username)}</span><b>${fmtVal(k.kind, t.value)}</b></li>`).join('')}</ol>` : '<div class="empty">Jeszcze nikt nie zagrał w tym tygodniu.</div>'}
+            <button type="button" class="ch-name plink" data-user="${esc(t.username)}">${esc(t.username)}</button><b>${fmtVal(k.kind, t.value)}</b></li>`).join('')}</ol>` : '<div class="empty">Jeszcze nikt nie zagrał w tym tygodniu.</div>'}
           ${k.me && k.me.rank > 10 ? `<div class="ch-me">Twoje miejsce: <b>${k.me.rank}</b> · ${fmtVal(k.kind, k.me.value)}</div>` : ''}
         </div>`).join('')}</div>
         ${d.last.length ? `<div class="section"><div class="section-head"><h2>${I.crown}Zwycięzcy poprzedniego tygodnia</h2></div>
           <div class="table-wrap"><table class="tbl"><thead><tr><th>Wyzwanie</th><th>Zwycięzca</th><th class="num">Wynik</th><th class="num">Nagroda</th></tr></thead><tbody>
-          ${d.last.map((l) => `<tr><td>${esc(l.name)}</td><td><b>${esc(l.username)}</b></td><td class="num">${fmtVal(l.kind, l.value)}</td><td class="num">${l.amount ? amt(l.amount) : '–'}</td></tr>`).join('')}
+          ${d.last.map((l) => `<tr><td>${esc(l.name)}</td><td><button type="button" class="plink" data-user="${esc(l.username)}">${esc(l.username)}</button></td><td class="num">${fmtVal(l.kind, l.value)}</td><td class="num">${l.amount ? amt(l.amount) : '–'}</td></tr>`).join('')}
           </tbody></table></div></div>` : ''}`;
     } catch (e) { $('#ch-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   });
@@ -212,6 +213,61 @@ const Social = (() => {
     } catch (e) { $('#st-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   });
 
+  // ───────── profil gracza (okno i strona) ─────────
+  const since = (ms) => {
+    const d = Math.floor((Date.now() - ms) / 86400000);
+    return d < 1 ? 'od dziś' : d === 1 ? 'od wczoraj' : d < 30 ? `od ${d} dni` : d < 365 ? `od ${Math.floor(d / 30)} mies.` : `od ${Math.floor(d / 365)} lat`;
+  };
+  function profileHtml(p) {
+    const t = p.totals, got = p.achievements.filter((a) => a.unlockedAt);
+    const profit = p.won - p.wagered;
+    return `<div class="pp">
+      <div class="pp-head">
+        <div class="pp-ava">${esc(p.username.slice(0, 1).toUpperCase())}</div>
+        <div class="pp-who"><div class="pp-name">${esc(p.username)} ${p.isAdmin ? '<span class="badge admin">Admin</span>' : ''}</div>
+          <div class="pp-sub"><span class="pp-dot ${p.online ? 'on' : ''}"></span>${p.online ? 'online' : `ostatnio ${ago(p.lastSeen)}`}
+            · w kasynie ${since(p.createdAt)} (${new Date(p.createdAt).toLocaleDateString('pl-PL')})</div>
+          <div class="pp-sub">${I.crown} VIP: <b>${esc(p.vip.level)}</b>${p.challengeWins ? ` · 🏆 wygrane wyzwania: <b>${p.challengeWins}</b>` : ''}</div></div>
+      </div>
+      <div class="pp-stats">
+        <div><span>Rundy</span><b>${t.rounds}</b></div>
+        <div><span>Wygrane rundy</span><b>${t.rounds ? Math.round((t.wins / t.rounds) * 100) + '%' : '–'}</b></div>
+        <div><span>Największa wygrana</span><b>${fmt(t.bestWin)} ŻK</b></div>
+        <div><span>Najwyższy mnożnik</span><b>×${Number(t.bestX).toLocaleString('pl-PL', { maximumFractionDigits: 2 })}</b></div>
+        <div><span>Saldo</span><b>${fmt(p.balance)} ŻK</b></div>
+        <div><span>Bilans gier</span><b class="${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</b></div>
+      </div>
+      ${p.biggest ? `<div class="pp-big">💰 Największa wygrana: <b>+${fmt(p.biggest.payout - p.biggest.bet)} ŻK</b> w grze ${esc(gameName(p.biggest.game))}
+        (stawka ${fmt(p.biggest.bet)}, ${new Date(p.biggest.at).toLocaleDateString('pl-PL')})</div>` : ''}
+      <div class="pp-sec"><h4>Ulubione gry</h4>
+        ${p.games.length ? `<div class="pp-games">${p.games.map((g) => `<div><b>${esc(gameName(g.game))}</b><span>${rund(g.rounds)}${g.best_x ? ` · najlepiej ×${Number(g.best_x).toLocaleString('pl-PL')}` : ''}</span></div>`).join('')}</div>`
+          : '<div class="dim">Jeszcze nie grał.</div>'}</div>
+      <div class="pp-sec"><h4>Odznaki <span class="dim">${got.length} / ${p.achievements.length}</span></h4>
+        ${got.length ? `<div class="badge-row">${got.map((a) => `<span class="badge-ico" title="${esc(a.name)} – ${esc(a.desc)}">${a.icon}</span>`).join('')}</div>`
+          : '<div class="dim">Jeszcze bez odznak.</div>'}</div>
+      ${p.me ? '<div class="pp-sec"><a class="btn btn-sm" href="#/stats">Moje pełne statystyki</a> <a class="btn btn-sm" href="#/achievements">Wszystkie osiągnięcia</a></div>' : ''}
+    </div>`;
+  }
+  async function profileModal(username) {
+    try {
+      const p = await api('/profile', { username });
+      App.openModal({ title: `Profil: ${esc(p.username)}`, icon: I.user, wide: true, body: profileHtml(p) });
+    } catch (e) { toast(e.message, 'err'); }
+  }
+  route('player', async (view) => {
+    const u = new URLSearchParams(location.hash.split('?')[1] || '').get('u') || state.user?.username;
+    view.innerHTML = `<h1 class="page-title">${I.user}Profil gracza</h1><div class="card" id="pl-body"><div class="empty">Ładowanie…</div></div>`;
+    if (!u) { $('#pl-body').innerHTML = '<div class="empty">Podaj gracza.</div>'; return; }
+    try { $('#pl-body').innerHTML = profileHtml(await api('/profile', { username: u })); } catch (e) { $('#pl-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  });
+  // klik w nick (czat, ranking, wyzwania) otwiera profil
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-user]');
+    if (!el) return;
+    e.preventDefault();
+    profileModal(el.dataset.user);
+  });
+
   void onLeave;
-  return { openBell, setUnread, chat, badges };
+  return { openBell, setUnread, chat, badges, profileModal };
 })();
