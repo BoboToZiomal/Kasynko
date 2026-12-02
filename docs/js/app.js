@@ -614,7 +614,7 @@ const App = (() => {
   ];
   const gameName = (id) => GAMES.find((g) => g.id === id)?.name ?? id;
 
-  function gameTile(g, meta) {
+  function gameTile(g) {
     const players = state.lobby?.perGame?.[g.id]?.players ?? 0;
     return `<a class="tile" href="#/${g.id}" data-game="${g.id}">
       <div class="tile-art" style="--tile-bg:${g.bg}">
@@ -624,7 +624,7 @@ const App = (() => {
         <div class="t-sub">${esc(g.sub)}</div>
         <div class="play-ov"><span>${I.play}</span></div>
       </div>
-      <div class="tile-meta">${meta ?? `<i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś`}</div>
+      <div class="tile-meta"><i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś</div>
     </a>`;
   }
   function gameThumb(id) {
@@ -825,10 +825,9 @@ const App = (() => {
         ${vipCard(u)}
       </section>` : ''}
 
-      ${u ? `<section class="section" id="recent-sec">
-        <div class="section-head"><h2>${I.history}Ostatnio grane</h2></div>
-        <div class="games-grid" id="recent-grid"><div class="empty recent-empty">Ładowanie…</div></div>
-      </section>` : ''}
+      <section class="section">
+        <div class="cat-cards" id="recent-cards"></div>
+      </section>
 
       <section class="section">
         <div class="filters">
@@ -889,15 +888,26 @@ const App = (() => {
     // ostatnio grane (tylko zalogowani)
     let recent = null;
     const rundy = (n) => { const d = n % 10, t = n % 100; return `${n} ${n === 1 ? 'runda' : d >= 2 && d <= 4 && (t < 12 || t > 14) ? 'rundy' : 'rund'}`; };
+    // dwa duże kafelki: 2 ostatnio grane gry; brakujące miejsca (albo gość) – polecane gry na żywo
     const drawRecent = () => {
-      const el = $('#recent-grid');
-      if (!el || !recent) return;
-      const list = recent.map((r) => ({ r, g: GAMES.find((x) => x.id === r.game) })).filter((x) => x.g).slice(0, 6);
-      el.innerHTML = list.length
-        ? list.map(({ g, r }) => gameTile(g, `${I.history}<span>${ago(r.last)} · <b>${rundy(r.rounds)}</b></span>`)).join('')
-        : '<div class="empty recent-empty">Tu pojawią się gry, w które ostatnio grałeś. Wybierz coś poniżej!</div>';
+      const el = $('#recent-cards');
+      if (!el) return;
+      const list = (recent || []).map((r) => ({ r, g: GAMES.find((x) => x.id === r.game) })).filter((x) => x.g).slice(0, 2);
+      for (const id of ['live_roulette', 'crash', 'plinko']) {
+        if (list.length >= 2) break;
+        if (!list.some((x) => x.g.id === id)) list.push({ g: GAMES.find((x) => x.id === id) });
+      }
+      el.innerHTML = list.map(({ g, r }) => {
+        const players = state.lobby?.perGame?.[g.id]?.players ?? 0;
+        return `<a class="cat-card" href="#/${g.id}" data-game="${g.id}">
+          <div class="cc-art" style="--cc-bg:${g.bg}"><h3>${esc(g.name)}</h3>${g.art()}</div>
+          <div class="cc-foot">${r ? `${I.history}Ostatnio grane<span class="right">${ago(r.last)} · <b>${rundy(r.rounds)}</b></span>`
+            : `${I[g.icon] || I.flame}${esc(g.sub)}<span class="right"><i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś</span>`}</div>
+        </a>`;
+      }).join('');
     };
-    if (u) api('/recent').then((d) => { recent = d.games; drawRecent(); }).catch(() => $('#recent-sec')?.remove());
+    drawRecent();
+    if (u) api('/recent').then((d) => { recent = d.games; drawRecent(); }).catch(() => {});
 
     // pasek wygranych
     let winIdx = 0;
