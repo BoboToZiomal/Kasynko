@@ -147,7 +147,7 @@
     const btn = $('#zl-spin'), buyBtn = $('#zl-buy'), fast = $('#zl-fast');
     fast.checked = G.store.get('zule.fast', false);
     fast.onchange = () => G.store.set('zule.fast', fast.checked);
-    let alive = true, busy = false, mode = 'manual', auto = null, grid = Array.from({ length: 30 }, randSym);
+    let alive = true, busy = false, mode = 'manual', auto = null, grid = Array.from({ length: 30 }, randSym), pendingBonus = false;
     const timers = [];
     onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); });
     const T = (ms) => (fast.checked ? ms * 0.45 : ms);
@@ -263,6 +263,70 @@
     }
     function bigWinTitle(x) { return x >= 100 ? 'LEGENDA BAŁUT!' : x >= 50 ? 'MEGA USTAWKA!' : x >= 20 ? 'NIEZŁA BITKA!' : ''; }
 
+    /** Koniec rundy: saldo, napis, ostatnie wyniki. r: bet, cost, buy, payout, capped, user, hadFree. */
+    async function finish(r) {
+      setUser(r.user);
+      const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 100× stawki)
+      const title = bigWinTitle(paidX);
+      if (title) {
+        Sound.play('bigwin');
+        overlay(`<div class="zl-ov-t">${title}</div><div class="zl-ov-amt">${coin()}${fmt(r.payout)} ŻK</div><small>${String(Math.round(paidX * 100) / 100).replace('.', ',')}× ${r.buy ? 'ceny bonusu' : 'stawki'}${r.capped ? ' – maksymalna wygrana!' : ''}</small>`, 'big');
+        await wait(2600); hideOver();
+      } else if (r.payout > 0) {
+        G.resultPop(stage, { mult: r.payout / r.cost, payout: r.payout, kind: r.payout >= r.cost ? 'win' : 'push' });
+      } else if (!r.hadFree) Sound.play('lose');
+      winEl.innerHTML = r.payout > 0 ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>` : `<span class="dim">Bez wygranej – może następna runda</span>`;
+      G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, r.payout > r.cost);
+      return r;
+    }
+    /** Darmowe spiny: serwer ujawnia i wypłaca je po jednym – wynik bonusu nie jest znany wcześniej. */
+    async function nextFree() {
+      try { return await api('/games/bonus/next', { game: 'zule' }); }
+      catch (e) { pendingBonus = true; toast(`${e.message} – kliknij „Kręć”, aby dokończyć bonus`, 'err'); return null; }
+    }
+    async function resume() {
+      let st;
+      try { st = await api('/games/bonus/state', { game: 'zule' }); } catch (e) { toast(e.message, 'err'); return null; }
+      if (!st.pending) { pendingBonus = false; return null; }
+      pendingBonus = false;
+      showBalance(state.user.balance);
+      const out = await playFree(st, true);
+      if (!out) return null;
+      return finish(out);
+    }
+    /** st: bet, buy, fsStart, step (ile spinów już było), last (ostatni ujawniony spin). */
+    async function playFree(st, resumed) {
+      Sound.play('bigwin');
+      overlay(resumed
+        ? '<div class="zl-ov-t">USTAWKA TRWA</div><div>Wracamy do przerwanego bonusu</div><small>Mnożniki BUM sumują się do końca bonusu</small>'
+        : `<div class="zl-ov-t">USTAWKA!</div><div>${st.buy ? 'Kupiony bonus' : 'Chłopaki się zeszli'} – <b>${st.fsStart} darmowych spinów</b></div><small>Mnożniki BUM sumują się do końca bonusu</small>`, 'intro');
+      await wait(2200); hideOver();
+      let tmShown = st.last ? st.last.tm : 0, k = st.step || 0;
+      setHud(st.fsStart, tmShown);
+      for (;;) {
+        if (!alive) return null;
+        const n = await nextFree();
+        if (!n) return null;
+        const sp = n.spin;
+        showBalance(n.user.balance - n.added);        // wygrana spinu dopiero po animacji
+        $('#zl-fs b').textContent = `${k + 1} / ${k + 1 + sp.left}`;
+        const tmBefore = tmShown;
+        await playSpin(sp, st.bet, sp.tm);
+        tmShown = sp.x > 0 ? sp.tm : tmBefore;
+        setHud(undefined, tmShown);
+        showBalance(n.user.balance);
+        k++;
+        if (sp.retrig) { Sound.play('bonus'); overlay('<div class="zl-ov-t small">+5 SPINÓW!</div><div>Dobiegli kolejni z ferajny</div>', 'retrig'); await wait(1300); hideOver(); }
+        if (n.done) {
+          overlay(`<div class="zl-ov-t">KONIEC USTAWKI</div><div>Wygrana z bonusu: <b>${fmt(Math.floor(n.final.bet * n.final.freeX))} ŻK</b></div>`, 'outro');
+          await wait(2000); hideOver();
+          setHud(null, null);
+          return { ...n.final, user: n.user, hadFree: true };
+        }
+        await wait(250);
+      }
+    }
+
     async function play(buy) {
       const bet = getBet();
       let r;
@@ -273,51 +337,19 @@
       showBalance(r.user.balance - r.payout);
       G.clearPop(stage);
       Sound.play(buy ? 'bonus' : 'reelStart');
-      let total = 0;
       if (r.base) {
-        total += await playSpin(r.base, r.bet);
+        await playSpin(r.base, r.bet);
         if (r.scatterX) {
           cells().forEach((c, i) => { if (grid[i] === 'S') c.classList.add('win'); });
-          total += r.scatterX;
           winEl.innerHTML = `<span class="zl-wsum">${r.base.sc}× USTAWKA: <b>${fmt(Math.floor(r.bet * r.scatterX))} ŻK</b></span>`;
           await wait(900);
         }
       }
-      if (r.free.length) {
-        Sound.play('bigwin');
-        overlay(`<div class="zl-ov-t">USTAWKA!</div><div>${buy ? 'Kupiony bonus' : 'Chłopaki się zeszli'} – <b>15 darmowych spinów</b></div><small>Mnożniki BUM sumują się do końca bonusu</small>`, 'intro');
-        await wait(2200); hideOver();
-        let tmShown = 0;
-        setHud(15, 0);
-        for (let k = 0; k < r.free.length; k++) {
-          if (!alive) return null;
-          const sp = r.free[k];
-          setHud(sp.left, undefined);
-          $('#zl-fs b').textContent = `${k + 1} / ${k + 1 + sp.left}`;
-          const tmBefore = tmShown;
-          const sx = await playSpin(sp, r.bet, sp.tm);
-          tmShown = sp.x > 0 ? sp.tm : tmBefore;
-          setHud(undefined, tmShown);
-          total += sx;
-          if (sp.retrig) { Sound.play('bonus'); overlay('<div class="zl-ov-t small">+5 SPINÓW!</div><div>Dobiegli kolejni z ferajny</div>', 'retrig'); await wait(1300); hideOver(); }
-          await wait(250);
-        }
-        overlay(`<div class="zl-ov-t">KONIEC USTAWKI</div><div>Wygrana z bonusu: <b>${fmt(Math.floor(r.bet * r.freeX))} ŻK</b></div>`, 'outro');
-        await wait(2000); hideOver();
-        setHud(null, null);
-      }
-      setUser(r.user);
-      const title = bigWinTitle(r.totalX);
-      if (title) {
-        Sound.play('bigwin');
-        overlay(`<div class="zl-ov-t">${title}</div><div class="zl-ov-amt">${coin()}${fmt(r.payout)} ŻK</div><small>${String(Math.round(r.totalX * 100) / 100).replace('.', ',')}× stawki${r.capped ? ' – maksymalna wygrana!' : ''}</small>`, 'big');
-        await wait(2600); hideOver();
-      } else if (r.payout > 0) {
-        G.resultPop(stage, { mult: r.payout / r.cost, payout: r.payout, kind: r.payout >= r.cost ? 'win' : 'push' });
-      } else if (!r.free.length) Sound.play('lose');
-      winEl.innerHTML = r.payout > 0 ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>` : '<span class="dim">Bez wygranej – może następna runda</span>';
-      G.pushRecent(stage, `${String(Math.round((r.payout / r.bet) * 100) / 100).replace('.', ',')}×`, r.payout > r.cost);
-      return r;
+      if (!r.pending) return finish(r);
+      showBalance(r.user.balance);
+      const out = await playFree({ bet: r.bet, buy, fsStart: r.fsStart, step: 0, last: null }, false);
+      if (!out) return null;
+      return finish(out);
     }
 
     function setBtns() {
@@ -355,6 +387,7 @@
       if (!requireLogin()) return;
       if (auto) { auto = null; btn.disabled = true; btn.innerHTML = 'Zatrzymuję…'; return; }
       if (busy) return;
+      if (pendingBonus) { busy = true; setBtns(); resume().finally(() => { busy = false; if (alive) setBtns(); }); return; }
       if (mode === 'auto') runAuto(); else once(false);
     };
     buyBtn.onclick = () => {
@@ -364,6 +397,11 @@
     };
     draw(grid);
     setBtns();
+    // przerwany bonus (odświeżenie strony, inne urządzenie) – wracamy do niego
+    if (state.user) {
+      busy = true; setBtns();
+      resume().catch(() => {}).finally(() => { busy = false; if (alive) setBtns(); });
+    }
   });
 
   window.Zule = { SYM, NAMES, symHtml };

@@ -143,6 +143,8 @@ const App = (() => {
     [/^\/games\/roulette\/spin$/, (m, b) => ['dk_roulette_spin', { p_bets: b.bets }]],
     [/^\/games\/dice\/roll$/, (m, b) => ['dk_dice_roll', { p_amount: b.amount, p_target: b.target, p_mode: b.mode }]],
     [/^\/games\/slots\/spin$/, (m, b) => ['dk_slots_spin', { p_amount: b.amount }]],
+    [/^\/games\/bonus\/next$/, (m, b) => ['dk_slot_bonus_next', { p_game: b.game }]],
+    [/^\/games\/bonus\/state$/, (m, b) => ['dk_slot_bonus_state', { p_game: b.game }]],
     [/^\/games\/nvp\/spin$/, (m, b) => ['dk_nvp_spin', { p_amount: b.amount, p_side: b.side, p_buy: !!b.buy }]],
     [/^\/games\/zule\/spin$/, (m, b) => ['dk_zule_spin', { p_amount: b.amount, p_buy: !!b.buy }]],
     [/^\/games\/plinko\/drop$/, (m, b) => ['dk_plinko_drop', { p_amount: b.amount, p_risk: b.risk, p_rows: b.rows }]],
@@ -188,7 +190,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans']);
+    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -1021,11 +1023,12 @@ const App = (() => {
   }
 
   // ───────────────────────── historia ─────────────────────────
+  const xTxt = (x) => `${String(Math.round(Number(x) * 100) / 100).replace('.', ',')}×`;
   function betDesc(b) {
     const d = b.details || {};
     if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
-    if (b.game === 'nvp') return `${d.side === 'chybice' ? 'Chybice' : 'Drezdenko'} · ${String(Math.round(Number(d.x) * 100) / 100).replace('.', ',')}× stawki${d.freeSpins ? ` · bitka ${d.freeSpins} spinów` : ''}${d.buy ? ' (kupiona)' : ''}`;
-    if (b.game === 'zule') return `${String(Math.round(Number(d.x) * 100) / 100).replace('.', ',')}× stawki${d.freeSpins ? ` · bonus ${d.freeSpins} spinów, mnożnik ×${d.fsMult}` : ''}${d.buy ? ' (kupiony)' : ''}`;
+    if (b.game === 'nvp') return `${d.side === 'chybice' ? 'Chybice' : 'Drezdenko'} · ${d.buy ? `kupiona bitka · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins && !d.buy ? ` · bitka ${d.freeSpins} spinów` : ''}${d.battles ? ` · walk: ${d.battles}` : ''}`;
+    if (b.game === 'zule') return `${d.buy ? `kupiony bonus · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins ? ` · ${d.freeSpins} spinów, mnożnik ×${d.fsMult}` : ''}`;
     if (b.game === 'plinko') return `${esc(Games.PLINKO_RISKS[d.risk]?.name ?? d.risk)} · ${d.rows} rzędów · ${Number(d.multiplier).toLocaleString('pl-PL')}×`;
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
