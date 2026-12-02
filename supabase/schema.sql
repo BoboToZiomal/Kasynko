@@ -2193,7 +2193,8 @@ begin
     'lastResults', kasyno.lr_results(cur.round_id - 1, uid),
     'history', coalesce((select jsonb_agg(h.number order by h.round_id desc) from (
         select round_id, number from kasyno.lr_rounds
-        where round_id < cur.round_id or (round_id = cur.round_id and cur.phase = 'results')
+        where number is not null   -- rundy, w których nikt nie był przy stole, nie mają wylosowanego numeru
+          and (round_id < cur.round_id or (round_id = cur.round_id and cur.phase = 'results'))
         order by round_id desc limit 15) h), '[]'::jsonb),
     'user', case when uid is not null then kasyno.user_json(uid) end);
 end $$;
