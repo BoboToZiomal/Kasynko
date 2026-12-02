@@ -1,0 +1,195 @@
+/* Diabełskie Kasyno – Uczciwość (provably fair).
+   Każde losowanie = HMAC-SHA256(klucz: ziarno serwera, wiadomość: "ziarno_gracza:nonce:kursor").
+   Pierwsze 4 bajty (big-endian) → liczba 0…2³²−1; wartości ≥ ⌊2³²/n⌋·n odrzucamy (następny kursor), wynik = liczba mod n.
+   Przed grą znasz tylko hash SHA-256 ziarna serwera, po zmianie ziarna – samo ziarno. Ten plik powtarza losowanie
+   w przeglądarce, niezależnie od serwera. */
+'use strict';
+
+const Fair = (() => {
+  const enc = new TextEncoder();
+  const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const subtle = () => globalThis.crypto.subtle;
+
+  async function sha256hex(text) { return hex(await subtle().digest('SHA-256', enc.encode(text))); }
+
+  /** Generator liczb identyczny z kasyno.rand_int w bazie. */
+  async function makeRng(seed, client, nonce) {
+    const key = await subtle().importKey('raw', enc.encode(seed), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    let cursor = 0;
+    return async function randInt(n) {
+      if (n <= 1) return 0;
+      const lim = Math.floor(4294967296 / n) * n;
+      for (;;) {
+        const b = new Uint8Array(await subtle().sign('HMAC', key, enc.encode(`${client}:${nonce}:${cursor}`)));
+        cursor++;
+        const v = ((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3];
+        if (v < lim) return v % n;
+      }
+    };
+  }
+  /** Tasowanie Fishera–Yatesa liczb 0..n-1 (jak kasyno.shuffle_int). */
+  async function shuffle(rng, n) {
+    const a = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i >= 1; i--) { const j = await rng(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  async function shoe(rng) {
+    const base = [];
+    for (let d = 0; d < 6; d++) for (const s of ['S', 'H', 'D', 'C']) for (const r of ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']) base.push(r + s);
+    const perm = await shuffle(rng, 312);
+    return perm.map((p) => base[p]);
+  }
+  const TOWER = { easy: [4, 1], medium: [3, 1], hard: [2, 1], expert: [3, 2], master: [4, 3] };
+
+  /** Wynik gry z ziaren. p – parametry gry (miny, rzędy, poziom). */
+  async function replay(game, seed, client, nonce, p = {}) {
+    const rng = await makeRng(seed, client, nonce);
+    switch (game) {
+      case 'roulette': case 'live_roulette': return { number: await rng(37) };
+      case 'dice': return { roll: (await rng(10000)) / 100 };
+      case 'plinko': {
+        const rows = +p.rows || 16, path = [];
+        for (let i = 0; i < rows; i++) path.push(await rng(2));
+        return { path, slot: path.reduce((a, b) => a + b, 0) };
+      }
+      case 'mines': {
+        const m = +p.mines || 3;
+        return { mines: (await shuffle(rng, 25)).slice(0, m).sort((a, b) => a - b) };
+      }
+      case 'tower': {
+        const [cols, traps] = TOWER[p.difficulty] || TOWER.medium, floors = [];
+        for (let i = 0; i < 9; i++) floors.push((await shuffle(rng, cols)).slice(0, traps).sort((a, b) => a - b));
+        return { floors };
+      }
+      case 'crash': {
+        const rnd = (await rng(1000000)) / 1000000;
+        return { crashPoint: Math.min(1000, Math.max(1, Math.floor(99 / (1 - rnd)) / 100)) };
+      }
+      case 'blackjack': case 'live_blackjack': {
+        const s = await shoe(rng);
+        return { next: s.slice(-8).reverse() };            // karty dobierane od końca buta
+      }
+      default: return null;
+    }
+  }
+  return { sha256hex, makeRng, shuffle, replay };
+})();
+if (typeof module !== 'undefined') module.exports = Fair;
+
+if (typeof App !== 'undefined') (() => {
+  const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
+  const GAMES = {
+    roulette: 'Ruletka', live_roulette: 'Ruletka Live', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
+    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live',
+  };
+  const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty' };
+
+  function describe(game, r, p) {
+    if (!r) return 'Tej gry nie da się jeszcze powtórzyć w przeglądarce – sprawdź zgodność hasha.';
+    if ('number' in r) return `Wypadł numer <b>${r.number}</b>`;
+    if ('roll' in r) return `Wynik rzutu: <b>${r.roll.toFixed(2)}</b>`;
+    if ('slot' in r) return `Ścieżka: ${r.path.map((d) => (d ? 'P' : 'L')).join('')} → przegródka <b>${r.slot}</b> (licząc od lewej od 0)`;
+    if ('mines' in r) return `Miny na polach: <b>${r.mines.join(', ')}</b> (pola 0–24, od lewego górnego, wierszami)`;
+    if ('floors' in r) return `Pułapki na piętrach (od dołu): ${r.floors.map((f, i) => `${i + 1}: <b>${f.join(', ')}</b>`).join(' · ')}`;
+    if ('crashPoint' in r) return `Punkt wybuchu: <b>${r.crashPoint.toFixed(2)}×</b>`;
+    if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
+    return '';
+  }
+
+  route('fair', async (view) => {
+    const q = new URLSearchParams(location.hash.split('?')[1] || '');
+    view.innerHTML = `<h1 class="page-title">${I.shield}Uczciwość</h1>
+      <div class="card fair-how"><b>Jak to działa?</b>
+        <p class="muted">Każdy wynik powstaje z <b>tajnego ziarna serwera</b>, Twojego <b>ziarna gracza</b> i <b>numeru zakładu (nonce)</b>.
+        Zanim zagrasz, widzisz <b>hash</b> (odcisk SHA-256) ziarna serwera – serwer nie może go już zmienić, bo hash przestałby pasować.
+        Gdy klikniesz „Zmień ziarno”, poprzednie ziarno zostaje ujawnione: sprawdzisz, że pasuje do hasha, i powtórzysz każdy wynik poniżej.
+        W grach na żywo (Ruletka Live, Crash, Blackjack Live) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.</p></div>
+      <div class="fair-grid">
+        <div class="card" id="fair-mine">${state.user ? '<div class="empty">Ładowanie…</div>' : `<p class="muted">Zaloguj się, aby zobaczyć swoje ziarna.</p><button class="btn btn-green" id="fair-login">Zaloguj się</button>`}</div>
+        <form class="card" id="fair-check"><h3>${I.dice}Sprawdź wynik</h3>
+          <div class="field"><label>Gra</label><select class="select" id="fc-game">${Object.entries(GAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+          <div class="field"><label>Ziarno serwera</label><input class="input mono" id="fc-seed" placeholder="64 znaki hex" autocomplete="off" spellcheck="false"></div>
+          <div class="fc-row"><div class="field"><label>Ziarno gracza</label><input class="input mono" id="fc-client" autocomplete="off" spellcheck="false"></div>
+            <div class="field"><label>Nonce</label><input class="input" id="fc-nonce" type="number" min="0" step="1"></div></div>
+          <div class="field" id="fc-pwrap"><label id="fc-plabel">Parametr</label><input class="input" id="fc-param"></div>
+          <button class="btn btn-blue btn-block" type="submit">Oblicz w przeglądarce</button>
+          <div class="fair-out" id="fc-out"></div>
+        </form>
+      </div>`;
+    const game = $('#fc-game'), pw = $('#fc-pwrap');
+    const setParam = () => {
+      const k = PARAMS[game.value];
+      pw.classList.toggle('hidden', !k);
+      $('#fc-plabel').textContent = { rows: 'Liczba rzędów (8–16)', mines: 'Liczba min (1–24)', difficulty: 'Poziom: easy, medium, hard, expert, master' }[k] || '';
+      if (k && !$('#fc-param').value) $('#fc-param').value = { rows: 16, mines: 3, difficulty: 'medium' }[k];
+      if (game.value === 'live_roulette') $('#fc-client').value = 'live_roulette';
+      if (game.value === 'crash') $('#fc-client').value = 'crash';
+      if (game.value === 'live_blackjack') $('#fc-client').value = 'live_blackjack';
+    };
+    game.onchange = setParam;
+    // dane z historii gier
+    if (q.get('game')) game.value = q.get('game');
+    $('#fc-seed').value = q.get('seed') || '';
+    $('#fc-client').value = q.get('client') || '';
+    $('#fc-nonce').value = q.get('nonce') || '';
+    if (q.get('p')) $('#fc-param').value = q.get('p');
+    setParam();
+    if (q.get('client')) $('#fc-client').value = q.get('client');
+
+    $('#fair-check').onsubmit = async (e) => {
+      e.preventDefault();
+      const seed = $('#fc-seed').value.trim(), client = $('#fc-client').value.trim(), nonce = $('#fc-nonce').value.trim();
+      if (!seed || !client || nonce === '') { toast('Uzupełnij ziarno serwera, ziarno gracza i nonce', 'err'); return; }
+      const k = PARAMS[game.value];
+      const r = await Fair.replay(game.value, seed, client, nonce, k ? { [k]: $('#fc-param').value.trim() } : {});
+      const h = await Fair.sha256hex(seed);
+      const expect = q.get('hash');
+      $('#fc-out').innerHTML = `<div>${describe(game.value, r)}</div>
+        <div class="dim mono">SHA-256 ziarna: ${h}</div>
+        ${expect ? (expect === h ? '<div class="pos">✓ Hash zgadza się z tym, który widziałeś przed grą</div>' : '<div class="neg">✗ Hash NIE zgadza się z hashem z historii</div>') : ''}`;
+    };
+
+    $('#fair-login')?.addEventListener('click', () => authModal('login'));
+    if (!state.user) return;
+    async function drawMine(d) {
+      const checks = await Promise.all(d.revealed.map((r) => Fair.sha256hex(r.seed)));
+      $('#fair-mine').innerHTML = `<h3>${I.key}Twoje ziarna</h3>
+        <div class="fair-kv"><span class="muted">Hash aktywnego ziarna serwera</span><code class="mono">${esc(d.hash)}</code></div>
+        <div class="fair-kv"><span class="muted">Ziarno gracza</span><code class="mono">${esc(d.client)}</code></div>
+        <div class="fair-kv"><span class="muted">Zakładów na tym ziarnie (nonce)</span><b>${d.nonce}</b></div>
+        <form id="fair-rot" class="fc-row" style="margin-top:12px"><input class="input mono" id="fr-client" maxlength="32" placeholder="nowe ziarno gracza (opcjonalnie)">
+          <button class="btn btn-green" type="submit">Zmień ziarno</button></form>
+        <p class="dim" style="font-size:12px;margin:6px 0 14px">Zmiana ujawnia obecne ziarno serwera (do sprawdzenia poniżej) i zaczyna nowe od nonce 0.</p>
+        <h3>Ujawnione ziarna</h3>
+        ${d.revealed.length ? d.revealed.map((r, i) => `<div class="fair-rev">
+            <div class="fair-kv"><span class="muted">Ziarno serwera</span><code class="mono">${esc(r.seed)}</code></div>
+            <div class="fair-kv"><span class="muted">Hash</span><code class="mono">${esc(r.hash)}</code></div>
+            <div class="dim" style="font-size:12px">${checks[i] === r.hash ? '<span class="pos">✓ hash sprawdzony w przeglądarce</span>' : '<span class="neg">✗ hash się nie zgadza</span>'}
+              · ziarno gracza ${esc(r.client)} · nonce 1–${r.lastNonce} · ${dateTime(r.at)}</div></div>`).join('')
+          : '<div class="empty">Jeszcze nic nie ujawniono – kliknij „Zmień ziarno”.</div>'}`;
+      $('#fair-rot').onsubmit = async (e) => {
+        e.preventDefault();
+        try { drawMine(await api('/fair/rotate', { client: $('#fr-client').value.trim() || null })); toast('Nowe ziarno – poprzednie jest ujawnione', 'ok'); }
+        catch (ex) { toast(ex.message, 'err'); }
+      };
+      // wynik z historii: jeśli ziarno już ujawnione, wpisujemy je od razu
+      if (q.get('hash') && !$('#fc-seed').value) {
+        const r = d.revealed.find((x) => x.hash === q.get('hash'));
+        if (r) { $('#fc-seed').value = r.seed; $('#fair-check').requestSubmit(); }
+        else $('#fc-out').innerHTML = '<div class="muted">Ziarno tego zakładu nie jest jeszcze ujawnione. Kliknij „Zmień ziarno”, a potem sprawdź wynik.</div>';
+      } else if ($('#fc-seed').value) $('#fair-check').requestSubmit();
+    }
+    try { drawMine(await api('/fair')); } catch (e) { toast(e.message, 'err'); }
+  });
+
+  /** Link „Sprawdź” do historii gier. */
+  window.fairLink = (b) => {
+    const f = b.details?.fair;
+    if (!f || !GAMES[b.game]) return '';
+    const d = b.details, p = PARAMS[b.game];
+    const pv = p === 'rows' ? d.rows : p === 'mines' ? d.mines : p === 'difficulty' ? d.difficulty : '';
+    const qs = new URLSearchParams({ game: b.game, client: f.client, nonce: f.nonce, hash: f.hash, ...(f.seed ? { seed: f.seed } : {}), ...(pv ? { p: pv } : {}) });
+    return ` <a class="fair-link" href="#/fair?${qs}" title="Sprawdź uczciwość losowania">${I.shield}</a>`;
+  };
+  void gameName;
+})();

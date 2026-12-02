@@ -19,6 +19,29 @@ const Games = (() => {
         <button class="ig-btn" data-x="double" type="button">2×</button>
       </div></div>`;
   }
+
+  /** Przytrzymanie palcem (ok. 0,5 s) na polu wywołuje to samo co prawy przycisk – zdjęcie żetonu. */
+  function longPress(board) {
+    let timer = 0, fired = 0, sx = 0, sy = 0, target = null;
+    const cancel = () => { clearTimeout(timer); timer = 0; };
+    board.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      target = e.target.closest('[data-k]');
+      if (!target) return;
+      sx = e.clientX; sy = e.clientY;
+      timer = setTimeout(() => {
+        timer = 0; fired = Date.now();
+        if (navigator.vibrate) navigator.vibrate(30);
+        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      }, 500);
+    });
+    board.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => board.addEventListener(ev, cancel));
+    // po przytrzymaniu nie stawiamy żetonu, a systemowe menu (Android) nie dubluje zdjęcia
+    board.addEventListener('click', (e) => { if (Date.now() - fired < 700) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    board.addEventListener('contextmenu', (e) => { if (e.isTrusted && Date.now() - fired < 700) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  }
+
   function wireBet(root, id, key) {
     const input = $('#' + id, root);
     const upd = () => {
@@ -473,7 +496,7 @@ const Games = (() => {
             </div>
           </div>
           <div class="board-scroll"><div class="board" id="board">${boardHtml()}</div></div>
-          <p class="board-hint dim">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></p>
+          <p class="board-hint dim"><span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span></p>
         </div>
       </div>
       ${gameFooter('Ruletka europejska', 'roulette', ' (łączna stawka)')}`;
@@ -538,7 +561,8 @@ const Games = (() => {
       const el = e.target.closest('[data-k]');
       if (el) place(el.dataset.k, chip);
     });
-    // prawy przycisk: zdejmuje ostatni żeton położony na tym polu
+    longPress(board);
+    // prawy przycisk (albo przytrzymanie palcem): zdejmuje ostatni żeton położony na tym polu
     board.addEventListener('contextmenu', (e) => {
       const el = e.target.closest('[data-k]');
       if (!el) return;
@@ -1670,7 +1694,7 @@ const Games = (() => {
     }
   });
 
-  return { PLINKO_RISKS, plinkoLabel,
+  return { PLINKO_RISKS, plinkoLabel, longPress,
     symbolHtml, rouletteDetails, TOWER_DIFFS,
     // wspólne elementy dla gier wieloosobowych (live.js)
     createWheel, boardHtml, buildHotspots, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,

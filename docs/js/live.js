@@ -62,6 +62,27 @@
     return { type, value: val === '' ? null : +val, amount: cents / 100 };
   };
 
+  /** Czat stołu i hash rundy w panelu bocznym gry na żywo. Zwraca funkcję aktualizującą hash. */
+  function liveExtras(view, room) {
+    const side = $('.game-side', view);
+    const fairEl = document.createElement('div');
+    fairEl.className = 'fair-mini';
+    side.appendChild(fairEl);
+    const host = document.createElement('div');
+    side.appendChild(host);
+    if (typeof Social !== 'undefined') onLeave(Social.chat(host, room));
+    let last = '';
+    return (f) => {
+      const key = JSON.stringify(f || null);
+      if (!f || key === last) return;
+      last = key;
+      const p = f.prev;
+      const link = p && p.seed ? `#/fair?${new URLSearchParams({ game: room, seed: p.seed, client: room, nonce: p.round, hash: p.hash })}` : '';
+      fairEl.innerHTML = `${I.shield}<div>${f.hash ? `Hash rundy ${f.round}: <code class="mono">${f.hash.slice(0, 18)}…</code>` : 'Hash rundy pojawi się przy pierwszym zakładzie'}
+        ${link ? `<br><span class="dim">Poprzednia runda: ziarno ujawnione –</span> <a href="${link}">sprawdź</a>` : ''}</div>`;
+    };
+  }
+
   route('live_roulette', (view) => {
     view.innerHTML = `
       <div class="game-shell">
@@ -90,7 +111,7 @@
             </div>
           </div>
           <div class="board-scroll"><div class="board" id="board">${G.boardHtml()}</div></div>
-          <p class="board-hint dim">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></p>
+          <p class="board-hint dim"><span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span></p>
           <div class="chip-legend"><span><i class="lg mine"></i>Twoje żetony</span><span><i class="lg other"></i>Żetony innych graczy</span></div>
         </div>
       </div>
@@ -195,9 +216,11 @@
       G.pushRecent(stage, String(st.number), false);
     }
 
+    let setFair = null;
     function apply(r) {
       const prevRound = st?.roundId;
       st = r;
+      (setFair ||= liveExtras(view, 'live_roulette'))(r.fair);
       syncUser(r.user);
       if (prevRound !== undefined && prevRound !== st.roundId) { $$('.rc.win', board).forEach((c) => c.classList.remove('win')); chipStack.clear(); }
       drawBoard(); drawStatus(); drawResults();
@@ -261,7 +284,8 @@
       clearTimeout(sendTimer);
       sendTimer = setTimeout(flush, 350);
     });
-    // prawy przycisk: zdejmuje ostatni żeton z pola (jeszcze niewysłany – od razu, wysłany – przez serwer)
+    // prawy przycisk albo przytrzymanie palcem: zdejmuje ostatni żeton z pola (niewysłany – od razu, wysłany – przez serwer)
+    G.longPress(board);
     let removing = false;
     board.addEventListener('contextmenu', async (e) => {
       const el = e.target.closest('[data-k]');
@@ -480,8 +504,10 @@
       autoIn.disabled = $('#cr-bet').disabled = !!mine && ph !== 'crashed' && mine.status === 'active';
     }
 
+    let setFair = null;
     function apply(r) {
       st = r;
+      (setFair ||= liveExtras(view, 'crash'))(r.fair);
       syncUser(r.user);
       const mine = me();
       // koniec mojej rundy
@@ -674,8 +700,10 @@
       if (no > appliedNo) { appliedNo = no; apply(r); }
     };
 
+    let setFair = null;
     function apply(r) {
       st = r;
+      (setFair ||= liveExtras(view, 'live_blackjack'))(r.fair);
       syncUser(r.user);
       const dealWait = draw();
       drawStatus(); setButtons();

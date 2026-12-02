@@ -127,6 +127,16 @@ const App = (() => {
     [/^\/admin\/codes$/, (m, b) => (b === undefined ? ['dk_admin_codes', {}] : ['dk_admin_code_save', {
       p_code: b.code, p_amount: b.amount, p_max_uses: b.maxUses ?? null, p_expires_at: b.expiresAt ?? null, p_active: b.active ?? true, p_note: b.note ?? null }])],
     [/^\/credit$/, () => ['dk_credit_state', {}]],
+    [/^\/notifications$/, () => ['dk_notifications', {}]],
+    [/^\/notifications\/read$/, (m, b) => ['dk_notifications_read', { p_id: b.id ?? null }]],
+    [/^\/chat\/list$/, (m, b) => ['dk_chat_list', { p_room: b.room, p_after: b.after ?? 0 }]],
+    [/^\/chat\/send$/, (m, b) => ['dk_chat_send', { p_room: b.room, p_body: b.body, p_after: b.after ?? 0 }]],
+    [/^\/admin\/chat\/delete$/, (m, b) => ['dk_admin_chat_delete', { p_id: b.id }]],
+    [/^\/challenges$/, () => ['dk_challenges', {}]],
+    [/^\/stats$/, () => ['dk_my_stats', {}]],
+    [/^\/achievements$/, (m, b) => ['dk_achievements', { p_user: b?.user ?? null }]],
+    [/^\/fair$/, () => ['dk_fair_state', {}]],
+    [/^\/fair\/rotate$/, (m, b) => ['dk_fair_rotate', { p_client: b.client ?? null }]],
     [/^\/credit\/request$/, (m, b) => ['dk_credit_request', { p_amount: b.amount, p_days: b.days, p_note: b.note ?? null }]],
     [/^\/credit\/cancel$/, () => ['dk_credit_cancel', {}]],
     [/^\/credit\/accept$/, () => ['dk_credit_accept', {}]],
@@ -191,7 +201,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state']);
+    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -653,15 +663,19 @@ const App = (() => {
         <div class="side-label">Nagrody</div>
         ${link('promotions', 'gift', 'Promocje')}
         ${link('leaderboard', 'trophy', 'TOP wygrane')}
+        ${link('challenges', 'trophy', 'Wyzwania tygodnia')}
         ${link('vip', 'crown', 'Klub VIP')}
         ${link('credit', 'bank', 'Kredyt', u?.loan?.status === 'offered' ? '<span class="side-badge ok">oferta</span>'
           : u?.loan?.overdue ? '<span class="side-badge bad">po terminie</span>' : u?.loan?.status === 'active' ? `<span class="side-badge">${fmt(u.loan.remaining)}</span>` : '')}
         ${u ? `<div class="side-label">Konto</div>
           ${link('history', 'history', 'Historia gier')}
+          ${link('stats', 'list', 'Statystyki')}
+          ${link('achievements', 'star', 'Osiągnięcia')}
           ${link('profile', 'user', 'Profil')}
           ${u.isAdmin ? link('admin', 'shield', 'Panel admina') : ''}` : ''}
       </nav>
       <nav class="side-group">
+        ${link('fair', 'shield', 'Uczciwość')}
         <a class="side-link" href="#" id="resp-link">${I.heart}<span>Graj odpowiedzialnie</span></a>
       </nav>
       <div class="side-foot">1 ŻK = ${pln(100)} · waluta w grze</div>`;
@@ -676,6 +690,7 @@ const App = (() => {
           <button class="wallet-btn" id="wallet-btn">${I.wallet}<span>Portfel</span></button>
         </div>
         <div class="top-actions">
+          <button class="icon-btn bell" id="bell-btn" aria-label="Powiadomienia">${I.bell}${u.unread ? `<span class="bell-dot">${u.unread > 9 ? '9+' : u.unread}</span>` : ''}</button>
           <button class="icon-btn" id="sound-btn" aria-label="Dźwięk" title="${Sound.enabled ? 'Wycisz dźwięki' : 'Włącz dźwięki'}">${Sound.enabled ? I.sound : I.mute}</button>
           <a class="icon-btn hide-sm" href="#/leaderboard" aria-label="Ranking">${I.trophy}</a>
           <div class="user-menu">
@@ -706,6 +721,7 @@ const App = (() => {
     $('#resp-link').onclick = (e) => { e.preventDefault(); responsibleModal(); };
     if (u) {
       $('#wallet-btn').onclick = walletModal;
+      $('#bell-btn').onclick = (e) => { e.stopPropagation(); if (typeof Social !== 'undefined') Social.openBell(); };
       $('#user-btn').onclick = (e) => { e.stopPropagation(); toggleUserMenu(); };
     } else {
       $('#login-btn').onclick = () => authModal('login');
@@ -1047,7 +1063,7 @@ const App = (() => {
     api('/history').then(({ bets, transactions }) => {
       $('#h-body').innerHTML = `
         <div class="table-wrap">${bets.length ? `<table class="tbl"><thead><tr><th>Gra</th><th>Wynik</th><th class="num">Stawka</th><th class="num" title="Wszystkie wypłaty ÷ wszystkie stawki w tej rundzie">Mnożnik łączny</th><th class="num">Zysk</th><th>Kiedy</th></tr></thead><tbody>
-          ${bets.map((b) => `<tr><td><b>${esc(gameName(b.game))}</b></td><td>${betDesc(b)}</td><td class="num">${amt(b.bet)}</td>
+          ${bets.map((b) => `<tr><td><b>${esc(gameName(b.game))}</b></td><td>${betDesc(b)}${window.fairLink ? window.fairLink(b) : ''}</td><td class="num">${amt(b.bet)}</td>
             <td class="num">${(b.payout / b.bet).toFixed(2)}×</td>
             <td class="num ${b.payout - b.bet >= 0 ? 'pos' : 'neg'}">${b.payout - b.bet >= 0 ? '+' : ''}${fmt(b.payout - b.bet)}</td>
             <td class="muted">${dateTime(b.created_at)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Nie rozegrałeś jeszcze żadnej gry.</div>'}</div>
@@ -1073,8 +1089,10 @@ const App = (() => {
         <div class="stat"><div class="k">Łącznie wygrane</div><div class="v">${coin()}${fmt(u.won)}</div></div>
         <div class="stat"><div class="k">Bilans gier</div><div class="v ${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</div><div class="s">≈ ${pln(profit)}</div></div>
       </div>
+      <div class="section"><div class="section-head"><h2>${I.star}Odznaki</h2><a class="btn btn-sm" href="#/achievements">Wszystkie</a></div><div id="pf-badges"></div></div>
       <div class="section"><div class="section-head"><h2>${I.crown}Postęp VIP</h2></div>${vipCard(u)}</div>
       <div class="section" style="display:flex;gap:10px;flex-wrap:wrap">
+        <a class="btn" href="#/stats">${I.list}Statystyki</a>
         <button class="btn" id="pf-pass">${I.key}Zmień hasło</button>
         <a class="btn" href="#/history">${I.history}Historia gier</a>
         ${u.isAdmin ? `<a class="btn btn-blue" href="#/admin">${I.shield}Panel admina</a>` : ''}
@@ -1082,6 +1100,7 @@ const App = (() => {
       </div>
       <p class="dim" style="font-size:13px">Konto założone ${new Date(u.createdAt).toLocaleDateString('pl-PL')}.</p>`;
     $('#pf-pass').onclick = passwordModal;
+    if (typeof Social !== 'undefined') Social.badges($('#pf-badges'));
     $('#pf-logout').onclick = logout;
   }
 
