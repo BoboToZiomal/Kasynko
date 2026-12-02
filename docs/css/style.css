@@ -1290,3 +1290,119 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 #cr-btn * { pointer-events: none; }
 #cr-btn { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 @media (max-width: 640px) { .ch-desc { min-height: 0; } }
+
+/* ───────── animacje kafelków gier po najechaniu ─────────
+   Grafika w spoczynku wygląda jak zawsze; po najechaniu (kafelek lub duża karta „Ostatnio grane”)
+   każda gra odgrywa krótką scenkę. Zjechanie myszką cofa grafikę do stanu spoczynku. */
+.tile-art .play-ov { inset: auto 8px auto auto; top: 8px; background: none; place-items: end; }
+.tile-art .play-ov span { width: 34px; height: 34px; box-shadow: 0 4px 12px rgba(0, 0, 0, .4); transform: scale(.6); transition: transform .25s cubic-bezier(.22,1,.36,1); }
+.tile-art .play-ov svg { width: 15px; height: 15px; margin-left: 2px; }
+.tile:hover .play-ov span { transform: none; }
+
+/* Crash: linia rośnie (coraz szybciej), diabełek jedzie po niej, na końcu podskakuje */
+.cr-line { stroke-dasharray: 100 100; }
+:is(.tile, .cat-card):hover .cr-line { animation: crLine 1.6s linear both; }
+:is(.tile, .cat-card):hover .cr-fill { animation: crFill 1.6s linear both; }
+:is(.tile, .cat-card):hover .cr-dev { animation: crDev 1.6s linear both; }
+:is(.tile, .cat-card):hover .cr-dev-in { animation: crPop .45s 1.6s ease-out both; }
+.cr-dev-in { transform-box: fill-box; transform-origin: center; }
+@keyframes crLine { 0% { stroke-dashoffset: 100; } 55% { stroke-dashoffset: 66; } 82% { stroke-dashoffset: 33; } 100% { stroke-dashoffset: 0; } }
+@keyframes crFill { 0%, 70% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes crDev { 0% { transform: translate(-72px, 66px); } 55% { transform: translate(-37px, 55px); } 82% { transform: translate(-14px, 30px); } 100% { transform: none; } }
+@keyframes crPop { 0% { transform: scale(1); } 40% { transform: scale(1.35) rotate(-8deg); } 100% { transform: none; } }
+
+/* Miny: pola odkrywają się po kolei – diamenty, a na końcu bomba z błyskiem */
+.mn-cov, .mn-in, .mn-boom { transform-box: fill-box; transform-origin: center; }
+.mn-cov, .mn-boom { opacity: 0; }
+:is(.tile, .cat-card):hover .mn-cov { animation: mnCov .25s var(--d) both; }
+:is(.tile, .cat-card):hover .mn-in { animation: mnPop .4s var(--d) both; }
+:is(.tile, .cat-card):hover .mn-boom { animation: mnBoom .6s calc(var(--d) + .15s) ease-out both; }
+@keyframes mnCov { from { opacity: 1; } to { opacity: 0; transform: scale(.2); } }
+@keyframes mnPop { 0% { opacity: 0; transform: scale(.2); } 60% { opacity: 1; transform: scale(1.25); } 100% { opacity: 1; transform: none; } }
+@keyframes mnBoom { 0% { opacity: 0; transform: scale(.3); } 35% { opacity: .95; transform: scale(1.5); } 100% { opacity: 0; transform: scale(2); } }
+
+/* Wieża: pola zapalają się piętro po piętrze, na górze diabełek skacze */
+.tw-g, .tw-dev { transform-box: fill-box; transform-origin: center; }
+.tw-x { opacity: 0; }
+:is(.tile, .cat-card):hover .tw-g { animation: twLit .35s var(--d) both; }
+:is(.tile, .cat-card):hover .tw-dev { animation: twHop .5s 1.6s ease-out both; }
+@keyframes twLit { 0% { opacity: 0; transform: scale(.4); } 60% { opacity: 1; transform: scale(1.25); } 100% { opacity: 1; transform: none; } }
+@keyframes twHop { 0%, 100% { transform: none; } 40% { transform: translateY(-7px) scale(1.1); } 70% { transform: translateY(1px) scaleY(.92); } }
+
+/* Ruletka: koło się kręci, kulka biegnie w przeciwną stronę */
+.rl-wheel, .rl-ball { transform-origin: 50px 50px; }
+:is(.tile, .cat-card):hover .rl-wheel { animation: rlWheel 2.4s cubic-bezier(.2,.65,.3,1) both; }
+:is(.tile, .cat-card):hover .rl-ball { animation: rlBall 2.4s cubic-bezier(.2,.65,.3,1) both; }
+@keyframes rlWheel { from { transform: none; } to { transform: rotate(720deg); } }
+@keyframes rlBall { from { transform: none; } to { transform: rotate(-1080deg); } }
+
+/* Blackjack: karty leżą jedna na drugiej i nagle się rozkładają, potem spada żeton */
+:is(.tile, .cat-card):hover .bj-c1 { animation: bjC1 1.1s cubic-bezier(.3,1.5,.5,1) both; }
+:is(.tile, .cat-card):hover .bj-c2 { animation: bjC2 1.1s cubic-bezier(.3,1.5,.5,1) both; }
+:is(.tile, .cat-card):hover .bj-chip { animation: bjChip .5s .85s cubic-bezier(.3,1.6,.5,1) both; }
+.bj-chip { transform-box: fill-box; transform-origin: center; }
+@keyframes bjC1 { 0%, 40% { transform: rotate(14deg) translate(12px, -1px); } 100% { transform: none; } }
+@keyframes bjC2 { 0%, 40% { transform: rotate(-12deg) translate(-12px, 1px); } 100% { transform: none; } }
+@keyframes bjChip { from { opacity: 0; transform: translateY(-18px) scale(.6); } to { opacity: 1; transform: none; } }
+
+/* Kości: wpadają koziołkując */
+:is(.tile, .cat-card):hover .dc-1 { animation: dc1 .9s cubic-bezier(.3,.8,.4,1) both; }
+:is(.tile, .cat-card):hover .dc-2 { animation: dc2 .9s .12s cubic-bezier(.3,.8,.4,1) both; }
+@keyframes dc1 { 0% { transform: translate(-34px, -46px) rotate(-320deg); } 65% { transform: rotate(-12deg); } 82% { transform: translateY(-5px) rotate(6deg); } 100% { transform: none; } }
+@keyframes dc2 { 0% { transform: translate(30px, -44px) rotate(300deg); } 65% { transform: rotate(10deg); } 82% { transform: translateY(-5px) rotate(-5deg); } 100% { transform: none; } }
+
+/* Plinko: kulka spada po kołkach do środkowej przegródki, która błyska */
+.pk-in { transform-box: fill-box; transform-origin: center; transition: transform .2s; }
+:is(.tile, .cat-card):hover .pk-in { transform: scale(.62); }
+:is(.tile, .cat-card):hover .pk-ball { animation: pkDrop 1.5s both; }
+:is(.tile, .cat-card):hover .pk-hit { animation: pkHit .6s 1.45s both; }
+.pk-hit { transform-box: fill-box; transform-origin: center; }
+@keyframes pkDrop {
+  0% { transform: translate(-16px, -28px); animation-timing-function: ease-in; }
+  14% { transform: translate(-21.5px, -17px); animation-timing-function: ease-in-out; }
+  28% { transform: translate(-16px, -7px); animation-timing-function: ease-in-out; }
+  42% { transform: translate(-10.5px, 3px); animation-timing-function: ease-in-out; }
+  56% { transform: translate(-16px, 13px); animation-timing-function: ease-in-out; }
+  70% { transform: translate(-21.5px, 23px); animation-timing-function: ease-in-out; }
+  84% { transform: translate(-16px, 33px); animation-timing-function: ease-in; }
+  100% { transform: translate(-16px, 46px); }
+}
+@keyframes pkHit { 0%, 100% { transform: none; } 30% { fill: #fff; transform: translateY(2px) scale(1.15); } }
+
+/* Siódemki: siódemka kręci się jak bęben, wisienki się bujają, gwiazdka obraca */
+.sl-7, .sl-st { transform-box: fill-box; transform-origin: center; }
+.sl-ch { transform-origin: 10px 0; }
+:is(.tile, .cat-card):hover .sl-7 { animation: slReel 1.1s both; }
+:is(.tile, .cat-card):hover .sl-ch { animation: slSwing 1.2s ease-in-out both; }
+:is(.tile, .cat-card):hover .sl-st { animation: slStar 1s .9s ease-out both; }
+@keyframes slReel {
+  0% { transform: none; opacity: 1; animation-timing-function: ease-in; }
+  18% { transform: translateY(70px); opacity: 0; }
+  18.1% { transform: translateY(-70px); opacity: 0; animation-timing-function: linear; }
+  40% { transform: translateY(70px); opacity: .6; }
+  40.1% { transform: translateY(-70px); opacity: 0; animation-timing-function: cubic-bezier(.3,1.5,.5,1); }
+  80% { transform: none; opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes slSwing { 0%, 100% { transform: none; } 25% { transform: rotate(18deg); } 55% { transform: rotate(-12deg); } 80% { transform: rotate(6deg); } }
+@keyframes slStar { 0% { transform: none; } 60% { transform: rotate(200deg) scale(1.5); } 100% { transform: rotate(360deg); } }
+
+/* Łódzka Ustawka: pięści zderzają się dwa razy, wyskakuje „BUM!” */
+.zl-burst { transform-box: fill-box; transform-origin: center; }
+:is(.tile, .cat-card):hover .zl-l { animation: zlL 1s ease-in-out both; }
+:is(.tile, .cat-card):hover .zl-r { animation: zlR 1s ease-in-out both; }
+:is(.tile, .cat-card):hover .zl-burst { animation: zlBurst 1s both; }
+@keyframes zlL { 0%, 100% { transform: none; } 20% { transform: translateX(-6px); } 32% { transform: translateX(9px); } 48% { transform: translateX(-3px); } 62% { transform: translateX(9px); } 80% { transform: none; } }
+@keyframes zlR { 0%, 100% { transform: none; } 20% { transform: translateX(6px); } 32% { transform: translateX(-9px); } 48% { transform: translateX(3px); } 62% { transform: translateX(-9px); } 80% { transform: none; } }
+@keyframes zlBurst { 0%, 30% { opacity: 0; transform: scale(.2) rotate(-25deg); } 40% { opacity: 1; transform: scale(1.3) rotate(6deg); } 52% { transform: scale(.95); } 64% { transform: scale(1.25) rotate(-4deg); } 100% { opacity: 1; transform: none; } }
+
+/* Drezdenko kontra Chybice: przepychanka, klapek leci łukiem, VS pulsuje */
+.nv-vs { transform-box: fill-box; transform-origin: center; }
+:is(.tile, .cat-card):hover .nv-l { animation: nvL 1.2s ease-in-out both; }
+:is(.tile, .cat-card):hover .nv-r { animation: nvR 1.2s ease-in-out both; }
+:is(.tile, .cat-card):hover .nv-kl { animation: nvKl 1s cubic-bezier(.3,.6,.4,1) both; }
+:is(.tile, .cat-card):hover .nv-vs { animation: nvVs .5s .9s both; }
+@keyframes nvL { 0%, 100% { transform: none; } 25% { transform: translateX(5px) rotate(10deg); } 45% { transform: translateX(-2px) rotate(-4deg); } 65% { transform: translateX(5px) rotate(10deg); } }
+@keyframes nvR { 0%, 100% { transform: none; } 25% { transform: translateX(-5px) rotate(-10deg); } 45% { transform: translateX(2px) rotate(4deg); } 65% { transform: translateX(-5px) rotate(-10deg); } }
+@keyframes nvKl { 0% { opacity: 0; transform: translate(8px, 42px) rotate(-540deg); } 15% { opacity: 1; } 55% { transform: translate(-14px, -10px) rotate(-200deg); } 100% { opacity: 1; transform: none; } }
+@keyframes nvVs { 0%, 100% { transform: none; } 50% { transform: scale(1.5); } }

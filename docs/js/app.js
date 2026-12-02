@@ -500,6 +500,7 @@ const App = (() => {
   }
 
   // ───────────────────────── gry (lista) ─────────────────────────
+  // Grafiki kafelków. Części mają klasy (np. rl-wheel, mn-cov) – po najechaniu na kafelek CSS je animuje.
   function wheelArt() {
     const n = 18, r = 46, cx = 50, cy = 50;
     let paths = '';
@@ -509,93 +510,96 @@ const App = (() => {
       const fill = i === 0 ? '#13a05a' : i % 2 ? '#1b1b22' : '#e3264f';
       paths += `<path d="M${p(a1, 30)} L${p(a1, r)} A${r} ${r} 0 0 1 ${p(a2, r)} L${p(a2, 30)} A30 30 0 0 0 ${p(a1, 30)}z" fill="${fill}"/>`;
     }
-    return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" fill="#5a2a12"/>${paths}
+    return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" fill="#5a2a12"/><g class="rl-wheel">${paths}
       <circle cx="50" cy="50" r="30" fill="#7a3c1a"/><circle cx="50" cy="50" r="22" fill="#c9a24b"/>
-      <circle cx="50" cy="50" r="8" fill="#f3d27a"/><path d="M50 28v44M28 50h44" stroke="#f3d27a" stroke-width="3"/>
-      <circle cx="${50 + Math.sin(0.6) * 38}" cy="${50 - Math.cos(0.6) * 38}" r="4" fill="#fff"/></svg>`;
+      <circle cx="50" cy="50" r="8" fill="#f3d27a"/><path d="M50 28v44M28 50h44" stroke="#f3d27a" stroke-width="3"/></g>
+      <circle class="rl-ball" cx="${50 + Math.sin(0.6) * 38}" cy="${50 - Math.cos(0.6) * 38}" r="4" fill="#fff"/></svg>`;
   }
   function cardsArt() {
-    const card = (x, y, rot, rank, suit, color) => `<g transform="translate(${x} ${y}) rotate(${rot})">
+    const card = (cls, x, y, rot, rank, suit, color) => `<g transform="translate(${x} ${y}) rotate(${rot})"><g class="${cls}">
       <rect x="-20" y="-28" width="40" height="56" rx="4" fill="#fff" stroke="#0002"/>
       <text x="-14" y="-14" font-size="11" font-weight="800" fill="${color}" font-family="Arial">${rank}</text>
-      <text x="0" y="9" font-size="24" text-anchor="middle" fill="${color}">${suit}</text></g>`;
-    return `<svg viewBox="0 0 100 90">${card(38, 48, -14, 'A', '♠', '#111')}${card(62, 46, 12, 'K', '♥', '#d9223f')}
-      <circle cx="50" cy="82" r="7" fill="#f6c544" stroke="#8a5a00" stroke-width="2" stroke-dasharray="3 2"/></svg>`;
+      <text x="0" y="9" font-size="24" text-anchor="middle" fill="${color}">${suit}</text></g></g>`;
+    return `<svg viewBox="0 0 100 90">${card('bj-c1', 38, 48, -14, 'A', '♠', '#111')}${card('bj-c2', 62, 46, 12, 'K', '♥', '#d9223f')}
+      <circle class="bj-chip" cx="50" cy="82" r="7" fill="#f6c544" stroke="#8a5a00" stroke-width="2" stroke-dasharray="3 2"/></svg>`;
   }
   function slotsArt() {
     return `<svg viewBox="0 0 100 100">
-      <text x="50" y="74" text-anchor="middle" font-family="Anton, Impact, sans-serif" font-size="76" fill="#e0112b" stroke="#6b0010" stroke-width="3">7</text>
-      <g transform="translate(18 18)"><path d="M10 0 Q14 8 6 16 M10 0 Q12 10 18 15" stroke="#1d7a2b" stroke-width="2.5" fill="none"/>
-      <circle cx="6" cy="20" r="7" fill="#d4062a"/><circle cx="18" cy="19" r="7" fill="#e8173a"/><circle cx="4" cy="18" r="2" fill="#fff9"/></g>
-      <path d="M76 20l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#fff6b0" stroke="#d48a00" stroke-width="1.5"/></svg>`;
+      <text class="sl-7" x="50" y="74" text-anchor="middle" font-family="Anton, Impact, sans-serif" font-size="76" fill="#e0112b" stroke="#6b0010" stroke-width="3">7</text>
+      <g transform="translate(18 18)"><g class="sl-ch"><path d="M10 0 Q14 8 6 16 M10 0 Q12 10 18 15" stroke="#1d7a2b" stroke-width="2.5" fill="none"/>
+      <circle cx="6" cy="20" r="7" fill="#d4062a"/><circle cx="18" cy="19" r="7" fill="#e8173a"/><circle cx="4" cy="18" r="2" fill="#fff9"/></g></g>
+      <path class="sl-st" d="M76 20l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#fff6b0" stroke="#d48a00" stroke-width="1.5"/></svg>`;
   }
   function diceArt() {
-    const die = (x, y, rot, pips) => `<g transform="translate(${x} ${y}) rotate(${rot})">
+    const die = (cls, x, y, rot, pips) => `<g transform="translate(${x} ${y}) rotate(${rot})"><g class="${cls}">
       <rect x="-18" y="-18" width="36" height="36" rx="7" fill="#fff" stroke="#0003"/>
-      ${pips.map(([px, py]) => `<circle cx="${px}" cy="${py}" r="3.6" fill="#2a3fd1"/>`).join('')}</g>`;
-    return `<svg viewBox="0 0 100 100">${die(36, 58, -16, [[-9, -9], [0, 0], [9, 9]])}${die(66, 38, 14, [[-9, -9], [9, -9], [-9, 9], [9, 9], [0, 0]])}</svg>`;
+      ${pips.map(([px, py]) => `<circle cx="${px}" cy="${py}" r="3.6" fill="#2a3fd1"/>`).join('')}</g></g>`;
+    return `<svg viewBox="0 0 100 100">${die('dc-1', 36, 58, -16, [[-9, -9], [0, 0], [9, 9]])}${die('dc-2', 66, 38, 14, [[-9, -9], [9, -9], [-9, 9], [9, 9], [0, 0]])}</svg>`;
   }
 
   function nvpArt() {
-    const guy = (x, suit, hat) => `<g transform="translate(${x} 50)"><circle cx="0" cy="-6" r="15" fill="#f1b48c" stroke="#3a2a1a" stroke-width="2"/>${hat}
+    const guy = (cls, x, suit, hat) => `<g transform="translate(${x} 50)"><g class="${cls}"><circle cx="0" cy="-6" r="15" fill="#f1b48c" stroke="#3a2a1a" stroke-width="2"/>${hat}
       <circle cx="-5" cy="-4" r="2" fill="#111"/><circle cx="5" cy="-4" r="2" fill="#111"/><path d="M-6 -10l4 1.5M6 -10l-4 1.5" stroke="#111" stroke-width="2" stroke-linecap="round"/>
-      <path d="M-5 5q5-3 10 0" stroke="#5a1b10" stroke-width="2" fill="none"/><path d="M-12 12h24l6 26h-36z" fill="${suit}" stroke="#111" stroke-width="2"/></g>`;
+      <path d="M-5 5q5-3 10 0" stroke="#5a1b10" stroke-width="2" fill="none"/><path d="M-12 12h24l6 26h-36z" fill="${suit}" stroke="#111" stroke-width="2"/></g></g>`;
     return `<svg viewBox="0 0 100 100">
-      ${guy(26, '#2f8a4a', '<path d="M-14 -14q14-14 28 0z" fill="#4a3a2a" stroke="#1d150c" stroke-width="1.5"/><path d="M-16 -14h32" stroke="#1d150c" stroke-width="3" stroke-linecap="round"/>')}
-      ${guy(74, '#d9731f', '<path d="M-16 -12q0-16 16-16t16 16z" fill="#7a5a3a" stroke="#2a1a0a" stroke-width="1.5"/><path d="M-16 -12l-3 9 6-3M16 -12l3 9-6-3" fill="#7a5a3a"/>')}
-      <g transform="translate(50 24) rotate(30)"><path d="M0 -10c5 0 6 5 6 10s-2 10-6 10-6-5-6-10 1-10 6-10z" fill="#2f6fd6" stroke="#111" stroke-width="1.5"/></g>
-      <text x="50" y="62" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="14" fill="#fff" stroke="#1a0a10" stroke-width=".8">VS</text></svg>`;
+      ${guy('nv-l', 26, '#2f8a4a', '<path d="M-14 -14q14-14 28 0z" fill="#4a3a2a" stroke="#1d150c" stroke-width="1.5"/><path d="M-16 -14h32" stroke="#1d150c" stroke-width="3" stroke-linecap="round"/>')}
+      ${guy('nv-r', 74, '#d9731f', '<path d="M-16 -12q0-16 16-16t16 16z" fill="#7a5a3a" stroke="#2a1a0a" stroke-width="1.5"/><path d="M-16 -12l-3 9 6-3M16 -12l3 9-6-3" fill="#7a5a3a"/>')}
+      <g transform="translate(50 24) rotate(30)"><g class="nv-kl"><path d="M0 -10c5 0 6 5 6 10s-2 10-6 10-6-5-6-10 1-10 6-10z" fill="#2f6fd6" stroke="#111" stroke-width="1.5"/></g></g>
+      <text class="nv-vs" x="50" y="62" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="14" fill="#fff" stroke="#1a0a10" stroke-width=".8">VS</text></svg>`;
   }
 
   function zuleArt() {
     const burst = (cx, cy, r, c) => `<polygon points="${Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2, rr = i % 2 ? r * 0.62 : r; return `${cx + Math.cos(a) * rr},${cy + Math.sin(a) * rr}`; }).join(' ')}" fill="${c}" stroke="#1a0a10" stroke-width="2"/>`;
-    return `<svg viewBox="0 0 100 100">${burst(50, 44, 30, '#ffd23d')}
-      <text x="50" y="50" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="17" fill="#d4142e" stroke="#1a0a10" stroke-width=".6">BUM!</text>
-      <g stroke="#1a0a10" stroke-width="2.5"><rect x="8" y="64" width="34" height="22" rx="9" fill="#f1b48c"/><rect x="58" y="64" width="34" height="22" rx="9" fill="#f1b48c"/>
-      <rect x="0" y="68" width="12" height="14" fill="#c8202f"/><rect x="88" y="68" width="12" height="14" fill="#1f5fd1"/></g>
-      <path d="M20 66v18M30 66v18M70 66v18M80 66v18" stroke="#b5764f" stroke-width="2"/></svg>`;
+    return `<svg viewBox="0 0 100 100"><g class="zl-burst">${burst(50, 44, 30, '#ffd23d')}
+      <text x="50" y="50" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="17" fill="#d4142e" stroke="#1a0a10" stroke-width=".6">BUM!</text></g>
+      <g class="zl-l"><g stroke="#1a0a10" stroke-width="2.5"><rect x="8" y="64" width="34" height="22" rx="9" fill="#f1b48c"/><rect x="0" y="68" width="12" height="14" fill="#c8202f"/></g>
+        <path d="M20 66v18M30 66v18" stroke="#b5764f" stroke-width="2"/></g>
+      <g class="zl-r"><g stroke="#1a0a10" stroke-width="2.5"><rect x="58" y="64" width="34" height="22" rx="9" fill="#f1b48c"/><rect x="88" y="68" width="12" height="14" fill="#1f5fd1"/></g>
+        <path d="M70 66v18M80 66v18" stroke="#b5764f" stroke-width="2"/></g></svg>`;
   }
 
   function plinkoArt() {
     let pegs = '';
     for (let r = 0; r < 6; r++) for (let j = 0; j < r + 3; j++) pegs += `<circle cx="${50 + (j - (r + 2) / 2) * 11}" cy="${22 + r * 10}" r="1.9" fill="#fff"/>`;
     const cols = ['#ffd54a', '#ff9f1c', '#ff5a3c', '#d6143a', '#ff5a3c', '#ff9f1c', '#ffd54a'];
-    const slots = cols.map((c, k) => `<rect x="${50 + (k - 3) * 11 - 4.7}" y="83" width="9.4" height="8" rx="2" fill="${c}"/>`).join('');
-    return `<svg viewBox="0 0 100 100">${pegs}${slots}
+    const slots = cols.map((c, k) => `<rect${k === 3 ? ' class="pk-hit"' : ''} x="${50 + (k - 3) * 11 - 4.7}" y="83" width="9.4" height="8" rx="2" fill="${c}"/>`).join('');
+    return `<svg viewBox="0 0 100 100">${pegs}${slots}<g class="pk-ball"><g class="pk-in">
       <path d="M61 30c-2-4-1-7 0-9 0 3 2 5 4 6zM71 30c2-4 1-7 0-9 0 3-2 5-4 6z" fill="#ffd54a"/>
       <circle cx="66" cy="36" r="7.5" fill="#ff2d4a" stroke="#fff" stroke-width="2"/>
-      <path d="M62.5 35l2 1.2M69.5 35l-2 1.2M63.5 39q2.5 2 5 0" stroke="#2a0a14" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>`;
+      <path d="M62.5 35l2 1.2M69.5 35l-2 1.2M63.5 39q2.5 2 5 0" stroke="#2a0a14" stroke-width="1.5" fill="none" stroke-linecap="round"/></g></g></svg>`;
   }
 
   function crashArt() {
+    const curve = 'M12 86 C40 84 58 72 70 50 C76 38 80 28 84 18';
     return `<svg viewBox="0 0 100 100">
       <path d="M10 88 L10 14 M10 88 L92 88" stroke="#ffffff55" stroke-width="2"/>
-      <path d="M12 86 C40 84 58 72 70 50 C76 38 80 28 84 18 L84 86 Z" fill="#ffd54a33"/>
-      <path d="M12 86 C40 84 58 72 70 50 C76 38 80 28 84 18" stroke="#ffd54a" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path class="cr-fill" d="${curve} L84 86 Z" fill="#ffd54a33"/>
+      <path class="cr-line" pathLength="100" d="${curve}" stroke="#ffd54a" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <g class="cr-dev"><g class="cr-dev-in">
       <path d="M78 6 C75 1 76 -2 77 -3 C78 1 80 3 82 4z M90 6 C93 1 92 -2 91 -3 C90 1 88 3 86 4z" fill="#ff3b55" transform="translate(0 8)"/>
       <circle cx="84" cy="20" r="8" fill="#ff3b55" stroke="#fff" stroke-width="2"/>
-      <path d="M80 19 l2 1.5 M88 19 l-2 1.5 M81 23 q3 2.5 6 0" stroke="#140d1e" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`;
+      <path d="M80 19 l2 1.5 M88 19 l-2 1.5 M81 23 q3 2.5 6 0" stroke="#140d1e" stroke-width="1.6" fill="none" stroke-linecap="round"/></g></g></svg>`;
   }
 
   function minesArt() {
-    const cell = (x, y, inner = '') => `<g transform="translate(${x} ${y})"><rect width="26" height="26" rx="5" fill="#0d3a43" stroke="#0007"/>${inner}</g>`;
+    // d = opóźnienie odkrycia (s); pola bez zawartości zostają zakryte
+    const cell = (x, y, inner = '', d = 0, boom = false) => `<g transform="translate(${x} ${y})"><rect width="26" height="26" rx="5" fill="#0d3a43" stroke="#0007"/>${inner
+      ? `${boom ? '<circle class="mn-boom" cx="13" cy="13" r="13" fill="#ff7a1a"/>' : ''}<g class="mn-in" style="--d:${d}s">${inner}</g><rect class="mn-cov" style="--d:${d}s" width="26" height="26" rx="5" fill="#0d3a43" stroke="#0007"/>`
+      : ''}</g>`;
     const gem = '<path d="M7 7h12l5 6-11 10L2 13z" fill="#ff3b63"/><path d="M2 13h22L13 23z" fill="#c8123d"/>';
     const bomb = '<circle cx="12" cy="15" r="7" fill="#1b1b22"/><path d="M16 9c2-3 5-3 6-1" stroke="#d6b05a" stroke-width="2" fill="none"/><circle cx="22" cy="8" r="2.5" fill="#ff9f1a"/>';
-    return `<svg viewBox="0 0 100 100">${cell(7, 7)}${cell(37, 7, gem)}${cell(67, 7)}${cell(7, 37, gem)}${cell(37, 37, bomb)}${cell(67, 37, gem)}${cell(7, 67)}${cell(37, 67, gem)}${cell(67, 67)}</svg>`;
+    return `<svg viewBox="0 0 100 100">${cell(7, 7)}${cell(37, 7, gem, 0.15)}${cell(67, 7)}${cell(7, 37, gem, 0.45)}${cell(37, 37, bomb, 1.4, true)}${cell(67, 37, gem, 0.75)}${cell(7, 67)}${cell(37, 67, gem, 1.05)}${cell(67, 67)}</svg>`;
   }
   function towerArt() {
+    // złote pola: [rząd, kolumna, opóźnienie]; dwa najwyższe pojawiają się dopiero w animacji
+    const lit = [[0, 2, 0.1], [1, 0, 0.4], [2, 1, 0.7], [3, 2, 1.0], [4, 1, 1.3]];
     let rows = '';
-    for (let r = 0; r < 5; r++) {
-      for (let c = 0; c < 3; c++) {
-        const y = 86 - r * 14, x = 24 + c * 18;
-        const fill = r === 1 && c === 0 ? '#f6c544' : r === 0 && c === 2 ? '#f6c544' : r === 2 && c === 1 ? '#f6c544' : '#2a1250';
-        rows += `<rect x="${x}" y="${y}" width="15" height="11" rx="2" fill="${fill}" stroke="#0006"/>`;
-      }
-    }
-    return `<svg viewBox="0 0 100 100"><rect x="20" y="20" width="60" height="80" rx="4" fill="#4c1d95" stroke="#1e0b3d" stroke-width="2"/>${rows}
-      <path d="M38 14C34 9 34 4 36 1c1 5 4 7 7 8zM62 14c4-5 4-10 2-13-1 5-4 7-7 8z" fill="#ff3b55"/>
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) rows += `<rect x="${24 + c * 18}" y="${86 - r * 14}" width="15" height="11" rx="2" fill="#2a1250" stroke="#0006"/>`;
+    const gold = lit.map(([r, c, d], i) => `<rect class="tw-g${i > 2 ? ' tw-x' : ''}" style="--d:${d}s" x="${24 + c * 18}" y="${86 - r * 14}" width="15" height="11" rx="2" fill="#f6c544" stroke="#0006"/>`).join('');
+    return `<svg viewBox="0 0 100 100"><rect x="20" y="20" width="60" height="80" rx="4" fill="#4c1d95" stroke="#1e0b3d" stroke-width="2"/>${rows}${gold}
+      <g class="tw-dev"><path d="M38 14C34 9 34 4 36 1c1 5 4 7 7 8zM62 14c4-5 4-10 2-13-1 5-4 7-7 8z" fill="#ff3b55"/>
       <circle cx="50" cy="16" r="12" fill="#d1153a" stroke="#fff" stroke-width="2"/>
-      <path d="M44 14l3 1.5M56 14l-3 1.5M45 20q5 4 10 0" stroke="#2a0a14" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;
+      <path d="M44 14l3 1.5M56 14l-3 1.5M45 20q5 4 10 0" stroke="#2a0a14" stroke-width="2" fill="none" stroke-linecap="round"/></g></svg>`;
   }
 
   const GAMES = [
@@ -874,7 +878,10 @@ const App = (() => {
     const drawGames = () => {
       const q = $('#g-search').value.trim().toLowerCase();
       const list = GAMES.filter((g) => (cat === 'all' || g.cat === cat) && (!q || (g.name + ' ' + g.sub).toLowerCase().includes(q)));
-      $('#games-grid').innerHTML = list.length ? list.map(gameTile).join('') : '<div class="empty">Brak gier pasujących do wyszukiwania.</div>';
+      const html = list.length ? list.map(gameTile).join('') : '<div class="empty">Brak gier pasujących do wyszukiwania.</div>';
+      // przerysowujemy tylko przy zmianie – inaczej odświeżanie lobby restartowałoby animację kafelka pod kursorem
+      const grid = $('#games-grid');
+      if (grid._html !== html) { grid._html = html; grid.innerHTML = html; }
     };
     drawGames();
     $('#g-search').oninput = drawGames;
@@ -897,7 +904,7 @@ const App = (() => {
         if (list.length >= 2) break;
         if (!list.some((x) => x.g.id === id)) list.push({ g: GAMES.find((x) => x.id === id) });
       }
-      el.innerHTML = list.map(({ g, r }) => {
+      const html = list.map(({ g, r }) => {
         const players = state.lobby?.perGame?.[g.id]?.players ?? 0;
         return `<a class="cat-card" href="#/${g.id}" data-game="${g.id}">
           <div class="cc-art" style="--cc-bg:${g.bg}"><h3>${esc(g.name)}</h3>${g.art()}</div>
@@ -905,6 +912,7 @@ const App = (() => {
             : `${I[g.icon] || I.flame}${esc(g.sub)}<span class="right"><i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś</span>`}</div>
         </a>`;
       }).join('');
+      if (el._html !== html) { el._html = html; el.innerHTML = html; }
     };
     drawRecent();
     if (u) api('/recent').then((d) => { recent = d.games; drawRecent(); }).catch(() => {});
