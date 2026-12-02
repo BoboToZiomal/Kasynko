@@ -547,6 +547,13 @@
           <input class="input" type="number" name="maxRegistrationsPerIp" min="0" step="1" value="${s.maxRegistrationsPerIp}"></div>
         <p class="muted" style="font-size:13px;margin:-4px 0 18px">Urządzenie rozpoznajemy po identyfikatorze zapisanym w przeglądarce (da się go obejść trybem prywatnym), dlatego najpewniejsza jest akceptacja kont. W zakładce „Gracze” konta z tym samym urządzeniem lub IP są oznaczone.</p>
 
+        <h3 style="margin-top:8px">Wyzwania tygodniowe – nagrody</h3>
+        <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zwycięzca każdej kategorii dostaje nagrodę automatycznie po zakończeniu tygodnia (poniedziałek 00:00). 0 = bez nagrody.</p>
+        <div class="tok-form" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin-bottom:18px">
+          ${[['mult', 'Największy mnożnik'], ['win', 'Największa wygrana'], ['wagered', 'Najwięcej postawione'], ['rounds', 'Najwięcej rund']].map(([k, n]) => `<div class="field" style="margin:0"><label>${n}<span class="dim">ŻK</span></label>
+            <input class="input" type="number" min="0" step="any" data-prize="${k}" value="${s.challengePrizes?.[k] ?? 0}"></div>`).join('')}
+        </div>
+
         <h3 style="margin-top:8px">Kredyty</h3>
         <label class="check" style="margin:0 0 10px"><input type="checkbox" name="loansEnabled" ${s.loansEnabled ? 'checked' : ''}> Gracze mogą brać kredyty</label>
         <div class="field"><label>Kara za spóźnienie ze spłatą<span class="dim">% kwoty kredytu, doliczana raz</span></label>
@@ -571,6 +578,8 @@
       const payload = {};
       for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
       payload.loansEnabled = f.loansEnabled.checked;
+      payload.challengePrizes = {};
+      $$('[data-prize]', f).forEach((inp) => { payload.challengePrizes[inp.dataset.prize] = Number(inp.value) || 0; });
       payload.requireApproval = f.requireApproval.checked;
       payload.registrationOpen = f.registrationOpen.checked;
       payload.gameLimits = {};
