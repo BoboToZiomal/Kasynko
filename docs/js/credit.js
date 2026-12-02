@@ -1,4 +1,4 @@
-/* Diabełskie Kasyno – zakładka Kredyt: zdolność kredytowa, wniosek, przyjęcie oferty i spłata. */
+/* Diabełskie Kasyno – zakładka Kredyt: zdolność kredytowa, wzięcie kredytu, oferty admina i spłata. */
 'use strict';
 
 const Credit = (() => {
@@ -51,23 +51,20 @@ const Credit = (() => {
 
   function loanCard(d) {
     const l = d.loan, c = d.credit;
-    if (!d.enabled && (!l || l.status === 'pending')) {
-      return `<div class="card"><h3>${I.bank}Kredyty są wyłączone</h3><p class="muted">Administrator chwilowo wyłączył udzielanie kredytów.</p>
-        ${l ? `<button class="btn" data-cr="cancel">Wycofaj wniosek</button>` : ''}</div>`;
+    if (!d.enabled && !l) {
+      return `<div class="card"><h3>${I.bank}Kredyty są wyłączone</h3><p class="muted">Administrator chwilowo wyłączył udzielanie kredytów.</p></div>`;
     }
     if (!l) {
-      if (!c.limit) return `<div class="card"><h3>${I.bank}Wniosek o kredyt</h3><p class="muted">Twoja zdolność kredytowa jest zbyt niska, żeby wziąć kredyt. Porozmawiaj z administratorem.</p></div>`;
+      if (!c.limit) return `<div class="card"><h3>${I.bank}Weź kredyt</h3><p class="muted">Twoja zdolność kredytowa jest zbyt niska, żeby wziąć kredyt. Porozmawiaj z administratorem.</p></div>`;
       const def = Math.min(c.limit / 100, 100);
-      return `<form class="card" id="cr-form"><h3>${I.bank}Wniosek o kredyt</h3>
+      return `<form class="card" id="cr-form"><h3>${I.bank}Weź kredyt</h3>
         <div class="field"><label for="cr-amount">Kwota <span class="dim">maks. ${fmt(c.limit)} ŻK</span></label>
           <div class="input-wrap"><input class="input" id="cr-amount" type="number" min="1" max="${c.limit / 100}" step="any" value="${def}" required><span class="suffix">${coin()}</span></div></div>
         <div class="field"><label>Okres spłaty</label>
           <div class="seg" id="cr-days">${d.terms.map((t) => `<button type="button" data-d="${t}" class="${t === 7 ? 'active' : ''}">${t} ${t === 1 ? 'dzień' : 'dni'}</button>`).join('')}</div></div>
-        <div class="field"><label for="cr-note">Na co? <span class="dim">opcjonalnie, zobaczy admin</span></label>
-          <input class="input" id="cr-note" maxlength="200" placeholder="np. odegram się w ruletce"></div>
         <div class="cr-sum" id="cr-sum"></div>
-        <button class="btn btn-green btn-lg btn-block" type="submit">${I.bank}Złóż wniosek</button>
-        <p class="dim" style="font-size:13px;margin:10px 0 0">Wniosek rozpatruje administrator – może zmienić kwotę, oprocentowanie lub termin. Żetony dostaniesz dopiero, gdy przyjmiesz jego ofertę.</p>
+        <button class="btn btn-green btn-lg btn-block" type="submit">${I.bank}Weź kredyt</button>
+        <p class="dim" style="font-size:13px;margin:10px 0 0">Żetony dostajesz od razu, a termin spłaty liczy się od teraz. Po terminie doliczamy jednorazową karę ${pct(d.lateFeePct)} kwoty i tracisz 100 pkt zdolności.</p>
       </form>`;
     }
     const terms = `<div class="cr-terms">
@@ -76,12 +73,6 @@ const Credit = (() => {
       <div><span class="muted">Do spłaty</span><b>${amt(l.amount + interest(l.amount, l.rate))}</b></div>
       <div><span class="muted">Okres spłaty</span><b>${l.days} ${l.days === 1 ? 'dzień' : 'dni'}</b></div>
     </div>`;
-    if (l.status === 'pending') {
-      return `<div class="card"><h3>${I.history}Wniosek wysłany</h3>${terms}
-        ${l.note ? `<p class="muted" style="margin:0 0 12px">Twoja notatka: „${esc(l.note)}”</p>` : ''}
-        <div class="notice" style="margin:0 0 14px">${I.shield}<div><b>Czeka na decyzję administratora</b>Odśwież stronę później – gdy admin zaakceptuje wniosek, zobaczysz tu ofertę do przyjęcia.</div></div>
-        <button class="btn" data-cr="cancel">Wycofaj wniosek</button></div>`;
-    }
     if (l.status === 'offered') {
       return `<div class="card cr-offer"><h3>${I.gift}Masz ofertę kredytu!</h3>${terms}
         ${l.requested && l.requested !== l.amount ? `<p class="muted" style="margin:0 0 8px">Wnioskowałeś o ${fmt(l.requested)} ŻK – administrator zmienił warunki.</p>` : ''}
@@ -149,10 +140,9 @@ const Credit = (() => {
         <div class="credit-grid">${scoreCard(c)}${loanCard(d)}</div>
         <div class="section"><div class="section-head"><h2>${I.list}Jak to działa</h2></div>
           <div class="card cr-how">
-            <div><b>1. Wniosek</b><span>Wybierasz kwotę (do swojego limitu) i okres spłaty: 1, 3, 7 lub 14 dni.</span></div>
-            <div><b>2. Decyzja admina</b><span>Administrator akceptuje wniosek (może zmienić warunki) albo go odrzuca.</span></div>
-            <div><b>3. Przyjęcie</b><span>Klikasz „Przyjmij kredyt” i dostajesz żetony. Od tej chwili liczy się termin.</span></div>
-            <div><b>4. Spłata</b><span>Oddajesz kwotę z odsetkami – w całości lub w ratach, kiedy chcesz przed terminem.</span></div>
+            <div><b>1. Kredyt</b><span>Wybierasz kwotę (do swojego limitu) i okres spłaty: 1, 3, 7 lub 14 dni. Po kliknięciu „Weź kredyt” żetony od razu są na koncie.</span></div>
+            <div><b>2. Oferty od admina</b><span>Administrator może też sam zaproponować Ci kredyt na innych warunkach – przyjmujesz go jednym kliknięciem.</span></div>
+            <div><b>3. Spłata</b><span>Oddajesz kwotę z odsetkami – w całości lub w ratach, kiedy chcesz przed terminem.</span></div>
             <div><b>Zdolność kredytowa</b><span>Spłata w terminie daje 10–40 pkt: im szybciej oddasz, tym więcej (pełna premia przy spłacie od razu, zero premii po 7 dniach). Mały kredyt względem limitu daje mniej punktów. Spóźnienie: −100 pkt i kara ${pct(d.lateFeePct)} kwoty.</span></div>
           </div></div>
         <div class="section"><div class="section-head"><h2>${I.crown}Poziomy zdolności</h2></div>${levelsTable(c)}</div>
@@ -165,8 +155,8 @@ const Credit = (() => {
           const a = Math.round((Number($('#cr-amount').value) || 0) * 100);
           const i = interest(a, c.rate);
           $('#cr-sum').innerHTML = `<div><span class="muted">Odsetki (${pct(c.rate)})</span><b>${fmt(i)} ŻK</b></div>
-            <div><span class="muted">Do spłaty</span><b>${fmt(a + i)} ŻK</b> <span class="dim">≈ ${pln(a + i)}</span></div>
-            <div><span class="muted">Termin</span><b>${days} ${days === 1 ? 'dzień' : 'dni'} od przyjęcia</b></div>`;
+            <div><span class="muted">Do spłaty</span><span><b>${fmt(a + i)} ŻK</b> <span class="dim">≈ ${pln(a + i)}</span></span></div>
+            <div><span class="muted">Termin</span><b>${days} ${days === 1 ? 'dzień' : 'dni'} od teraz</b></div>`;
         };
         $$('#cr-days button').forEach((b) => (b.onclick = () => {
           days = +b.dataset.d;
@@ -177,16 +167,17 @@ const Credit = (() => {
         sum();
         f.onsubmit = (e) => {
           e.preventDefault();
-          act('/credit/request', { amount: Number($('#cr-amount').value), days, note: $('#cr-note').value.trim() || null },
-            () => toast('Wniosek wysłany – czeka na decyzję administratora', 'ok'));
+          const a = Number($('#cr-amount').value);
+          const i = interest(Math.round(a * 100), c.rate);
+          if (!confirm(`Wziąć kredyt ${fmt(Math.round(a * 100))} ŻK? Do oddania ${fmt(Math.round(a * 100) + i)} ŻK w ciągu ${days} ${days === 1 ? 'dnia' : 'dni'}.`)) return;
+          act('/credit/request', { amount: a, days }, (r) => { Sound.play('bonus'); toast(`Kredyt wzięty – dostałeś ${fmt(r.received)} ŻK`, 'ok'); });
         };
       }
       $$('[data-cr]', view).forEach((b) => (b.onclick = () => {
         const a = b.dataset.cr;
         if (a === 'cancel') {
-          const offer = data.loan?.status === 'offered';
-          if (!confirm(offer ? 'Odrzucić ofertę kredytu?' : 'Wycofać wniosek o kredyt?')) return;
-          act('/credit/cancel', {}, () => toast(offer ? 'Oferta odrzucona' : 'Wniosek wycofany', 'ok'));
+          if (!confirm('Odrzucić ofertę kredytu?')) return;
+          act('/credit/cancel', {}, () => toast('Oferta odrzucona', 'ok'));
         } else if (a === 'accept') {
           act('/credit/accept', {}, (r) => { Sound.play('bonus'); toast(`Kredyt przyjęty – dostałeś ${fmt(r.received)} ŻK`, 'ok'); });
         } else if (a === 'repay' || a === 'repayall') {
@@ -202,8 +193,8 @@ const Credit = (() => {
 
     const load = () => api('/credit').then(draw).catch((e) => { if (alive) $('#cr-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
     load();
-    // gdy czekamy na decyzję admina, sprawdzamy co jakiś czas
-    const poll = setInterval(() => { if (!busy && data?.loan?.status === 'pending') api('/credit').then(draw).catch(() => {}); }, 15000);
+    // po terminie stan kredytu (kara) zmienia się sam – odświeżamy co minutę
+    const poll = setInterval(() => { if (!busy && data?.loan?.status === 'active') api('/credit').then(draw).catch(() => {}); }, 60000);
   });
 
   return { STATUS, statusBadge, pct, left };

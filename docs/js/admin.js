@@ -42,7 +42,7 @@
       if (tabBtn) tabBtn.innerHTML = `${I.users}Gracze${n ? ` <span class="tab-count">${n}</span>` : ''}`;
       const { stats } = await api('/admin/loans');
       const lb = $('#ad-tabs [data-t="loans"]');
-      if (lb) lb.innerHTML = `${I.bank}Kredyty${stats.pending ? ` <span class="tab-count">${stats.pending}</span>` : ''}`;
+      if (lb) lb.innerHTML = `${I.bank}Kredyty${stats.overdue ? ` <span class="tab-count" title="po terminie">${stats.overdue}</span>` : ''}`;
     } catch { /* ignoruj */ }
   }
 
@@ -222,6 +222,18 @@
           <input class="input" name="p" type="text" minlength="4" placeholder="Nowe hasło (min. 4 znaki)" required>
           <button class="btn btn-blue" type="submit">Zapisz</button>
         </form>
+        <div class="label" style="margin-bottom:8px">Żetony specjalne <span class="dim" style="text-transform:none;font-weight:600">– działają tylko w wybranej grze, wygrane idą na zwykłe saldo</span></div>
+        <div class="card tok-admin" style="background:var(--bg);margin-bottom:16px">
+          <div id="m-tok-list"></div>
+          <form id="m-tok" class="tok-form">
+            <select class="select" id="m-tok-game" required>${GAMES.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
+            <div class="input-wrap"><input class="input" id="m-tok-amount" type="number" step="any" required placeholder="Ile ŻK"><span class="suffix">${coin()}</span></div>
+            <div class="seg" id="m-tok-mode"><button type="button" data-m="add" class="active">Dodaj</button><button type="button" data-m="set">Ustaw</button></div>
+            <input class="input" id="m-tok-note" maxlength="200" placeholder="Notatka (opcjonalnie)">
+            <button class="btn btn-green" type="submit">Zapisz</button>
+          </form>
+          <p class="dim" style="font-size:12px;margin:8px 0 0">„Dodaj” z liczbą ujemną odejmuje. „Ustaw 0” zabiera wszystkie żetony specjalne z tej gry.</p>
+        </div>
         <div class="label" style="margin-bottom:8px">Ostatnie gry</div>
         <div class="table-wrap" id="m-bets" style="background:var(--bg)"><div class="empty">Ładowanie…</div></div>
         <div class="label" style="margin:16px 0 8px">Korekty salda</div>
@@ -237,6 +249,32 @@
           try { await api(`/admin/users/${u.id}/flags`, { isBlocked: !u.is_blocked }); toast('Zapisano', 'ok'); close(); users(); } catch (e) { toast(e.message, 'err'); }
         };
         modal.querySelector('[data-a="pass"]').onclick = () => $('#m-pass', modal).classList.toggle('hidden');
+        // żetony specjalne
+        let tokMode = 'add';
+        const drawTok = (t) => {
+          const list = Object.entries(t || {}).filter(([, a]) => a > 0);
+          $('#m-tok-list', modal).innerHTML = list.length
+            ? `<div class="tok-chips">${list.map(([g, a]) => `<button type="button" class="tok-chip" data-g="${g}">${esc(gameName(g))} <b>${fmt(a)} ŻK</b></button>`).join('')}</div>`
+            : '<div class="dim" style="margin-bottom:10px">Gracz nie ma żetonów specjalnych.</div>';
+          $$('.tok-chip', modal).forEach((c) => (c.onclick = () => { $('#m-tok-game', modal).value = c.dataset.g; }));
+        };
+        drawTok(u.tokens);
+        $$('#m-tok-mode button', modal).forEach((b) => (b.onclick = () => {
+          tokMode = b.dataset.m;
+          $$('#m-tok-mode button', modal).forEach((x) => x.classList.toggle('active', x === b));
+        }));
+        $('#m-tok', modal).onsubmit = async (e) => {
+          e.preventDefault();
+          const game = $('#m-tok-game', modal).value;
+          try {
+            const r = await api('/admin/tokens', { userId: u.id, game, amount: Number($('#m-tok-amount', modal).value), mode: tokMode, note: $('#m-tok-note', modal).value.trim() || null });
+            u.tokens = r.tokens;
+            drawTok(r.tokens);
+            $('#m-tok-amount', modal).value = ''; $('#m-tok-note', modal).value = '';
+            toast(`${u.username}: ${fmt(r.amount)} ŻK żetonów specjalnych w grze ${gameName(game)}`, 'ok');
+            if (u.id === state.user.id) { const { user } = await api('/me'); setUser(user); }
+          } catch (ex) { toast(ex.message, 'err'); }
+        };
         const ap = modal.querySelector('[data-a="approve"]');
         if (ap) ap.onclick = async () => { if (await approveUser(u, true)) { close(); users(); refreshPendingBadge(); } };
         modal.querySelector('[data-a="delete"]').onclick = async () => { if (await deleteUser(u)) { close(); users(); refreshPendingBadge(); } };
@@ -397,7 +435,7 @@
     const st = d.stats;
     const stat = (k, v, sub = '') => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
     const by = (s) => d.loans.filter((l) => l.status === s);
-    const pending = by('pending'), offered = by('offered'), active = by('active');
+    const offered = by('offered'), active = by('active');
     const closed = d.loans.filter((l) => !['pending', 'offered', 'active'].includes(l.status));
     const who = (l) => `<div><b>${esc(l.username)}</b><div class="dim" style="font-size:12px;text-align:left">${esc(l.credit.level.name)} · ${l.credit.score} pkt · saldo ${fmt(l.balance)}</div></div>`;
     const busyIds = new Set(d.loans.filter((l) => ['pending', 'offered', 'active'].includes(l.status)).map((l) => l.userId));
@@ -405,26 +443,10 @@
 
     body().innerHTML = `
       <div class="stats-grid">
-        ${stat('Wnioski do rozpatrzenia', st.pending)}
         ${stat('Aktywne kredyty', st.active, st.overdue ? `<span class="neg">${st.overdue} po terminie</span>` : 'wszystkie w terminie')}
         ${stat('Do oddania przez graczy', coin() + fmt(st.outstanding), '≈ ' + pln(st.outstanding))}
         ${stat('Pożyczone łącznie', coin() + fmt(st.lent))}
         ${stat('Zarobione na odsetkach', coin() + fmt(st.interest))}
-      </div>
-
-      <div class="section"><div class="section-head"><h2>${I.history}Wnioski do rozpatrzenia (${pending.length})</h2></div>
-        ${pending.length ? pending.map((l) => `<div class="card loan-req" data-id="${l.id}">
-          <div class="lr-top">${who(l)}<div class="dim" style="font-size:13px">wniosek ${dateTime(l.createdAt)}<br>prosi o <b>${amt(l.requested)}</b> na ${l.days} ${l.days === 1 ? 'dzień' : 'dni'} · limit gracza ${fmt(l.credit.limit)} ŻK</div></div>
-          ${l.note ? `<div class="muted" style="margin:6px 0 10px">„${esc(l.note)}”</div>` : ''}
-          <div class="lr-grid">
-            <div class="field"><label>Kwota (ŻK)</label><input class="input" data-f="amount" type="number" min="1" step="any" value="${l.amount / 100}"></div>
-            <div class="field"><label>Oprocentowanie (%)</label><input class="input" data-f="rate" type="number" min="0" max="200" step="any" value="${l.rate}"></div>
-            <div class="field"><label>Okres (dni)</label><input class="input" data-f="days" type="number" min="1" max="90" step="1" value="${l.days}"></div>
-            <div class="field"><label>Wiadomość dla gracza</label><input class="input" data-f="note" maxlength="200" placeholder="opcjonalnie"></div>
-          </div>
-          <div class="row-actions"><button class="btn btn-green" data-l="approve" data-id="${l.id}">Zatwierdź i wyślij ofertę</button>
-            <button class="btn btn-ghost" data-l="reject" data-id="${l.id}" style="color:#ff8aa2">Odrzuć</button></div>
-        </div>`).join('') : '<div class="empty">Brak nowych wniosków.</div>'}
       </div>
 
       <div class="section"><div class="section-head"><h2>${I.bank}Aktywne kredyty (${active.length})</h2></div>
@@ -474,16 +496,7 @@
     $$('[data-l]', body()).forEach((b) => (b.onclick = () => {
       const l = d.loans.find((x) => x.id === +b.dataset.id);
       const a = b.dataset.l;
-      if (a === 'approve') {
-        const box = b.closest('.loan-req');
-        const v = (f) => $(`[data-f="${f}"]`, box).value;
-        run({ id: l.id, action: 'approve', amount: Number(v('amount')), rate: Number(v('rate')), days: Number(v('days')), note: v('note').trim() || null },
-          `Oferta wysłana do ${l.username} – gracz musi ją przyjąć`);
-      } else if (a === 'reject') {
-        const note = prompt(`Odrzucić wniosek gracza ${l.username}? Możesz podać powód (opcjonalnie):`, '');
-        if (note === null) return;
-        run({ id: l.id, action: 'reject', note: note.trim() || null }, 'Wniosek odrzucony');
-      } else if (a === 'cancel') {
+      if (a === 'cancel') {
         if (confirm(`Wycofać ofertę dla ${l.username}?`)) run({ id: l.id, action: 'cancel' }, 'Oferta wycofana');
       } else if (a === 'extend') {
         const days = prompt(`O ile dni przedłużyć termin spłaty dla ${l.username}?`, '3');
@@ -535,10 +548,10 @@
         <p class="muted" style="font-size:13px;margin:-4px 0 18px">Urządzenie rozpoznajemy po identyfikatorze zapisanym w przeglądarce (da się go obejść trybem prywatnym), dlatego najpewniejsza jest akceptacja kont. W zakładce „Gracze” konta z tym samym urządzeniem lub IP są oznaczone.</p>
 
         <h3 style="margin-top:8px">Kredyty</h3>
-        <label class="check" style="margin:0 0 10px"><input type="checkbox" name="loansEnabled" ${s.loansEnabled ? 'checked' : ''}> Gracze mogą składać wnioski o kredyt</label>
+        <label class="check" style="margin:0 0 10px"><input type="checkbox" name="loansEnabled" ${s.loansEnabled ? 'checked' : ''}> Gracze mogą brać kredyty</label>
         <div class="field"><label>Kara za spóźnienie ze spłatą<span class="dim">% kwoty kredytu, doliczana raz</span></label>
           <input class="input" type="number" name="loanLateFeePct" min="0" max="200" step="any" value="${s.loanLateFeePct}"></div>
-        <p class="muted" style="font-size:13px;margin:-4px 0 18px">Wnioski akceptujesz w zakładce „Kredyty”. Limit i oprocentowanie gracza zależą od jego zdolności kredytowej (punkty za szybkie spłaty).</p>
+        <p class="muted" style="font-size:13px;margin:-4px 0 18px">Gracz bierze kredyt sam, bez akceptacji – do limitu i z oprocentowaniem wynikającym z jego zdolności kredytowej (punkty za szybkie spłaty). Spłaty, przedłużenia i umorzenia znajdziesz w zakładce „Kredyty”.</p>
 
         <h3 style="margin-top:8px">Limity stawek w grach</h3>
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zostaw puste pole, żeby gra używała stawki domyślnej (${fmt(s.minBet * 100)} – ${fmt(s.maxBet * 100)} ŻK). W ruletce limit dotyczy łącznej stawki na stole w jednym spinie.</p>

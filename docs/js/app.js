@@ -131,6 +131,7 @@ const App = (() => {
     [/^\/credit\/cancel$/, () => ['dk_credit_cancel', {}]],
     [/^\/credit\/accept$/, () => ['dk_credit_accept', {}]],
     [/^\/credit\/repay$/, (m, b) => ['dk_credit_repay', { p_amount: b.amount ?? null }]],
+    [/^\/admin\/tokens$/, (m, b) => ['dk_admin_tokens', { p_user_id: b.userId, p_game: b.game, p_amount: b.amount, p_mode: b.mode ?? 'add', p_note: b.note ?? null }]],
     [/^\/admin\/loans$/, () => ['dk_admin_loans', {}]],
     [/^\/admin\/loans\/decide$/, (m, b) => ['dk_admin_loan_decide', { p_id: b.id, p_action: b.action, p_amount: b.amount ?? null, p_rate: b.rate ?? null, p_days: b.days ?? null, p_note: b.note ?? null }]],
     [/^\/admin\/loans\/offer$/, (m, b) => ['dk_admin_loan_offer', { p_user_id: b.userId, p_amount: b.amount, p_rate: b.rate, p_days: b.days, p_note: b.note ?? null }]],
@@ -320,6 +321,7 @@ const App = (() => {
           <div class="v" style="font-size:28px">${coin()}${fmt(u.balance)} ŻK</div>
           <div class="s">≈ ${pln(u.balance)} (wartość umowna, 1 ŻK = ${pln(100)})</div>
         </div>
+        ${tokenRows(u)}
         ${bonusRows(u)}
         ${codeForm('w-code')}
         <p class="muted" style="font-size:14px;margin:0">Żetony doładowuje administrator strony — napisz do niego, jeśli chcesz dokupić żetony lub rozliczyć się ze znajomymi.</p>`,
@@ -328,6 +330,26 @@ const App = (() => {
         wireCodeForm(modal, 'w-code', close);
       },
     });
+  }
+
+  /** Żetony specjalne od admina – ważne tylko w jednej grze (portfel). */
+  function tokenRows(u) {
+    const list = Object.entries(u.tokens || {}).filter(([, a]) => a > 0);
+    if (!list.length) return '';
+    return `<div class="stat tok-box" style="background:var(--bg);margin-bottom:12px">
+      <div class="k">${I.star}Żetony specjalne <span class="dim">· tylko w wybranej grze</span></div>
+      ${list.map(([g, a]) => `<a class="tok-row" href="#/${g}"><span>${esc(gameName(g))}</span><b>${coin()}${fmt(a)}</b><span class="tok-go">Graj ${I.right}</span></a>`).join('')}
+      <div class="s">Przy zakładzie w tej grze najpierw używamy żetonów specjalnych. Wygrane trafiają na zwykłe saldo.</div></div>`;
+  }
+  /** Plakietka w grze: ile żetonów specjalnych gracz ma na tę grę. */
+  function tokenPill() {
+    const side = $('#view .game-side');
+    if (!side) return;
+    const a = state.user?.tokens?.[state.route] || 0;
+    let el = $('.tok-pill', side);
+    if (!a) { if (el) el.outerHTML = ''; return; }
+    if (!el) { el = document.createElement('div'); el.className = 'tok-pill'; side.prepend(el); }
+    el.innerHTML = `${I.star}<div><b>${coin()}${fmt(a)} ŻK żetonów specjalnych</b><span>Zostaną użyte w pierwszej kolejności. Wygrane idą na zwykłe saldo.</span></div>`;
   }
 
   const BONUS_NAMES = { hourly: 'Bonus godzinny', daily: 'Bonus dzienny', weekly: 'Bonus tygodniowy', monthly: 'Bonus miesięczny' };
@@ -425,6 +447,7 @@ const App = (() => {
     state.shownBalance = null;
     renderChrome();
     if (user && prev !== undefined && prev !== user.balance) flashBalance(user.balance > prev);
+    tokenPill();
   }
   /** Chwilowo pokazuje inne saldo (np. po pobraniu stawki, zanim animacja gry się skończy). */
   function showBalance(cents) {
@@ -712,6 +735,7 @@ const App = (() => {
     window.scrollTo(0, 0);
     view.classList.remove('view-in'); void view.offsetWidth; view.classList.add('view-in');   // płynne wejście podstrony
     (routes[state.route])(view);
+    tokenPill();
   }
 
   // ───────────────────────── strona główna ─────────────────────────
@@ -985,7 +1009,7 @@ const App = (() => {
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }
-  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', loan: 'Kredyt', repay: 'Spłata kredytu', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny' };
+  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', loan: 'Kredyt', repay: 'Spłata kredytu', tokens: 'Żetony specjalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny' };
 
   function historyView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć historię.</div>'; return; }

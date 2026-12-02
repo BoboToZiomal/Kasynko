@@ -273,6 +273,22 @@ create table if not exists kasyno.loans (
   closed_at   timestamptz
 );
 create index if not exists loans_user on kasyno.loans(user_id, id desc);
+
+-- Żetony specjalne: pula od admina ważna tylko w jednej grze. Zakład w tej grze bierze je w pierwszej kolejności,
+-- wygrane trafiają na zwykłe saldo. Kolumny tok w zakładach na żywo pamiętają, ile wzięto z puli (do zwrotu przy wycofaniu).
+create table if not exists kasyno.game_tokens (
+  user_id     bigint not null references kasyno.users(id) on delete cascade,
+  game        text not null,
+  amount      bigint not null default 0 check (amount >= 0),
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, game)
+);
+alter table kasyno.lr_bets add column if not exists tok bigint not null default 0;
+alter table kasyno.cr_bets add column if not exists tok bigint not null default 0;
+alter table kasyno.cr_queue add column if not exists tok bigint not null default 0;
+alter table kasyno.mbj_seats add column if not exists bet_tok bigint not null default 0;
+-- Kredyty nie wymagają już akceptacji – stare, nierozpatrzone wnioski wycofujemy.
+update kasyno.loans set status = 'cancelled', closed_at = now() where status = 'pending';
 create unique index if not exists loans_one_open on kasyno.loans(user_id) where status in ('pending', 'offered', 'active');
 alter table kasyno.users add column if not exists code_fails int not null default 0;
 alter table kasyno.users add column if not exists code_fail_at timestamptz;
@@ -294,6 +310,7 @@ alter table kasyno.access_log enable row level security;
 alter table kasyno.promo_codes enable row level security;
 alter table kasyno.promo_redemptions enable row level security;
 alter table kasyno.loans enable row level security;
+alter table kasyno.game_tokens enable row level security;
 alter table kasyno.lr_rounds enable row level security;
 alter table kasyno.lr_bets enable row level security;
 alter table kasyno.cr_rounds enable row level security;
@@ -391,15 +408,26 @@ begin
   return bal;
 end $$;
 
-create or replace function kasyno.take_bet(p_uid bigint, c bigint, p_game text) returns void
+drop function if exists kasyno.take_bet(bigint, bigint, text);
+/** Pobiera stawkę: najpierw z żetonów specjalnych tej gry, resztę ze zwykłego salda. Zwraca, ile wzięto z żetonów specjalnych. */
+create or replace function kasyno.take_bet(p_uid bigint, c bigint, p_game text) returns bigint
 language plpgsql set search_path = '' as $$
+declare tk bigint; used bigint := 0; cash bigint;
 begin
   if not coalesce((select is_approved from kasyno.users where id = p_uid), false) then
     perform kasyno.fail('Twoje konto czeka na akceptację administratora');
   end if;
-  update kasyno.users set balance = balance - c, wagered = wagered + c where id = p_uid and balance >= c;
+  select amount into tk from kasyno.game_tokens where user_id = p_uid and game = p_game for update;
+  used := least(coalesce(tk, 0), c);
+  if used > 0 then
+    update kasyno.game_tokens set amount = amount - used, updated_at = now() where user_id = p_uid and game = p_game;
+  end if;
+  cash := c - used;
+  update kasyno.users set balance = balance - cash, wagered = wagered + c where id = p_uid and balance >= cash;
   if not found then perform kasyno.fail('Masz za mało żetonów'); end if;
-  perform kasyno.log_tx(p_uid, 'bet', -c, p_game, null, null);
+  perform kasyno.log_tx(p_uid, 'bet', -cash, p_game,
+    case when used > 0 then 'Żetony specjalne: ' || trim_scale(round(used / 100.0, 2)) || ' ŻK' end, null);
+  return used;
 end $$;
 
 create or replace function kasyno.pay_win(p_uid bigint, c bigint, p_game text) returns void
@@ -495,7 +523,8 @@ begin
     'vip', kasyno.vip(u.wagered),
     'bonus', kasyno.bonus_json(u) -> 'daily',
     'bonuses', kasyno.bonus_json(u),
-    'loan', kasyno.loan_brief(u.id));
+    'loan', kasyno.loan_brief(u.id),
+    'tokens', coalesce((select jsonb_object_agg(t.game, t.amount) from kasyno.game_tokens t where t.user_id = u.id and t.amount > 0), '{}'::jsonb));
 end $$;
 
 /** Sprawdza token sesji i zwraca gracza. */
@@ -1512,12 +1541,20 @@ language sql stable set search_path = '' as $$
 $$;
 
 /** Zwrot postawionych żetonów (np. wycofanie zakładu przed startem rundy). */
-create or replace function kasyno.refund(p_uid bigint, c bigint, p_game text) returns void
+drop function if exists kasyno.refund(bigint, bigint, text);
+/** p_tok – ile z tej stawki pochodziło z żetonów specjalnych (wraca do puli gry, nie na saldo). */
+create or replace function kasyno.refund(p_uid bigint, c bigint, p_game text, p_tok bigint default 0) returns void
 language plpgsql set search_path = '' as $$
+declare tok bigint := least(greatest(coalesce(p_tok, 0), 0), coalesce(c, 0));
 begin
   if c is null or c <= 0 then return; end if;
-  update kasyno.users set balance = balance + c, wagered = greatest(0, wagered - c) where id = p_uid;
-  perform kasyno.log_tx(p_uid, 'refund', c, p_game, 'Wycofany zakład', null);
+  if tok > 0 then
+    insert into kasyno.game_tokens(user_id, game, amount) values (p_uid, p_game, tok)
+    on conflict (user_id, game) do update set amount = kasyno.game_tokens.amount + excluded.amount, updated_at = now();
+  end if;
+  update kasyno.users set balance = balance + (c - tok), wagered = greatest(0, wagered - c) where id = p_uid;
+  perform kasyno.log_tx(p_uid, 'refund', c - tok, p_game,
+    'Wycofany zakład' || case when tok > 0 then ' (żetony specjalne wróciły do puli: ' || trim_scale(round(tok / 100.0, 2)) || ' ŻK)' else '' end, null);
 end $$;
 
 -- ─────────────── Ruletka: wspólne funkcje zakładów ───────────────
@@ -1666,7 +1703,7 @@ end $$;
 
 create or replace function public.dk_lr_bet(p_token text default null, p_bets jsonb default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare cur record; u kasyno.users; parsed jsonb; total bigint; existing bigint; lim record;
+declare cur record; u kasyno.users; parsed jsonb; total bigint; existing bigint; lim record; used bigint;
 begin
   perform kasyno.mp_lock();
   select * into cur from kasyno.lr_phase(kasyno.now_ms());
@@ -1684,26 +1721,31 @@ begin
   if existing + total < round(lim.min_bet * 100) then
     perform kasyno.fail('Minimalna łączna stawka w rundzie to ' || replace(trim_scale(lim.min_bet)::text, '.', ',') || ' ŻK');
   end if;
-  perform kasyno.take_bet(u.id, total, 'live_roulette');
+  used := kasyno.take_bet(u.id, total, 'live_roulette');
   insert into kasyno.lr_bets(round_id, user_id, type, value, numbers, amount)
   select cur.round_id, u.id, x->>'type', (x->>'value')::int,
          case when jsonb_typeof(x->'numbers') = 'array' then array(select y::int from jsonb_array_elements_text(x->'numbers') y) end,
          (x->>'amount')::bigint
   from jsonb_array_elements(parsed->'bets') x;
+  if used > 0 then
+    update kasyno.lr_bets set tok = tok + used
+    where id = (select max(b.id) from kasyno.lr_bets b where b.round_id = cur.round_id and b.user_id = u.id);
+  end if;
   return public.dk_lr_state(p_token);
 end $$;
 
 create or replace function public.dk_lr_clear(p_token text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare cur record; u kasyno.users; s bigint;
+declare cur record; u kasyno.users; s bigint; tk bigint;
 begin
   perform kasyno.mp_lock();
   select * into cur from kasyno.lr_phase(kasyno.now_ms());
   if cur.phase <> 'betting' then perform kasyno.fail('Zakłady są już zamknięte – nie można ich wycofać'); end if;
   u := kasyno.auth(p_token);
-  s := coalesce((select sum(amount) from kasyno.lr_bets where round_id = cur.round_id and user_id = u.id), 0);
+  select coalesce(sum(amount), 0), coalesce(sum(tok), 0) into s, tk
+  from kasyno.lr_bets where round_id = cur.round_id and user_id = u.id;
   delete from kasyno.lr_bets where round_id = cur.round_id and user_id = u.id;
-  perform kasyno.refund(u.id, s, 'live_roulette');
+  perform kasyno.refund(u.id, s, 'live_roulette', tk);
   return public.dk_lr_state(p_token);
 end $$;
 
@@ -1750,9 +1792,9 @@ begin
     values (cp, t, t + interval '7 seconds', t + interval '7 seconds' + (ln(cp) / 0.00006) * interval '1 millisecond')
     returning * into r;
     -- zakłady z kolejki przechodzą do nowej rundy (WHERE jest wymagane przez Supabase – safeupdate)
-    with moved as (delete from kasyno.cr_queue q where q.user_id is not null returning q.user_id, q.bet, q.auto)
-    insert into kasyno.cr_bets(round_id, user_id, bet, auto)
-    select r.id, m.user_id, m.bet, m.auto from moved m;
+    with moved as (delete from kasyno.cr_queue q where q.user_id is not null returning q.user_id, q.bet, q.auto, q.tok)
+    insert into kasyno.cr_bets(round_id, user_id, bet, auto, tok)
+    select r.id, m.user_id, m.bet, m.auto, m.tok from moved m;
   end if;
   return r;
 end $$;
@@ -1792,7 +1834,7 @@ end $$;
 
 create or replace function public.dk_cr_bet(p_token text default null, p_amount numeric default null, p_auto numeric default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare r kasyno.cr_rounds; u kasyno.users; bet bigint := kasyno.cents(p_amount);
+declare r kasyno.cr_rounds; u kasyno.users; bet bigint := kasyno.cents(p_amount); used bigint;
 begin
   perform kasyno.mp_lock();
   r := kasyno.cr_tick();
@@ -1805,15 +1847,15 @@ begin
     if exists (select 1 from kasyno.cr_bets where round_id = r.id and user_id = u.id) then
       perform kasyno.fail('Już grasz w tej rundzie');
     end if;
-    perform kasyno.take_bet(u.id, bet, 'crash');
-    insert into kasyno.cr_bets(round_id, user_id, bet, auto) values (r.id, u.id, bet, round(p_auto, 2));
+    used := kasyno.take_bet(u.id, bet, 'crash');
+    insert into kasyno.cr_bets(round_id, user_id, bet, auto, tok) values (r.id, u.id, bet, round(p_auto, 2), used);
   else
     -- runda w toku: zakład na następną rundę
     if exists (select 1 from kasyno.cr_queue where user_id = u.id) then
       perform kasyno.fail('Masz już zakład na następną rundę');
     end if;
-    perform kasyno.take_bet(u.id, bet, 'crash');
-    insert into kasyno.cr_queue(user_id, bet, auto) values (u.id, bet, round(p_auto, 2));
+    used := kasyno.take_bet(u.id, bet, 'crash');
+    insert into kasyno.cr_queue(user_id, bet, auto, tok) values (u.id, bet, round(p_auto, 2), used);
   end if;
   return public.dk_cr_state(p_token);
 end $$;
@@ -1836,17 +1878,17 @@ end $$;
 
 create or replace function public.dk_cr_cancel(p_token text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare r kasyno.cr_rounds; u kasyno.users; amt bigint;
+declare r kasyno.cr_rounds; u kasyno.users; amt bigint; tk bigint;
 begin
   perform kasyno.mp_lock();
   r := kasyno.cr_tick();
   u := kasyno.auth(p_token);
-  delete from kasyno.cr_queue where user_id = u.id returning bet into amt;
+  delete from kasyno.cr_queue where user_id = u.id returning bet, tok into amt, tk;
   if amt is null and now() < r.fly_start then
-    delete from kasyno.cr_bets where round_id = r.id and user_id = u.id and status = 'active' returning bet into amt;
+    delete from kasyno.cr_bets where round_id = r.id and user_id = u.id and status = 'active' returning bet, tok into amt, tk;
   end if;
   if amt is null then perform kasyno.fail('Nie masz zakładu, który można wycofać'); end if;
-  perform kasyno.refund(u.id, amt, 'crash');
+  perform kasyno.refund(u.id, amt, 'crash', tk);
   return public.dk_cr_state(p_token);
 end $$;
 
@@ -2051,8 +2093,8 @@ begin
   if t.phase not in ('waiting', 'betting') then perform kasyno.fail('Rozdanie trwa – postawisz w następnym'); end if;
   if s.bet is not null then perform kasyno.fail('Zakład na to rozdanie już postawiony'); end if;
   perform kasyno.validate_stake(v_bet, 'live_blackjack');
-  perform kasyno.take_bet(u.id, v_bet, 'live_blackjack');
-  update kasyno.mbj_seats set bet = v_bet, done = false, last_seen = now() where table_id = p_table and seat = s.seat;
+  update kasyno.mbj_seats set bet = v_bet, bet_tok = kasyno.take_bet(u.id, v_bet, 'live_blackjack'), done = false, last_seen = now()
+  where table_id = p_table and seat = s.seat;
   if t.phase = 'waiting' then
     update kasyno.mbj_table set phase = 'betting', deadline = now() + interval '10 seconds', updated_at = now() where id = p_table;
   end if;
@@ -2071,8 +2113,8 @@ begin
   u := kasyno.auth(p_token);
   select * into s from kasyno.mbj_seats where table_id = p_table and user_id = u.id;
   if not found or s.bet is null then perform kasyno.fail('Nie masz zakładu do wycofania'); end if;
-  update kasyno.mbj_seats set bet = null where table_id = p_table and seat = s.seat;
-  perform kasyno.refund(u.id, s.bet, 'live_blackjack');
+  update kasyno.mbj_seats set bet = null, bet_tok = 0 where table_id = p_table and seat = s.seat;
+  perform kasyno.refund(u.id, s.bet, 'live_blackjack', s.bet_tok);
   if not exists (select 1 from kasyno.mbj_seats where table_id = p_table and bet is not null) then
     update kasyno.mbj_table set phase = 'waiting', deadline = null where id = p_table;
   end if;
@@ -2091,7 +2133,7 @@ begin
   select * into s from kasyno.mbj_seats where table_id = p_table and user_id = u.id;
   if not found then perform kasyno.fail('Nie siedzisz przy stole'); end if;
   if s.bet is not null and t.phase = 'playing' then perform kasyno.fail('Dokończ rozdanie, zanim wstaniesz od stołu'); end if;
-  if s.bet is not null and t.phase in ('waiting', 'betting') then perform kasyno.refund(u.id, s.bet, 'live_blackjack'); end if;
+  if s.bet is not null and t.phase in ('waiting', 'betting') then perform kasyno.refund(u.id, s.bet, 'live_blackjack', s.bet_tok); end if;
   delete from kasyno.mbj_seats where table_id = p_table and seat = s.seat;
   if t.phase = 'betting' and not exists (select 1 from kasyno.mbj_seats where table_id = p_table and bet is not null) then
     update kasyno.mbj_table set phase = 'waiting', deadline = null where id = p_table;
@@ -2268,7 +2310,8 @@ begin
               join kasyno.users o on o.id = l2.user_id
              where l1.user_id = u.id and l1.ip is not null) same_ip,
            (select count(*) from kasyno.bets b where b.user_id = u.id) rounds,
-           (select coalesce(sum(b.payout - b.bet), 0) from kasyno.bets b where b.user_id = u.id) profit
+           (select coalesce(sum(b.payout - b.bet), 0) from kasyno.bets b where b.user_id = u.id) profit,
+           coalesce((select jsonb_object_agg(t.game, t.amount) from kasyno.game_tokens t where t.user_id = u.id and t.amount > 0), '{}'::jsonb) tokens
     from kasyno.users u) r), '[]'::jsonb));
 end $$;
 
@@ -2447,9 +2490,8 @@ begin
 end $$;
 
 -- ═══════════════════════════ KREDYTY ═══════════════════════════
--- Przebieg: gracz składa wniosek (pending) → admin akceptuje, może zmienić warunki (offered)
--- → gracz klika „Przyjmij” i dostaje żetony (active) → gracz spłaca (repaid).
--- Admin może też sam zaproponować kredyt (od razu offered).
+-- Przebieg: gracz bierze kredyt (do limitu swojej zdolności) i od razu dostaje żetony (active) → spłaca (repaid).
+-- Admin może dodatkowo sam zaproponować kredyt na innych warunkach (offered) – gracz musi go przyjąć.
 -- Zdolność kredytowa = suma punktów z kredytów: szybka spłata daje dużo punktów, spóźnienie odbiera.
 
 /** Poziomy zdolności kredytowej: próg punktów, limit kredytu (ŻK) i oprocentowanie (% jednorazowo). */
@@ -2561,13 +2603,13 @@ end $$;
 
 create or replace function public.dk_credit_request(p_token text default null, p_amount numeric default null, p_days int default null, p_note text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u kasyno.users := kasyno.auth(p_token); amt bigint := kasyno.cents(p_amount); c jsonb;
+declare u kasyno.users := kasyno.auth(p_token); amt bigint := kasyno.cents(p_amount); c jsonb; lid bigint;
 begin
   perform kasyno.loans_tick(u.id);
   if not u.is_approved then perform kasyno.fail('Twoje konto czeka na akceptację administratora'); end if;
   if not coalesce((kasyno.settings_all()->>'loansEnabled')::boolean, true) then perform kasyno.fail('Kredyty są chwilowo wyłączone'); end if;
   if exists (select 1 from kasyno.loans where user_id = u.id and status in ('pending', 'offered', 'active')) then
-    perform kasyno.fail('Masz już otwarty wniosek lub kredyt');
+    perform kasyno.fail('Masz już kredyt (albo ofertę od administratora) – najpierw go spłać lub odrzuć ofertę');
   end if;
   if p_days is null or p_days not in (1, 3, 7, 14) then perform kasyno.fail('Wybierz okres spłaty'); end if;
   c := kasyno.credit_json(u.id);
@@ -2576,10 +2618,13 @@ begin
   if amt > (c->>'limit')::bigint then
     perform kasyno.fail('Twój limit kredytu to ' || ((c->>'limit')::bigint / 100) || ' ŻK');
   end if;
-  insert into kasyno.loans(user_id, status, requested, amount, rate, days, total_due, limit_at, note)
-  values (u.id, 'pending', amt, amt, (c->>'rate')::numeric, p_days, amt + kasyno.loan_interest(amt, (c->>'rate')::numeric),
-          (c->>'limit')::bigint, nullif(left(btrim(coalesce(p_note, '')), 200), ''));
-  return kasyno.credit_state(u.id);
+  -- bez akceptacji admina: kredyt od razu aktywny, żetony od razu na koncie
+  insert into kasyno.loans(user_id, status, requested, amount, rate, days, total_due, limit_at, note, granted_at, due_at)
+  values (u.id, 'active', amt, amt, (c->>'rate')::numeric, p_days, amt + kasyno.loan_interest(amt, (c->>'rate')::numeric),
+          (c->>'limit')::bigint, nullif(left(btrim(coalesce(p_note, '')), 200), ''), now(), now() + make_interval(days => p_days))
+  returning id into lid;
+  perform kasyno.adjust(u.id, amt, 'loan', 'Kredyt #' || lid, null);
+  return kasyno.credit_state(u.id) || jsonb_build_object('received', amt);
 end $$;
 
 /** Wycofanie wniosku albo odrzucenie oferty przez gracza. */
@@ -2660,7 +2705,7 @@ begin
   if p_days is null or p_days < 1 or p_days > 90 then perform kasyno.fail('Okres spłaty: od 1 do 90 dni'); end if;
 end $$;
 
-/** Decyzja admina: approve (z ewentualną zmianą warunków), reject, cancel (oferta), forgive (umorzenie), collect (ściągnięcie z salda). */
+/** Akcje admina: cancel (oferta), forgive (umorzenie), collect (ściągnięcie z salda), extend (przedłużenie terminu). */
 create or replace function public.dk_admin_loan_decide(p_token text default null, p_id bigint default null, p_action text default null,
   p_amount numeric default null, p_rate numeric default null, p_days int default null, p_note text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -2669,17 +2714,8 @@ begin
   perform kasyno.loans_tick(null);
   select * into l from kasyno.loans where id = p_id for update;
   if not found then perform kasyno.fail('Nie ma takiego kredytu'); end if;
-  if p_action = 'approve' then
-    if l.status <> 'pending' then perform kasyno.fail('Ten wniosek został już rozpatrzony'); end if;
-    amt := case when p_amount is null then l.amount else kasyno.cents(p_amount) end; rt := coalesce(round(p_rate, 2), l.rate); dd := coalesce(p_days, l.days);
-    perform kasyno.loan_terms_check(amt, rt, dd);
-    update kasyno.loans set status = 'offered', amount = amt, rate = rt, days = dd, total_due = amt + kasyno.loan_interest(amt, rt),
-           decided_at = now(), decided_by = a.id, admin_note = nullif(left(btrim(coalesce(p_note, '')), 200), '')
-    where id = l.id;
-  elsif p_action = 'reject' then
-    if l.status <> 'pending' then perform kasyno.fail('Ten wniosek został już rozpatrzony'); end if;
-    update kasyno.loans set status = 'rejected', decided_at = now(), decided_by = a.id, closed_at = now(),
-           admin_note = nullif(left(btrim(coalesce(p_note, '')), 200), '') where id = l.id;
+  if p_action = 'approve' or p_action = 'reject' then
+    perform kasyno.fail('Kredyty nie wymagają już akceptacji administratora');
   elsif p_action = 'cancel' then
     if l.status <> 'offered' then perform kasyno.fail('Można wycofać tylko nieprzyjętą ofertę'); end if;
     update kasyno.loans set status = 'cancelled', closed_at = now() where id = l.id;
@@ -2718,6 +2754,32 @@ begin
   values (p_user_id, 'offered', amt, rt, p_days, amt + kasyno.loan_interest(amt, rt),
           (kasyno.credit_json(p_user_id)->>'limit')::bigint, now(), a.id, nullif(left(btrim(coalesce(p_note, '')), 200), ''));
   return public.dk_admin_loans(p_token);
+end $$;
+
+-- ═══════════════════════════ ŻETONY SPECJALNE (admin) ═══════════════════════════
+/** Admin daje (add, kwota może być ujemna) albo ustawia (set) żetony specjalne gracza na konkretną grę. */
+create or replace function public.dk_admin_tokens(p_token text default null, p_user_id bigint default null, p_game text default null,
+  p_amount numeric default null, p_mode text default 'add', p_note text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token); amt bigint := kasyno.cents(p_amount); cur bigint; nw bigint; nm text;
+begin
+  if not exists (select 1 from kasyno.users where id = p_user_id) then perform kasyno.fail('Nie ma takiego gracza'); end if;
+  nm := kasyno.game_names()->>p_game;
+  if nm is null then perform kasyno.fail('Wybierz grę'); end if;
+  if p_mode not in ('add', 'set') then perform kasyno.fail('Nieznany tryb'); end if;
+  select amount into cur from kasyno.game_tokens where user_id = p_user_id and game = p_game for update;
+  cur := coalesce(cur, 0);
+  nw := case when p_mode = 'set' then amt else cur + amt end;
+  if nw < 0 then perform kasyno.fail('Gracz ma tylko ' || trim_scale(round(cur / 100.0, 2)) || ' ŻK żetonów specjalnych w tej grze'); end if;
+  if nw > 100000000 then perform kasyno.fail('Za duża kwota'); end if;
+  insert into kasyno.game_tokens(user_id, game, amount) values (p_user_id, p_game, nw)
+  on conflict (user_id, game) do update set amount = excluded.amount, updated_at = now();
+  if nw <> cur then
+    perform kasyno.log_tx(p_user_id, 'tokens', nw - cur, p_game,
+      'Żetony specjalne – ' || nm || coalesce(' · ' || nullif(left(btrim(coalesce(p_note, '')), 200), ''), ''), a.id);
+  end if;
+  return jsonb_build_object('ok', true, 'game', p_game, 'amount', nw,
+    'tokens', coalesce((select jsonb_object_agg(t.game, t.amount) from kasyno.game_tokens t where t.user_id = p_user_id and t.amount > 0), '{}'::jsonb));
 end $$;
 
 -- ───────────────────────────── uprawnienia ─────────────────────────────

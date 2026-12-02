@@ -18,7 +18,8 @@
   }
   /** Odświeża saldo w nagłówku tylko, gdy się zmieniło. */
   function syncUser(u) {
-    if (u && state.user && (u.balance !== state.user.balance || u.wagered !== state.user.wagered || u.approved !== state.user.approved)) setUser(u);
+    if (u && state.user && (u.balance !== state.user.balance || u.wagered !== state.user.wagered || u.approved !== state.user.approved
+      || JSON.stringify(u.tokens || {}) !== JSON.stringify(state.user.tokens || {}))) setUser(u);
   }
   /** Powtarzane pobieranie stanu; kończy się po opuszczeniu strony. */
   function poller(fn, interval, onError) {

@@ -30,8 +30,8 @@ const Games = (() => {
       let v = Number(input.value) || 0;
       v = b.dataset.x === 'half' ? v / 2 : v * 2;
       const { minBet, maxBet } = limitsFor(key);
-      // górna granica: limit gry, a u zalogowanego gracza także jego saldo
-      const cap = state.user ? Math.min(maxBet, Math.floor(state.user.balance) / 100) : maxBet;
+      // górna granica: limit gry, a u zalogowanego gracza także jego saldo (+ żetony specjalne tej gry)
+      const cap = state.user ? Math.min(maxBet, Math.floor(state.user.balance + (state.user.tokens?.[key] || 0)) / 100) : maxBet;
       v = Math.max(minBet, Math.min(cap, Math.round(v * 100) / 100));
       input.value = v;
       upd();
