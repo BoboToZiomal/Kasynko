@@ -2126,6 +2126,55 @@ begin
   return public.dk_lr_state(p_token);
 end $$;
 
+/** Zdjęcie żetonu z jednego pola (prawy przycisk): zmniejsza zakład gracza na tym polu o podaną kwotę i ją zwraca.
+    Najpierw oddajemy żetony specjalne (żeby nie dało się zamienić ich na zwykłe przez zdejmowanie żetonów). */
+create or replace function public.dk_lr_remove(p_token text default null, p_bet jsonb default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare cur record; u kasyno.users; b jsonb; want bigint; have bigint; left_ bigint; rest bigint; tk bigint; tkleft bigint;
+        r record; take bigint; lim record;
+begin
+  perform kasyno.mp_lock();
+  select * into cur from kasyno.lr_phase(kasyno.now_ms());
+  if cur.phase <> 'betting' then perform kasyno.fail('Zakłady są już zamknięte – nie można zdjąć żetonu'); end if;
+  u := kasyno.auth(p_token);
+  b := kasyno.rl_parse(jsonb_build_array(p_bet))->'bets'->0;
+  want := (b->>'amount')::bigint;
+  select coalesce(sum(amount), 0) into have from kasyno.lr_bets
+  where round_id = cur.round_id and user_id = u.id and type = b->>'type'
+    and value is not distinct from (b->>'value')::int
+    and numbers is not distinct from (case when jsonb_typeof(b->'numbers') = 'array' then array(select x::int from jsonb_array_elements_text(b->'numbers') x) end);
+  if have <= 0 then perform kasyno.fail('Nie masz żetonów na tym polu'); end if;
+  want := least(want, have);
+  rest := coalesce((select sum(amount) from kasyno.lr_bets where round_id = cur.round_id and user_id = u.id), 0) - want;
+  select * into lim from kasyno.game_limits('live_roulette');
+  if rest > 0 and rest < round(lim.min_bet * 100) then
+    perform kasyno.fail('Minimalna łączna stawka w rundzie to ' || replace(trim_scale(lim.min_bet)::text, '.', ',') || ' ŻK – użyj „Wycofaj moje”, aby zdjąć wszystko');
+  end if;
+  -- żetony specjalne tej rundy: zbieramy je z wierszy (wrócą pierwsze), resztę odłożymy potem na najnowszy wiersz
+  tkleft := coalesce((select sum(tok) from kasyno.lr_bets where round_id = cur.round_id and user_id = u.id), 0);
+  update kasyno.lr_bets set tok = 0 where round_id = cur.round_id and user_id = u.id and tok > 0;
+  tk := least(want, tkleft);
+  -- zdejmujemy od najnowszych żetonów na tym polu
+  left_ := want;
+  for r in select id, amount from kasyno.lr_bets
+           where round_id = cur.round_id and user_id = u.id and type = b->>'type'
+             and value is not distinct from (b->>'value')::int
+             and numbers is not distinct from (case when jsonb_typeof(b->'numbers') = 'array' then array(select x::int from jsonb_array_elements_text(b->'numbers') x) end)
+           order by id desc loop
+    exit when left_ <= 0;
+    take := least(r.amount, left_);
+    if take = r.amount then delete from kasyno.lr_bets where id = r.id;
+    else update kasyno.lr_bets set amount = amount - take where id = r.id; end if;
+    left_ := left_ - take;
+  end loop;
+  if tkleft - tk > 0 then
+    update kasyno.lr_bets set tok = tkleft - tk
+    where id = (select max(id) from kasyno.lr_bets where round_id = cur.round_id and user_id = u.id);
+  end if;
+  perform kasyno.refund(u.id, want, 'live_roulette', tk);
+  return public.dk_lr_state(p_token);
+end $$;
+
 -- ─────────────── Crash (wieloosobowy) ───────────────
 -- Runda: 7 s zakładów → lot (mnożnik e^(0,00006·ms)) → wybuch → 4 s przerwy → następna runda.
 create or replace function kasyno.cr_finish_bet(r kasyno.cr_rounds, p_uid bigint, p_status text, p_cashout numeric) returns void

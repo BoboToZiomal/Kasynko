@@ -153,6 +153,7 @@ const App = (() => {
     [/^\/games\/blackjack\/action$/, (m, b) => ['dk_bj_action', { p_action: b.action }]],
     [/^\/live\/roulette$/, () => ['dk_lr_state', {}]],
     [/^\/live\/roulette\/bet$/, (m, b) => ['dk_lr_bet', { p_bets: b.bets }]],
+    [/^\/live\/roulette\/remove$/, (m, b) => ['dk_lr_remove', { p_bet: b.bet }]],
     [/^\/live\/roulette\/clear$/, () => ['dk_lr_clear', {}]],
     [/^\/live\/crash$/, () => ['dk_cr_state', {}]],
     [/^\/live\/crash\/bet$/, (m, b) => ['dk_cr_bet', { p_amount: b.amount, p_auto: b.auto ?? null }]],

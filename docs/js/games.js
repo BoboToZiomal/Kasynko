@@ -473,6 +473,7 @@ const Games = (() => {
             </div>
           </div>
           <div class="board-scroll"><div class="board" id="board">${boardHtml()}</div></div>
+          <p class="board-hint dim">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></p>
         </div>
       </div>
       ${gameFooter('Ruletka europejska', 'roulette', ' (łączna stawka)')}`;
@@ -537,12 +538,22 @@ const Games = (() => {
       const el = e.target.closest('[data-k]');
       if (el) place(el.dataset.k, chip);
     });
+    // prawy przycisk: zdejmuje ostatni żeton położony na tym polu
     board.addEventListener('contextmenu', (e) => {
       const el = e.target.closest('[data-k]');
       if (!el) return;
       e.preventDefault();
-      const cur = bets.get(el.dataset.k);
-      if (cur) place(el.dataset.k, -Math.min(cur, chip));
+      if (spinning) return;
+      const k = el.dataset.k, cur = bets.get(k);
+      if (!cur) return;
+      let i = historyStack.length - 1;
+      while (i >= 0 && !(historyStack[i][0] === k && historyStack[i][1] > 0)) i--;
+      const a = Math.min(i >= 0 ? historyStack[i][1] : chip, cur);
+      if (i >= 0) historyStack.splice(i, 1);
+      if (cur - a > 0) bets.set(k, cur - a); else bets.delete(k);
+      clearWin();
+      Sound.play('chip');
+      drawBets();
     });
     const clearHl = () => $$('.rc.hl', board).forEach((c) => c.classList.remove('hl'));
     board.addEventListener('mouseover', (e) => {

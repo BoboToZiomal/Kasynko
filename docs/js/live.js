@@ -90,6 +90,7 @@
             </div>
           </div>
           <div class="board-scroll"><div class="board" id="board">${G.boardHtml()}</div></div>
+          <p class="board-hint dim">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></p>
           <div class="chip-legend"><span><i class="lg mine"></i>Twoje żetony</span><span><i class="lg other"></i>Żetony innych graczy</span></div>
         </div>
       </div>
@@ -101,6 +102,7 @@
     const board = $('#board'), hub = $('#hub-num'), stage = $('#lr-stage');
     let st = null, spunRound = null, landedRound = null, poppedRound = null, histKey = '';
     const pending = new Map();
+    const chipStack = new Map();          // pole → kolejne żetony położone w tej rundzie (do zdejmowania prawym przyciskiem)
     let sendTimer = 0, sending = false;
 
     let chip = G.store.get('chip', 100);
@@ -197,7 +199,7 @@
       const prevRound = st?.roundId;
       st = r;
       syncUser(r.user);
-      if (prevRound !== undefined && prevRound !== st.roundId) $$('.rc.win', board).forEach((c) => c.classList.remove('win'));
+      if (prevRound !== undefined && prevRound !== st.roundId) { $$('.rc.win', board).forEach((c) => c.classList.remove('win')); chipStack.clear(); }
       drawBoard(); drawStatus(); drawResults();
       // kulka: rzut, gdy zamkną się zakłady; ląduje na koniec fazy kręcenia
       if (st.phase !== 'betting' && st.number !== null && spunRound !== st.roundId) {
@@ -252,12 +254,38 @@
       if (r <= 0) return toast('Nie masz więcej żetonów albo osiągnięto limit stawki w rundzie', 'err');
       a = Math.min(a, r);
       pending.set(el.dataset.k, (pending.get(el.dataset.k) || 0) + a);
+      if (!chipStack.has(el.dataset.k)) chipStack.set(el.dataset.k, []);
+      chipStack.get(el.dataset.k).push(a);
       Sound.play('chip');
       drawBoard();
       clearTimeout(sendTimer);
       sendTimer = setTimeout(flush, 350);
     });
-    board.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-k]')) { e.preventDefault(); toast('Aby zdjąć żetony, użyj „Wycofaj moje”'); } });
+    // prawy przycisk: zdejmuje ostatni żeton z pola (jeszcze niewysłany – od razu, wysłany – przez serwer)
+    let removing = false;
+    board.addEventListener('contextmenu', async (e) => {
+      const el = e.target.closest('[data-k]');
+      if (!el) return;
+      e.preventDefault();
+      if (!st || removing || !requireLogin()) return;
+      if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – nie można zdjąć żetonu', 'err');
+      const k = el.dataset.k, stack = chipStack.get(k) || [];
+      const p = pending.get(k) || 0;
+      if (p > 0) {
+        const a = Math.min(stack.length ? stack.pop() : chip, p);
+        if (p - a > 0) pending.set(k, p - a); else pending.delete(k);
+        Sound.play('chip');
+        drawBoard();
+        return;
+      }
+      const mineOn = (st.bets || []).filter((b) => b.mine && betKey(b) === k).reduce((s, b) => s + b.amount, 0);
+      if (!mineOn) return;
+      const a = Math.min(stack.length ? stack.pop() : chip, mineOn);
+      removing = true;
+      try { apply(await fetchState('/live/roulette/remove', { bet: keyToBet(k, a) })); Sound.play('chip'); }
+      catch (err) { toast(err.message, 'err'); stack.push(a); }
+      finally { removing = false; }
+    });
     const clearHl = () => $$('.rc.hl', board).forEach((c) => c.classList.remove('hl'));
     board.addEventListener('mouseover', (e) => {
       clearHl();

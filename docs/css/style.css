@@ -1122,3 +1122,7 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
   border-radius: 12px; font-family: Anton, Impact, sans-serif; font-size: clamp(20px, 3.4vw, 34px); white-space: nowrap; box-shadow: 0 0 0 3px #ffd23d, 0 10px 30px rgba(0,0,0,.6);
   animation: resultIn .45s cubic-bezier(.22,1,.36,1); }
 .nv-banner b { color: #4cd964; }
+
+.board-hint { font-size: 12px; text-align: center; margin: 6px 0 0; }
+.board-hint b { color: var(--muted); font-weight: 700; }
+@media (hover: none) { .board-hint { display: none; } }
