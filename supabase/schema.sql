@@ -284,6 +284,22 @@ create table if not exists kasyno.game_tokens (
   primary key (user_id, game)
 );
 alter table kasyno.lr_bets add column if not exists tok bigint not null default 0;
+-- Trwający bonus automatu: darmowe spiny są wylosowane od razu, ale ujawniane i wypłacane po jednym (dk_slot_bonus_next),
+-- żeby wynik nie był widoczny (saldo, druga karta) zanim gracz go zobaczy.
+create table if not exists kasyno.slot_bonus (
+  user_id     bigint not null references kasyno.users(id) on delete cascade,
+  game        text not null,
+  bet         bigint not null,
+  cost        bigint not null,
+  spins       jsonb not null,           -- wszystkie darmowe spiny (z polem cum = łączna wygrana × stawka po tym spinie)
+  step        int not null default 0,   -- ile spinów już ujawniono
+  credited    bigint not null default 0,
+  payout      bigint not null,          -- łączna wypłata całej rundy
+  details     jsonb not null,           -- szczegóły do historii gier
+  summary     jsonb not null,           -- podsumowanie dla strony po ostatnim spinie
+  created_at  timestamptz not null default now(),
+  primary key (user_id, game)
+);
 alter table kasyno.cr_bets add column if not exists tok bigint not null default 0;
 alter table kasyno.cr_queue add column if not exists tok bigint not null default 0;
 alter table kasyno.mbj_seats add column if not exists bet_tok bigint not null default 0;
@@ -311,6 +327,7 @@ alter table kasyno.promo_codes enable row level security;
 alter table kasyno.promo_redemptions enable row level security;
 alter table kasyno.loans enable row level security;
 alter table kasyno.game_tokens enable row level security;
+alter table kasyno.slot_bonus enable row level security;
 alter table kasyno.lr_rounds enable row level security;
 alter table kasyno.lr_bets enable row level security;
 alter table kasyno.cr_rounds enable row level security;
@@ -982,6 +999,69 @@ begin
     'risk', p_risk, 'rows', p_rows, 'user', kasyno.user_json(u.id));
 end $$;
 
+-- ═══════════════════════════ AUTOMATY: bonus ujawniany spin po spinie ═══════════════════════════
+create or replace function kasyno.slot_no_pending(p_uid bigint, p_game text) returns void
+language plpgsql stable set search_path = '' as $$
+begin
+  if exists (select 1 from kasyno.slot_bonus where user_id = p_uid and game = p_game) then
+    perform kasyno.fail('Najpierw dokończ trwający bonus');
+  end if;
+end $$;
+
+/** Rozliczenie rundy automatu. Bez darmowych spinów – wypłata od razu. Z darmowymi spinami – wypłata tylko spinu
+    bazowego, a reszta czeka w kasyno.slot_bonus i jest ujawniana po jednym spinie (dk_slot_bonus_next). */
+create or replace function kasyno.slot_settle(p_uid bigint, p_game text, p_bet bigint, p_cost bigint, p_basex numeric,
+  p_fs jsonb, p_payout bigint, p_details jsonb, p_summary jsonb) returns jsonb
+language plpgsql set search_path = '' as $$
+declare basepay bigint := least(floor(p_bet * p_basex)::bigint, p_payout);
+begin
+  if jsonb_array_length(p_fs) = 0 then
+    perform kasyno.pay_win(p_uid, p_payout, p_game);
+    perform kasyno.record_bet(p_uid, p_game, p_cost, p_payout, p_details);
+    return p_summary || jsonb_build_object('free', '[]'::jsonb, 'pending', false, 'user', kasyno.user_json(p_uid));
+  end if;
+  perform kasyno.pay_win(p_uid, basepay, p_game);
+  insert into kasyno.slot_bonus(user_id, game, bet, cost, spins, credited, payout, details, summary)
+  values (p_uid, p_game, p_bet, p_cost, p_fs, basepay, p_payout, p_details, p_summary);
+  -- wynik całego bonusu zostaje na serwerze; strona dostaje tylko spin bazowy
+  return (p_summary - 'freeX' - 'totalX' - 'capped' - 'payout')
+    || jsonb_build_object('free', '[]'::jsonb, 'pending', true, 'payout', basepay, 'user', kasyno.user_json(p_uid));
+end $$;
+
+/** Ujawnia i wypłaca kolejny darmowy spin trwającego bonusu. */
+create or replace function public.dk_slot_bonus_next(p_token text default null, p_game text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); b kasyno.slot_bonus; sp jsonb; done boolean; target bigint; add bigint;
+begin
+  select * into b from kasyno.slot_bonus where user_id = u.id and game = p_game for update;
+  if not found then perform kasyno.fail('Nie masz trwającego bonusu'); end if;
+  sp := b.spins->b.step;
+  done := b.step + 1 >= jsonb_array_length(b.spins);
+  target := case when done then b.payout else least(b.payout, floor(b.bet * (sp->>'cum')::numeric)::bigint) end;
+  add := greatest(0, target - b.credited);
+  perform kasyno.pay_win(u.id, add, b.game);
+  if done then
+    perform kasyno.record_bet(u.id, b.game, b.cost, b.payout, b.details);
+    delete from kasyno.slot_bonus where user_id = u.id and game = p_game;
+  else
+    update kasyno.slot_bonus set step = step + 1, credited = greatest(credited, target) where user_id = u.id and game = p_game;
+  end if;
+  return jsonb_build_object('spin', sp, 'step', b.step + 1, 'done', done, 'added', add,
+    'final', case when done then b.summary end, 'user', kasyno.user_json(u.id));
+end $$;
+
+/** Trwający bonus (do wznowienia po odświeżeniu strony): ustawienia i ostatni ujawniony spin. */
+create or replace function public.dk_slot_bonus_state(p_token text default null, p_game text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); b kasyno.slot_bonus;
+begin
+  select * into b from kasyno.slot_bonus where user_id = u.id and game = p_game;
+  if not found then return jsonb_build_object('pending', false); end if;
+  return jsonb_build_object('pending', true, 'bet', b.bet, 'cost', b.cost, 'buy', (b.summary->>'buy')::boolean,
+    'side', b.summary->>'side', 'fsStart', b.summary->'fsStart', 'step', b.step,
+    'last', case when b.step > 0 then b.spins->(b.step - 1) end);
+end $$;
+
 -- ═══════════════════════════ GRA: Łódzka Ustawka (automat 6×5, RTP ≈ 96%) ═══════════════════════════
 -- Wygrana za 8+ takich samych symboli w dowolnym miejscu. Wygrane symbole znikają, reszta opada, nowe spadają z góry
 -- (kaskada), dopóki są wygrane. Symbole „BUM” (mnożniki 2–500×) mnożą wygraną całej kaskady.
@@ -1076,6 +1156,7 @@ declare
   left_ int := 0; tm int := 0; spinx numeric; fsx numeric := 0; capped boolean := false; payout bigint; nfs int := 0;
   cap constant numeric := 5000;
 begin
+  perform kasyno.slot_no_pending(u.id, 'zule');
   perform kasyno.validate_stake(bet, 'zule');
   cost := case when buy then bet * 100 else bet end;
   perform kasyno.take_bet(u.id, cost, 'zule');
@@ -1098,15 +1179,14 @@ begin
     end if;
     if (sp->>'sc')::int >= 3 then left_ := left_ + 5; end if;
     fsx := fsx + spinx; tot := tot + spinx;
-    fs := fs || (sp || jsonb_build_object('tm', tm, 'spinX', spinx, 'left', left_, 'retrig', (sp->>'sc')::int >= 3));
+    fs := fs || (sp || jsonb_build_object('tm', tm, 'spinX', spinx, 'left', left_, 'retrig', (sp->>'sc')::int >= 3, 'cum', least(tot, cap)));
   end loop;
   if tot >= cap then tot := cap; capped := true; end if;
   payout := floor(bet * tot);
-  perform kasyno.pay_win(u.id, payout, 'zule');
-  perform kasyno.record_bet(u.id, 'zule', cost, payout, jsonb_build_object(
-    'buy', buy, 'x', tot, 'freeSpins', nfs, 'fsMult', tm, 'capped', capped));
-  return jsonb_build_object('bet', bet, 'cost', cost, 'buy', buy, 'base', base, 'baseX', bx, 'scatterX', scx,
-    'free', fs, 'freeX', fsx, 'totalX', tot, 'capped', capped, 'payout', payout, 'user', kasyno.user_json(u.id));
+  return kasyno.slot_settle(u.id, 'zule', bet, cost, least(bx + scx, cap), fs, payout,
+    jsonb_build_object('buy', buy, 'x', tot, 'freeSpins', nfs, 'fsMult', tm, 'capped', capped),
+    jsonb_build_object('bet', bet, 'cost', cost, 'buy', buy, 'base', base, 'baseX', bx, 'scatterX', scx, 'fsStart', 15,
+      'freeX', fsx, 'totalX', tot, 'capped', capped, 'payout', payout));
 end $$;
 
 -- ═══════════════════════════ GRA: Drezdenko kontra Chybice (automat 5×5, 15 linii, RTP ≈ 96%) ═══════════════════════════
@@ -1242,6 +1322,7 @@ declare
   cap constant numeric := 10000;
 begin
   if side is null or side not in ('drezdenko', 'chybice') then perform kasyno.fail('Wybierz stronę: Drezdenko albo Chybice'); end if;
+  perform kasyno.slot_no_pending(u.id, 'nvp');
   perform kasyno.validate_stake(bet, 'nvp');
   cost := case when buy then bet * 100 else bet end;
   perform kasyno.take_bet(u.id, cost, 'nvp');
@@ -1268,15 +1349,14 @@ begin
     if sp->'battle' <> 'null'::jsonb then nbattles := nbattles + 1; end if;
     if (sp->>'sc')::int >= 3 then left_ := left_ + 5; end if;
     fsx := fsx + (sp->>'x')::numeric; tot := tot + (sp->>'x')::numeric;
-    fs := fs || (sp || jsonb_build_object('left', left_, 'retrig', (sp->>'sc')::int >= 3, 'sumX', fsx));
+    fs := fs || (sp || jsonb_build_object('left', left_, 'retrig', (sp->>'sc')::int >= 3, 'sumX', fsx, 'cum', least(tot, cap)));
   end loop;
   if tot >= cap then tot := cap; capped := true; end if;
   payout := floor(bet * tot);
-  perform kasyno.pay_win(u.id, payout, 'nvp');
-  perform kasyno.record_bet(u.id, 'nvp', cost, payout, jsonb_build_object('side', side, 'buy', buy, 'x', tot, 'freeSpins', nfs,
-    'battles', nbattles, 'capped', capped));
-  return jsonb_build_object('side', side, 'bet', bet, 'cost', cost, 'buy', buy, 'base', base, 'baseX', bx, 'scatterX', scx,
-    'free', fs, 'freeX', fsx, 'totalX', tot, 'capped', capped, 'payout', payout, 'user', kasyno.user_json(u.id));
+  return kasyno.slot_settle(u.id, 'nvp', bet, cost, least(bx + scx, cap), fs, payout,
+    jsonb_build_object('side', side, 'buy', buy, 'x', tot, 'freeSpins', nfs, 'battles', nbattles, 'capped', capped),
+    jsonb_build_object('side', side, 'bet', bet, 'cost', cost, 'buy', buy, 'base', base, 'baseX', bx, 'scatterX', scx, 'fsStart', 10,
+      'freeX', fsx, 'totalX', tot, 'capped', capped, 'payout', payout));
 end $$;
 
 -- ═══════════════════════════ GRA: automat (RTP ≈ 96,6%) ═══════════════════════════
