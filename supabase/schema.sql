@@ -1110,10 +1110,11 @@ begin
 end $$;
 
 -- ═══════════════════════════ GRA: Drezdenko kontra Chybice (automat 5×5, 15 linii, RTP ≈ 96%) ═══════════════════════════
--- Bitka żuli. Gracz wybiera stronę: DREZDENKO (Mietek – częstsze dzikie ×2–×10) albo CHYBICE (Rysiek – rzadsze dzikie do ×100).
--- Dzikie (bębny 2–4) zastępują symbole; mnożniki dzikich na jednej linii się sumują.
--- 3+ symbole BITKA = 10 darmowych spinów (+5 za kolejne 3+). Drezdenko: więcej i mocniejszych dzikich.
--- Chybice: dzikie zostają na planszy do końca bonusu. Kupno bonusu: 100× stawki. Maks. wygrana 10 000×.
+-- Bitka żuli. Na bębnach 2–4 może wypaść BĘBEN ŻULA (Mietek z Drezdenka albo Rysiek z Chybic) – cały bęben jest dziki
+-- i ma mnożnik. Gdy w spinie są bębny obu żuli, jest WALKA: zwycięzca zabiera wszystkie mnożniki (suma trafia na jego
+-- pierwszy bęben), bębny przegranego zostają dzikie bez mnożnika. Zawodnik wybranej strony wygrywa w 60% walk.
+-- Strony: DREZDENKO – częstsze bębny, mnożniki ×2–×10 (w bonusie do ×25); CHYBICE – rzadsze, do ×100, w bonusie bębny zostają.
+-- 3+ znaki BITKA = 10 darmowych spinów (+5 za kolejne 3+). Kupno bonusu: 100× stawki. Maks. wygrana 10 000×.
 
 /** Wypłaty (× stawka całkowita) za 3, 4 i 5 symboli na linii. */
 create or replace function kasyno.nv_pay() returns jsonb
@@ -1129,53 +1130,82 @@ language sql immutable set search_path = '' as $$
                [3,2,1,2,3],[2,1,0,1,2],[2,3,4,3,2],[1,2,1,2,1],[3,2,3,2,3],[0,0,2,4,4],[4,4,2,0,0]]
 $$;
 
-/** Symbol na pole (wagi ×100). Dzikie tylko na bębnach 2–4 (reel 1..3). */
-create or replace function kasyno.nv_cell(reel int, fs boolean, side text) returns text
+drop function if exists kasyno.nv_cell(int, boolean, text);
+/** Zwykły symbol na pole (wagi ×100). */
+create or replace function kasyno.nv_cell() returns text
 language plpgsql volatile set search_path = '' as $$
 declare
-  syms text[] := array['h1','h2','h3','h4','l1','l2','l3','l4','S','W'];
-  w int[] := array[300,400,500,600,800,900,1000,1100,75,
-    case when reel between 1 and 3 then
-      case when side = 'drezdenko' then (case when fs then 1360 else 245 end) else (case when fs then 148 else 92 end) end
-    else 0 end];
-  mv int[]; mw int[]; t int := 0; r int; i int; j int;
+  syms text[] := array['h1','h2','h3','h4','l1','l2','l3','l4','S'];
+  w int[] := array[300,400,500,600,800,900,1000,1100,75];
+  r int := kasyno.rand_int(5675); i int;
 begin
-  for i in 1..10 loop t := t + w[i]; end loop;
-  r := kasyno.rand_int(t);
-  for i in 1..10 loop
-    if r < w[i] then
-      if syms[i] <> 'W' then return syms[i]; end if;
-      if side = 'drezdenko' then
-        if fs then mv := array[2,3,5,10,25]; mw := array[25,25,22,18,10];
-        else mv := array[2,3,4,5,10]; mw := array[40,25,15,12,8]; end if;
-      else mv := array[2,5,10,25,50,100]; mw := array[40,25,18,10,5,2]; end if;
-      t := 0; for j in 1..cardinality(mw) loop t := t + mw[j]; end loop;
-      r := kasyno.rand_int(t);
-      for j in 1..cardinality(mw) loop
-        if r < mw[j] then return 'W' || mv[j]; end if;
-        r := r - mw[j];
-      end loop;
-      return 'W2';
-    end if;
+  for i in 1..9 loop
+    if r < w[i] then return syms[i]; end if;
     r := r - w[i];
   end loop;
   return 'l4';
 end $$;
 
-/** Jeden spin. Siatka 25 pól: indeks = bęben*5 + wiersz. sticky – dzikie z poprzednich spinów (Chybice w bonusie). */
+/** Czy na bębnie wypada żul: null albo 'D'/'C' + mnożnik (np. 'D3'). Szanse ×10000 zależą od strony gracza. */
+create or replace function kasyno.nv_hero(fs boolean, side text) returns text
+language plpgsql volatile set search_path = '' as $$
+declare p int; mv int[]; mw int[]; t int := 0; r int; i int;
+begin
+  p := case when side = 'drezdenko' then (case when fs then 1950 else 410 end) else (case when fs then 260 else 158 end) end;
+  if kasyno.rand_int(10000) >= p then return null; end if;
+  if side = 'drezdenko' then
+    if fs then mv := array[2,3,5,10,25]; mw := array[25,25,22,18,10];
+    else mv := array[2,3,4,5,10]; mw := array[40,25,15,12,8]; end if;
+  else mv := array[2,5,10,25,50,100]; mw := array[40,25,18,10,5,2]; end if;
+  for i in 1..cardinality(mw) loop t := t + mw[i]; end loop;
+  r := kasyno.rand_int(t);
+  for i in 1..cardinality(mw) loop
+    if r < mw[i] then return (case when kasyno.rand_int(2) = 0 then 'D' else 'C' end) || mv[i]; end if;
+    r := r - mw[i];
+  end loop;
+  return 'D2';
+end $$;
+
+drop function if exists kasyno.nv_spin(boolean, text, text[]);
+/** Jeden spin. Siatka 25 pól: indeks = bęben*5 + wiersz; pola bębna żula = 'W'.
+    sticky – bębny żuli z poprzednich spinów (Chybice w bonusie), tablica 5 elementów. */
 create or replace function kasyno.nv_spin(fs boolean, side text, sticky text[] default null) returns jsonb
 language plpgsql volatile set search_path = '' as $$
 declare
   pay jsonb := kasyno.nv_pay(); lines int[] := kasyno.nv_lines();
+  heroes text[] := array[null, null, null, null, null]::text[]; fin int[] := array[0,0,0,0,0];
   g text[] := '{}'; reel int; row_ int; li int; s0 text; s text; n int; m int; x numeric := 0; lx numeric;
-  wins jsonb := '[]'; cells int[]; sc int := 0;
+  wins jsonb := '[]'; cells int[]; sc int := 0; hj jsonb := '[]'; battle jsonb := null;
+  hasD boolean := false; hasC boolean := false; mine text; winner text; total int := 0; wreel int;
 begin
   for reel in 0..4 loop
+    if reel between 1 and 3 then
+      if sticky is not null and sticky[reel + 1] is not null then heroes[reel + 1] := sticky[reel + 1];
+      else heroes[reel + 1] := kasyno.nv_hero(fs, side); end if;
+    end if;
     for row_ in 0..4 loop
-      if sticky is not null and sticky[reel * 5 + row_ + 1] is not null then g := g || sticky[reel * 5 + row_ + 1];
-      else g := g || kasyno.nv_cell(reel, fs, side); end if;
+      g := g || case when heroes[reel + 1] is not null then 'W' else kasyno.nv_cell() end;
     end loop;
+    if heroes[reel + 1] is not null then
+      fin[reel + 1] := substr(heroes[reel + 1], 2)::int;
+      total := total + fin[reel + 1];
+      if left(heroes[reel + 1], 1) = 'D' then hasD := true; else hasC := true; end if;
+      hj := hj || jsonb_build_object('reel', reel, 'who', left(heroes[reel + 1], 1), 'mult', fin[reel + 1]);
+    end if;
   end loop;
+  -- walka mnożników
+  if hasD and hasC then
+    mine := case when side = 'drezdenko' then 'D' else 'C' end;
+    winner := case when kasyno.rand_int(100) < 60 then mine else (case when mine = 'D' then 'C' else 'D' end) end;
+    for reel in 1..3 loop
+      if heroes[reel + 1] is not null then
+        if wreel is null and left(heroes[reel + 1], 1) = winner then wreel := reel; end if;
+        fin[reel + 1] := 0;
+      end if;
+    end loop;
+    fin[wreel + 1] := total;
+    battle := jsonb_build_object('winner', winner, 'total', total, 'reel', wreel);
+  end if;
   for li in 1..15 loop
     s0 := g[lines[li][1] + 1];
     continue when not (pay ? s0);
@@ -1183,7 +1213,7 @@ begin
     for reel in 1..4 loop
       s := g[reel * 5 + lines[li][reel + 1] + 1];
       if s = s0 then n := n + 1;
-      elsif left(s, 1) = 'W' then n := n + 1; m := m + substr(s, 2)::int;
+      elsif s = 'W' then n := n + 1; m := m + fin[reel + 1];
       else exit; end if;
       cells := cells || (reel * 5 + lines[li][reel + 1]);
     end loop;
@@ -1194,7 +1224,8 @@ begin
     end if;
   end loop;
   for li in 1..25 loop if g[li] = 'S' then sc := sc + 1; end if; end loop;
-  return jsonb_build_object('grid', to_jsonb(g), 'wins', wins, 'x', x, 'sc', sc);
+  return jsonb_build_object('grid', to_jsonb(g), 'heroes', hj, 'battle', battle, 'final', to_jsonb(fin),
+    'stickyOut', to_jsonb(heroes), 'wins', wins, 'x', x, 'sc', sc);
 end $$;
 
 create or replace function public.dk_nvp_spin(p_token text default null, p_amount numeric default null,
@@ -1206,7 +1237,7 @@ declare
   buy boolean := coalesce(p_buy, false);
   side text := p_side;
   cost bigint; base jsonb; sp jsonb; fs jsonb := '[]'; tot numeric := 0; bx numeric := 0; scx numeric := 0; fsx numeric := 0;
-  left_ int := 0; nfs int := 0; sticky text[]; i int; capped boolean := false; payout bigint; nsc int;
+  left_ int := 0; nfs int := 0; sticky text[]; i int; capped boolean := false; payout bigint; nsc int; nbattles int := 0;
   cap constant numeric := 10000;
 begin
   if side is null or side not in ('drezdenko', 'chybice') then perform kasyno.fail('Wybierz stronę: Drezdenko albo Chybice'); end if;
@@ -1219,19 +1250,21 @@ begin
     nsc := (base->>'sc')::int;
     scx := case when nsc >= 5 then 20 when nsc = 4 then 5 when nsc = 3 then 2 else 0 end;
     tot := bx + scx;
+    if base->'battle' <> 'null'::jsonb then nbattles := 1; end if;
     if nsc >= 3 then left_ := 10; end if;
   else
     left_ := 10;
   end if;
-  if left_ > 0 and side = 'chybice' then sticky := array_fill(null::text, array[25]); end if;
+  if left_ > 0 and side = 'chybice' then sticky := array[null, null, null, null, null]::text[]; end if;
   while left_ > 0 and tot < cap loop
     left_ := left_ - 1; nfs := nfs + 1;
     sp := kasyno.nv_spin(true, side, sticky);
     if sticky is not null then
-      for i in 1..25 loop
-        if left(sp->'grid'->>(i - 1), 1) = 'W' then sticky[i] := sp->'grid'->>(i - 1); end if;
+      for i in 1..5 loop
+        if sp->'stickyOut'->>(i - 1) is not null then sticky[i] := sp->'stickyOut'->>(i - 1); end if;
       end loop;
     end if;
+    if sp->'battle' <> 'null'::jsonb then nbattles := nbattles + 1; end if;
     if (sp->>'sc')::int >= 3 then left_ := left_ + 5; end if;
     fsx := fsx + (sp->>'x')::numeric; tot := tot + (sp->>'x')::numeric;
     fs := fs || (sp || jsonb_build_object('left', left_, 'retrig', (sp->>'sc')::int >= 3, 'sumX', fsx));
@@ -1239,7 +1272,8 @@ begin
   if tot >= cap then tot := cap; capped := true; end if;
   payout := floor(bet * tot);
   perform kasyno.pay_win(u.id, payout, 'nvp');
-  perform kasyno.record_bet(u.id, 'nvp', cost, payout, jsonb_build_object('side', side, 'buy', buy, 'x', tot, 'freeSpins', nfs, 'capped', capped));
+  perform kasyno.record_bet(u.id, 'nvp', cost, payout, jsonb_build_object('side', side, 'buy', buy, 'x', tot, 'freeSpins', nfs,
+    'battles', nbattles, 'capped', capped));
   return jsonb_build_object('side', side, 'bet', bet, 'cost', cost, 'buy', buy, 'base', base, 'baseX', bx, 'scatterX', scx,
     'free', fs, 'freeX', fsx, 'totalX', tot, 'capped', capped, 'payout', payout, 'user', kasyno.user_json(u.id));
 end $$;

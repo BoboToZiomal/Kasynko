@@ -10,8 +10,8 @@
   const PAY = { h1: [1.25, 3.75, 12.5], h2: [1, 2.5, 7.5], h3: [0.75, 1.9, 5], h4: [0.6, 1.5, 3.75], l1: [0.4, 0.75, 1.9], l2: [0.3, 0.6, 1.5], l3: [0.25, 0.5, 1.25], l4: [0.2, 0.4, 1] };
   const NAMES = { h1: 'Złoty kufel', h2: 'Autobus PKS', h3: 'Składak', h4: 'Wózek z marketu', l1: 'Klapek', l2: 'Ławka', l3: 'Reklamówka', l4: 'Skarpeta' };
   const SIDES = {
-    drezdenko: { name: 'Drezdenko', hero: 'Mietek z Drezdenka', desc: 'Częstsze dzikie ×2–×10. W bonusie jeszcze więcej dzikich, do ×25.' },
-    chybice: { name: 'Chybice', hero: 'Rysiek z Chybic', desc: 'Rzadsze dzikie, ale do ×100. W bonusie dzikie zostają do końca.' },
+    drezdenko: { name: 'Drezdenko', hero: 'Mietek z Drezdenka', desc: 'Częstsze bębny żuli ×2–×10. W bonusie dużo więcej, do ×25.' },
+    chybice: { name: 'Chybice', hero: 'Rysiek z Chybic', desc: 'Rzadsze bębny żuli, ale do ×100. W bonusie zostają do końca.' },
   };
   const OTHER = { drezdenko: 'chybice', chybice: 'drezdenko' };
 
@@ -60,23 +60,9 @@
       <text x="50" y="47" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="24" fill="#1a1a1a">BITKA</text>
       <path d="M14 70l14-8M86 70l-14-8" stroke="#d4142e" stroke-width="5" stroke-linecap="round"/><path d="M20 82l-6-12 12 2zM80 82l6-12-12 2z" fill="#d4142e"/></svg>`,
   };
-  /** Dziki: twarz zawodnika wybranej strony z mnożnikiem. */
-  function wildSvg(side, v) {
-    const dz = side === 'drezdenko';
-    const face = dz
-      ? `<circle cx="50" cy="50" r="25" fill="#f1b48c" stroke="#3a2a1a" stroke-width="2.5"/><path d="M26 44q24-26 48 0z" fill="#4a3a2a" stroke="#1d150c" stroke-width="2"/><path d="M22 44h56" stroke="#1d150c" stroke-width="4" stroke-linecap="round"/>
-         <path d="M38 50l7 3M62 50l-7 3" stroke="#111" stroke-width="3" stroke-linecap="round"/><circle cx="42" cy="56" r="2.6" fill="#111"/><circle cx="58" cy="56" r="2.6" fill="#111"/>
-         <path d="M28 60q22 18 44 0q-4 12-22 14q-18-2-22-14z" fill="#8a7a6a" opacity=".55"/><path d="M42 66q8-4 16 0" stroke="#5a1b10" stroke-width="3" fill="none"/>`
-      : `<circle cx="50" cy="52" r="25" fill="#f1b48c" stroke="#3a2a1a" stroke-width="2.5"/><path d="M22 46q0-26 28-26t28 26l-6 4H28z" fill="#7a5a3a" stroke="#2a1a0a" stroke-width="2"/>
-         <path d="M20 46l-4 14 10-4M80 46l4 14-10-4" fill="#7a5a3a" stroke="#2a1a0a" stroke-width="2"/><path d="M30 30h40" stroke="#5a3a1a" stroke-width="3"/>
-         <circle cx="42" cy="56" r="2.6" fill="#111"/><circle cx="58" cy="56" r="2.6" fill="#111"/><path d="M36 50l8 2M64 50l-8 2" stroke="#111" stroke-width="3" stroke-linecap="round"/>
-         <path d="M34 66q8-8 16-2 8-6 16 2-8 2-16-2-8 4-16 2z" fill="#5a3a1a"/>`;
-    return `<svg viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="16" fill="${dz ? '#1f6a3a' : '#a8461a'}" stroke="${dz ? '#9be27a' : '#ffb23d'}" stroke-width="4"/>
-      ${face}<rect x="26" y="78" width="48" height="18" rx="9" fill="#ffd23d" stroke="#1a0a10" stroke-width="2"/>
-      <text x="50" y="92" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="15" fill="#1a0a10">×${v}</text></svg>`;
-  }
   let curSide = 'drezdenko';
-  const symHtml = (s) => (s[0] === 'W' ? wildSvg(curSide, +s.slice(1)) : SYM[s] || '');
+  const symHtml = (s) => (s === 'W' ? '' : SYM[s] || '');
+  const SIDE_OF = { D: 'drezdenko', C: 'chybice' };
   const NORM = Object.keys(PAY);
   const randSym = () => NORM[Math.floor(Math.random() * NORM.length)];
 
@@ -126,7 +112,7 @@
           <button class="btn btn-block nv-buy" id="nv-buy">Kup bitkę <span id="nv-buycost"></span></button>
           <label class="check"><input type="checkbox" id="nv-fast"> Szybkie animacje</label>
           <div class="stat-pill hidden" id="nv-autostat"><span class="muted">Auto</span><span id="nv-autoinfo"></span></div>
-          <p class="dim" style="font-size:13px;margin:0">Wybierz, za kim stoisz. 15 linii, wygrana za 3+ takie same symbole od lewej. Dzikie (na bębnach 2–4) zastępują symbole, a ich mnożniki na jednej linii się sumują – przy każdym Twój zawodnik rzuca klapkiem.
+          <p class="dim" style="font-size:13px;margin:0">Wybierz, za kim stoisz. 15 linii, wygrana za 3+ takie same symbole od lewej. Na bębnach 2–4 może wypaść <b>żul na cały bęben</b> – bęben jest dziki i ma mnożnik. Gdy w spinie są obaj żule, jest <b>walka mnożników</b>: zwycięzca zabiera mnożniki przeciwnika (Twój zawodnik wygrywa częściej).
             3+ znaki <b>BITKA</b> = 10 darmowych spinów (kolejne 3+ = +5). Bitkę można kupić za 100× stawki. Zwrot ≈ 95–97%, maks. wygrana 10 000×.</p>
         </div>
         <div class="game-stage nv-stage" id="nv-stage">
@@ -153,6 +139,7 @@
     fast.checked = G.store.get('nvp.fast', false);
     fast.onchange = () => G.store.set('nvp.fast', fast.checked);
     let alive = true, busy = false, mode = 'manual', auto = null, grid = Array.from({ length: 25 }, randSym), sticky = null;
+    let heroes = [null, null, null, null, null];   // bębny żuli: {who, mult} (mult = to, co aktualnie widać)
     const timers = [];
     onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); });
     const T = (ms) => (fast.checked ? ms * 0.45 : ms);
@@ -170,22 +157,31 @@
     $$('.nv-side', view).forEach((b) => (b.onclick = () => { if (!busy && !auto) { setSide(b.dataset.s); Sound.play('click'); } }));
 
     // ── bębny ──
-    function draw(g) {
+    const heroReel = (r, h, stay) => `<div class="nv-heroreel ${SIDE_OF[h.who]}${stay ? ' stay' : ''}${sticky && sticky[r] ? ' sticky' : ''}" data-r="${r}">
+        <div class="nv-hr-badge${h.mult ? '' : ' zero'}">×<b>${h.mult}</b></div>${hero(SIDE_OF[h.who])}<div class="nv-hr-name">${h.who === 'D' ? 'Mietek' : 'Rysiek'}</div></div>`;
+    function draw(g, stayReels = []) {
       grid = g;
-      gridEl.innerHTML = [0, 1, 2, 3, 4].map((r) => `<div class="nv-reel"><div class="nv-strip">${g.slice(r * 5, r * 5 + 5).map((s, k) => `<div class="nv-cell${s[0] === 'W' ? ' w' : s === 'S' ? ' s' : ''}${sticky && sticky[r * 5 + k] ? ' sticky' : ''}" data-i="${r * 5 + k}">${symHtml(s)}</div>`).join('')}</div></div>`).join('');
+      gridEl.innerHTML = [0, 1, 2, 3, 4].map((r) => `<div class="nv-reel" data-r="${r}"><div class="nv-strip">${g.slice(r * 5, r * 5 + 5).map((s, k) => `<div class="nv-cell${s === 'S' ? ' s' : ''}" data-i="${r * 5 + k}">${symHtml(s)}</div>`).join('')}</div>
+        ${heroes[r] ? heroReel(r, heroes[r], stayReels.includes(r)) : ''}</div>`).join('');
     }
     const cellsAll = () => $$('.nv-cell', gridEl);
-    async function spinReels(g) {
+    const heroEl = (r) => $(`.nv-heroreel[data-r="${r}"]`, gridEl);
+    /** Kręcenie. Bębny z lepkim żulem (Chybice w bonusie) stoją w miejscu. */
+    async function spinReels(g, newHeroes) {
       linesEl.innerHTML = '';
+      const keep = [0, 1, 2, 3, 4].filter((r) => sticky && sticky[r] && heroes[r]);
       const reels = $$('.nv-reel', gridEl);
       const h = gridEl.clientHeight / 5;
       let maxT = 0;
       reels.forEach((reel, r) => {
+        if (keep.includes(r)) return;
+        const ov = $('.nv-heroreel', reel);
+        if (ov) ov.outerHTML = '';
         const strip = $('.nv-strip', reel);
-        const cur = g.slice(r * 5, r * 5 + 5);
+        const cur = newHeroes[r] ? Array(5).fill('W') : g.slice(r * 5, r * 5 + 5);
         const fill = Array.from({ length: (fast.checked ? 6 : 12) + r * (fast.checked ? 2 : 4) }, randSym);
         const all = [...cur, ...fill, ...grid.slice(r * 5, r * 5 + 5)];
-        strip.innerHTML = all.map((s, k) => `<div class="nv-cell${s[0] === 'W' ? ' w' : s === 'S' ? ' s' : ''}${k < 5 && sticky && sticky[r * 5 + k] ? ' sticky' : ''}">${symHtml(s)}</div>`).join('');
+        strip.innerHTML = all.map((s) => `<div class="nv-cell">${symHtml(s)}</div>`).join('');
         strip.style.transition = 'none';
         strip.style.transform = `translateY(-${(all.length - 5) * h}px)`;
         void strip.offsetHeight;
@@ -196,25 +192,27 @@
         timers.push(setTimeout(() => { if (alive) Sound.play('reelStop'); }, dur - 60));
       });
       await new Promise((res) => timers.push(setTimeout(res, maxT + 80)));
-      draw(g);
+      const fresh = newHeroes.some((x, r) => x && !keep.includes(r));
+      heroes = newHeroes.map((x) => (x ? { ...x } : null));
+      draw(g, keep);
+      if (fresh) { Sound.play('launch'); await wait(650); }
     }
     function lineSvg(w, k) {
       const pts = LINES[w.line - 1].map((row, reel) => `${reel * 100 + 50},${row * 100 + 50}`).join(' ');
       const col = ['#ffd23d', '#4cd964', '#ff5a8a', '#5ab4ff', '#c38bff'][k % 5];
       return `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>`;
     }
-    /** Rzut klapkiem: zawodnik wybranej strony rzuca, przeciwnik obrywa. */
-    async function strike(mult) {
-      const h = $(`#nv-h-${curSide}`), o = $(`#nv-h-${OTHER[curSide]}`);
-      h.classList.remove('strike'); o.classList.remove('hit'); void h.offsetWidth;
-      h.classList.add('strike');
+    /** Rzut klapkiem od zawodnika strony `from` w element `target` (domyślnie w przeciwnika). */
+    async function throwAt(from, target) {
+      const h = $(`#nv-h-${from}`), o = target || $(`#nv-h-${OTHER[from]}`);
+      h.classList.remove('strike'); void h.offsetWidth; h.classList.add('strike');
       const a = arena.getBoundingClientRect(), hr = h.getBoundingClientRect(), orr = o.getBoundingClientRect();
       const shot = document.createElement('div');
       shot.className = 'nv-shot';
-      shot.innerHTML = flipflop(curSide);
+      shot.innerHTML = flipflop(from);
       arena.appendChild(shot);
       const x0 = hr.left + hr.width / 2 - a.left, y0 = hr.top + hr.height * 0.25 - a.top;
-      const x1 = orr.left + orr.width / 2 - a.left, y1 = orr.top + orr.height * 0.25 - a.top;
+      const x1 = orr.left + orr.width / 2 - a.left, y1 = orr.top + Math.min(orr.height * 0.25, 60) - a.top;
       const dir = x1 > x0 ? 1 : -1;
       shot.animate([
         { transform: `translate(${x0}px, ${y0}px) rotate(0deg)` },
@@ -223,10 +221,52 @@
       ], { duration: T(480), easing: 'ease-in' });
       Sound.play('click');
       await wait(470);
-      shot.remove();
-      o.classList.add('hit');
-      Sound.play('punch', mult);
-      await wait(320);
+      shot.outerHTML = '';
+      o.classList.remove('hit'); void o.offsetWidth; o.classList.add('hit');
+    }
+    /** WALKA MNOŻNIKÓW: zwycięzca zabiera mnożniki przegranych bębnów. */
+    async function fight(sp) {
+      const b = sp.battle, win = SIDE_OF[b.winner];
+      const banner = document.createElement('div');
+      banner.className = 'nv-banner';
+      banner.innerHTML = 'WALKA MNOŻNIKÓW!';
+      $('.nv-gridwrap', view).appendChild(banner);
+      Sound.play('countdown'); Sound.later(250, 'countdown');
+      await wait(1100);
+      const wEl = heroEl(b.reel);
+      let shown = heroes[b.reel].mult;
+      // rzuty: każdy przeciwnik dostaje klapkiem, jego mnożnik leci do zwycięzcy
+      for (const hr of sp.heroes) {
+        if (!alive) return;
+        if (hr.reel === b.reel) continue;
+        const el = heroEl(hr.reel);
+        if (!el) continue;
+        const loser = SIDE_OF[hr.who] !== win;
+        await throwAt(loser ? win : OTHER[win], el);
+        const badge = $('.nv-hr-badge', el), wBadge = $('.nv-hr-badge', wEl);
+        const br = badge.getBoundingClientRect(), wr = wBadge.getBoundingClientRect();
+        const fly = badge.cloneNode(true);
+        fly.className = 'nv-hr-badge nv-fly';
+        fly.style.left = br.left + 'px'; fly.style.top = br.top + 'px';
+        document.body.appendChild(fly);
+        fly.animate([{ transform: 'translate(0,0) scale(1)' }, { transform: `translate(${wr.left - br.left}px, ${wr.top - br.top}px) scale(1.3)` }],
+          { duration: T(420), easing: 'cubic-bezier(.5,0,.3,1)' });
+        badge.classList.add('zero'); $('b', badge).textContent = '0';
+        heroes[hr.reel].mult = 0;
+        await wait(420);
+        fly.outerHTML = '';
+        shown += hr.mult;
+        heroes[b.reel].mult = shown;
+        $('b', wBadge).textContent = shown;
+        wBadge.classList.remove('pump'); void wBadge.offsetWidth; wBadge.classList.add('pump');
+        Sound.play('punch', hr.mult);
+        await wait(380);
+      }
+      wEl.classList.add('champ');
+      banner.innerHTML = `${win === 'drezdenko' ? 'Mietek' : 'Rysiek'} wygrywa – <b>×${b.total}</b>!`;
+      Sound.play(win === curSide ? 'win' : 'push');
+      await wait(1200);
+      banner.outerHTML = '';
     }
     /** Pokazuje wygrane linie spinu. Zwraca wygraną (× stawka). */
     async function showWins(sp, bet) {
@@ -236,20 +276,28 @@
       cellsAll().forEach((c) => c.classList.toggle('win', winCells.has(+c.dataset.i)));
       Sound.play(sp.x >= 5 ? 'win' : 'gem', 4);
       const mults = sp.wins.filter((w) => w.mult > 0);
-      for (const w of mults) {
+      const reelsHit = new Set(mults.flatMap((w) => w.cells.map((c) => Math.floor(c / 5)).filter((r) => heroes[r] && heroes[r].mult)));
+      for (const r of reelsHit) {
         if (!alive) return 0;
-        cellsAll().forEach((c) => { if (w.cells.includes(+c.dataset.i) && grid[+c.dataset.i][0] === 'W') { c.classList.remove('boom'); void c.offsetWidth; c.classList.add('boom'); } });
-        winEl.innerHTML = `<span class="zl-wsum">Linia ${w.line}: ${w.n}× ${esc(NAMES[w.s])} × <b class="gold">${w.mult}</b> = <b>${fmt(Math.floor(bet * w.x))} ŻK</b></span>`;
-        await strike(w.mult);
+        const el = heroEl(r);
+        if (el) { el.classList.remove('boom'); void el.offsetWidth; el.classList.add('boom'); }
+        const best = mults.filter((w) => w.cells.some((c) => Math.floor(c / 5) === r)).sort((a, b) => b.x - a.x)[0];
+        winEl.innerHTML = `<span class="zl-wsum">Linia ${best.line}: ${best.n}× ${esc(NAMES[best.s])} × <b class="gold">${best.mult}</b> = <b>${fmt(Math.floor(bet * best.x))} ŻK</b></span>`;
+        await throwAt(SIDE_OF[heroes[r].who]);
+        Sound.play('punch', best.mult);
+        await wait(250);
       }
       winEl.innerHTML = `<span class="zl-wsum">${sp.wins.length} ${sp.wins.length === 1 ? 'linia' : sp.wins.length < 5 ? 'linie' : 'linii'}: <b>${fmt(Math.floor(bet * sp.x))} ŻK</b></span>`;
-      await wait(mults.length ? 600 : 900);
+      await wait(reelsHit.size ? 600 : 900);
       return sp.x;
     }
     function overlay(html, cls = '') { over.className = `zl-over ${cls}`; over.innerHTML = html; }
     const hideOver = () => { over.className = 'zl-over hidden'; };
     const setChip = (id, v) => { $(id).classList.toggle('hidden', v === null); if (v !== null) $(id + ' b').innerHTML = v; };
     const bigTitle = (x) => (x >= 100 ? (curSide === 'drezdenko' ? 'LEGENDA DREZDENKA!' : 'LEGENDA CHYBIC!') : x >= 50 ? 'WIELKA BITKA!' : x >= 20 ? 'NIEZŁE STARCIE!' : '');
+
+    /** Bębny żuli spinu: mnożniki sprzed walki (walkę pokazuje animacja). */
+    const heroesOf = (sp) => { const h = [null, null, null, null, null]; (sp.heroes || []).forEach((x) => { h[x.reel] = { who: x.who, mult: x.mult }; }); return h; };
 
     async function play(buy) {
       const bet = getBet();
@@ -262,7 +310,8 @@
       sticky = null;
       Sound.play(buy ? 'bonus' : 'reelStart');
       if (r.base) {
-        await spinReels(r.base.grid);
+        await spinReels(r.base.grid, heroesOf(r.base));
+        if (r.base.battle) await fight(r.base);
         await showWins(r.base, r.bet);
         if (r.scatterX) {
           cellsAll().forEach((c) => c.classList.toggle('win', grid[+c.dataset.i] === 'S'));
@@ -273,15 +322,16 @@
       if (r.free.length) {
         Sound.play('bigwin');
         overlay(`<div class="zl-ov-t">BITKA!</div><div>${buy ? 'Kupiona bitka' : 'Drezdenko i Chybice wychodzą na ubitą ziemię'} – <b>10 darmowych spinów</b></div>
-          <small>${curSide === 'drezdenko' ? 'Drezdenko: więcej dzikich, mnożniki do ×25' : 'Chybice: dzikie zostają na planszy do końca bitki'}</small>`, 'intro');
+          <small>${curSide === 'drezdenko' ? 'Drezdenko: dużo więcej bębnów żuli, mnożniki do ×25' : 'Chybice: bębny żuli zostają na planszy do końca bitki'}</small>`, 'intro');
         await wait(2200); hideOver();
-        if (curSide === 'chybice') sticky = new Array(25).fill(null);
+        if (curSide === 'chybice') sticky = [null, null, null, null, null];
         for (let k = 0; k < r.free.length; k++) {
           if (!alive) return null;
           const sp = r.free[k];
           setChip('#nv-fs', `${k + 1} / ${k + 1 + sp.left}`);
-          await spinReels(sp.grid);
-          if (sticky) { sp.grid.forEach((s, i) => { if (s[0] === 'W') sticky[i] = s; }); draw(sp.grid); }
+          await spinReels(sp.grid, heroesOf(sp));
+          if (sticky) { sp.stickyOut.forEach((x, i) => { if (x) sticky[i] = x; }); draw(sp.grid, [0, 1, 2, 3, 4]); }
+          if (sp.battle) await fight(sp);
           await showWins(sp, r.bet);
           if (!sp.wins.length) winEl.innerHTML = '<span class="dim">Pudło – bitka trwa</span>';
           setChip('#nv-sum', `${fmt(Math.floor(r.bet * sp.sumX))} ŻK`);
@@ -291,7 +341,7 @@
         overlay(`<div class="zl-ov-t">KONIEC BITKI</div><div>Wygrana z bonusu: <b>${fmt(Math.floor(r.bet * r.freeX))} ŻK</b></div>`, 'outro');
         await wait(2000); hideOver();
         setChip('#nv-fs', null); setChip('#nv-sum', null);
-        sticky = null; draw(grid);
+        sticky = null; draw(grid, [0, 1, 2, 3, 4]);
       }
       setUser(r.user);
       const title = bigTitle(r.totalX);
