@@ -371,7 +371,7 @@ end $$;
 -- Gry z osobnymi limitami stawek (klucz → nazwa do komunikatów).
 create or replace function kasyno.game_names() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Niebo kontra Piekło"}'::jsonb
+  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice"}'::jsonb
 $$;
 
 /** Obowiązujące limity stawki w grze: własne ustawienie gry albo limit globalny. */
@@ -1109,11 +1109,11 @@ begin
     'free', fs, 'freeX', fsx, 'totalX', tot, 'capped', capped, 'payout', payout, 'user', kasyno.user_json(u.id));
 end $$;
 
--- ═══════════════════════════ GRA: Niebo kontra Piekło (automat 5×5, 15 linii, RTP ≈ 96%) ═══════════════════════════
--- Gracz wybiera stronę: NIEBO (Anioł – częstsze dzikie ×2–×10) albo PIEKŁO (Diabeł – rzadsze dzikie do ×100).
+-- ═══════════════════════════ GRA: Drezdenko kontra Chybice (automat 5×5, 15 linii, RTP ≈ 96%) ═══════════════════════════
+-- Bitka żuli. Gracz wybiera stronę: DREZDENKO (Mietek – częstsze dzikie ×2–×10) albo CHYBICE (Rysiek – rzadsze dzikie do ×100).
 -- Dzikie (bębny 2–4) zastępują symbole; mnożniki dzikich na jednej linii się sumują.
--- 3+ symbole BITWA = 10 darmowych spinów (+5 za kolejne 3+). Niebo: więcej i mocniejszych dzikich.
--- Piekło: dzikie zostają na planszy do końca bonusu. Kupno bonusu: 100× stawki. Maks. wygrana 10 000×.
+-- 3+ symbole BITKA = 10 darmowych spinów (+5 za kolejne 3+). Drezdenko: więcej i mocniejszych dzikich.
+-- Chybice: dzikie zostają na planszy do końca bonusu. Kupno bonusu: 100× stawki. Maks. wygrana 10 000×.
 
 /** Wypłaty (× stawka całkowita) za 3, 4 i 5 symboli na linii. */
 create or replace function kasyno.nv_pay() returns jsonb
@@ -1136,7 +1136,7 @@ declare
   syms text[] := array['h1','h2','h3','h4','l1','l2','l3','l4','S','W'];
   w int[] := array[300,400,500,600,800,900,1000,1100,75,
     case when reel between 1 and 3 then
-      case when side = 'heaven' then (case when fs then 1360 else 245 end) else (case when fs then 148 else 92 end) end
+      case when side = 'drezdenko' then (case when fs then 1360 else 245 end) else (case when fs then 148 else 92 end) end
     else 0 end];
   mv int[]; mw int[]; t int := 0; r int; i int; j int;
 begin
@@ -1145,7 +1145,7 @@ begin
   for i in 1..10 loop
     if r < w[i] then
       if syms[i] <> 'W' then return syms[i]; end if;
-      if side = 'heaven' then
+      if side = 'drezdenko' then
         if fs then mv := array[2,3,5,10,25]; mw := array[25,25,22,18,10];
         else mv := array[2,3,4,5,10]; mw := array[40,25,15,12,8]; end if;
       else mv := array[2,5,10,25,50,100]; mw := array[40,25,18,10,5,2]; end if;
@@ -1162,7 +1162,7 @@ begin
   return 'l4';
 end $$;
 
-/** Jeden spin. Siatka 25 pól: indeks = bęben*5 + wiersz. sticky – dzikie z poprzednich spinów (Piekło w bonusie). */
+/** Jeden spin. Siatka 25 pól: indeks = bęben*5 + wiersz. sticky – dzikie z poprzednich spinów (Chybice w bonusie). */
 create or replace function kasyno.nv_spin(fs boolean, side text, sticky text[] default null) returns jsonb
 language plpgsql volatile set search_path = '' as $$
 declare
@@ -1198,7 +1198,7 @@ begin
 end $$;
 
 create or replace function public.dk_nvp_spin(p_token text default null, p_amount numeric default null,
-  p_side text default 'heaven', p_buy boolean default false)
+  p_side text default 'drezdenko', p_buy boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   u kasyno.users := kasyno.auth(p_token);
@@ -1209,7 +1209,7 @@ declare
   left_ int := 0; nfs int := 0; sticky text[]; i int; capped boolean := false; payout bigint; nsc int;
   cap constant numeric := 10000;
 begin
-  if side is null or side not in ('heaven', 'hell') then perform kasyno.fail('Wybierz stronę: Niebo albo Piekło'); end if;
+  if side is null or side not in ('drezdenko', 'chybice') then perform kasyno.fail('Wybierz stronę: Drezdenko albo Chybice'); end if;
   perform kasyno.validate_stake(bet, 'nvp');
   cost := case when buy then bet * 100 else bet end;
   perform kasyno.take_bet(u.id, cost, 'nvp');
@@ -1223,7 +1223,7 @@ begin
   else
     left_ := 10;
   end if;
-  if left_ > 0 and side = 'hell' then sticky := array_fill(null::text, array[25]); end if;
+  if left_ > 0 and side = 'chybice' then sticky := array_fill(null::text, array[25]); end if;
   while left_ > 0 and tot < cap loop
     left_ := left_ - 1; nfs := nfs + 1;
     sp := kasyno.nv_spin(true, side, sticky);

@@ -518,17 +518,14 @@ const App = (() => {
   }
 
   function nvpArt() {
+    const guy = (x, suit, hat) => `<g transform="translate(${x} 50)"><circle cx="0" cy="-6" r="15" fill="#f1b48c" stroke="#3a2a1a" stroke-width="2"/>${hat}
+      <circle cx="-5" cy="-4" r="2" fill="#111"/><circle cx="5" cy="-4" r="2" fill="#111"/><path d="M-6 -10l4 1.5M6 -10l-4 1.5" stroke="#111" stroke-width="2" stroke-linecap="round"/>
+      <path d="M-5 5q5-3 10 0" stroke="#5a1b10" stroke-width="2" fill="none"/><path d="M-12 12h24l6 26h-36z" fill="${suit}" stroke="#111" stroke-width="2"/></g>`;
     return `<svg viewBox="0 0 100 100">
-      <path d="M50 8L36 92h28z" fill="#fff" opacity=".25"/>
-      <g transform="translate(28 50)"><ellipse cx="0" cy="-26" rx="12" ry="4" fill="none" stroke="#ffd76a" stroke-width="3.5"/>
-        <circle cx="0" cy="-6" r="15" fill="#ffe0c4" stroke="#6a5040" stroke-width="2"/><path d="M-15 -10q2-14 15-14t15 14q-6-8-15-8t-15 8z" fill="#ffd76a"/>
-        <circle cx="-5" cy="-4" r="2" fill="#2a3a6a"/><circle cx="5" cy="-4" r="2" fill="#2a3a6a"/><path d="M-5 3q5 4 10 0" stroke="#a3524a" stroke-width="2" fill="none"/>
-        <path d="M-10 12h20l6 26h-32z" fill="#f4f6ff" stroke="#6a7090" stroke-width="2"/></g>
-      <g transform="translate(72 50)"><path d="M-12 -16l-7-14 13 8zM12 -16l7-14-13 8z" fill="#2a0a0a"/>
-        <circle cx="0" cy="-6" r="15" fill="#d4142e" stroke="#3a0610" stroke-width="2"/><path d="M-8 -9l6 2M8 -9l-6 2" stroke="#000" stroke-width="2.5" stroke-linecap="round"/>
-        <circle cx="-4" cy="-3" r="2" fill="#ffd23d"/><circle cx="4" cy="-3" r="2" fill="#ffd23d"/><path d="M-6 4q6 6 12 0" stroke="#000" stroke-width="2" fill="#fff"/>
-        <path d="M-10 12h20l6 26h-32z" fill="#a3101f" stroke="#3a0610" stroke-width="2"/></g>
-      <text x="50" y="58" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="14" fill="#fff" stroke="#1a0a10" stroke-width=".8">VS</text></svg>`;
+      ${guy(26, '#2f8a4a', '<path d="M-14 -14q14-14 28 0z" fill="#4a3a2a" stroke="#1d150c" stroke-width="1.5"/><path d="M-16 -14h32" stroke="#1d150c" stroke-width="3" stroke-linecap="round"/>')}
+      ${guy(74, '#d9731f', '<path d="M-16 -12q0-16 16-16t16 16z" fill="#7a5a3a" stroke="#2a1a0a" stroke-width="1.5"/><path d="M-16 -12l-3 9 6-3M16 -12l3 9-6-3" fill="#7a5a3a"/>')}
+      <g transform="translate(50 24) rotate(30)"><path d="M0 -10c5 0 6 5 6 10s-2 10-6 10-6-5-6-10 1-10 6-10z" fill="#2f6fd6" stroke="#111" stroke-width="1.5"/></g>
+      <text x="50" y="62" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="14" fill="#fff" stroke="#1a0a10" stroke-width=".8">VS</text></svg>`;
   }
 
   function zuleArt() {
@@ -591,7 +588,7 @@ const App = (() => {
     { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'spade' },
     { id: 'blackjack', name: 'Blackjack', sub: 'Solo · 3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
-    { id: 'nvp', name: 'Niebo kontra Piekło', sub: 'Automat · 2 strony', cat: 'slots', bg: 'linear-gradient(120deg,#3d6fd8 0%,#7a3fa8 50%,#d4142e 100%)', art: nvpArt, icon: 'star' },
+    { id: 'nvp', name: 'Drezdenko kontra Chybice', sub: 'Automat · bitka', cat: 'slots', bg: 'linear-gradient(120deg,#2f8a4a 0%,#6a5a2a 50%,#d9731f 100%)', art: nvpArt, icon: 'star' },
     { id: 'zule', name: 'Łódzka Ustawka', sub: 'Automat · kaskady', cat: 'slots', bg: 'linear-gradient(165deg,#ffb23d 0%,#d4142e 50%,#3a0a1e 100%)', art: zuleArt, icon: 'flame' },
     { id: 'plinko', name: 'Plinko', sub: 'Kulka i kołki', cat: 'random', bg: 'linear-gradient(165deg,#ff7a45 0%,#d81b60 52%,#3d0a4f 100%)', art: plinkoArt, icon: 'plinko' },
     { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
@@ -1027,7 +1024,7 @@ const App = (() => {
   function betDesc(b) {
     const d = b.details || {};
     if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
-    if (b.game === 'nvp') return `${d.side === 'hell' ? 'Piekło' : 'Niebo'} · ${String(Math.round(Number(d.x) * 100) / 100).replace('.', ',')}× stawki${d.freeSpins ? ` · bitwa ${d.freeSpins} spinów` : ''}${d.buy ? ' (kupiona)' : ''}`;
+    if (b.game === 'nvp') return `${d.side === 'chybice' ? 'Chybice' : 'Drezdenko'} · ${String(Math.round(Number(d.x) * 100) / 100).replace('.', ',')}× stawki${d.freeSpins ? ` · bitka ${d.freeSpins} spinów` : ''}${d.buy ? ' (kupiona)' : ''}`;
     if (b.game === 'zule') return `${String(Math.round(Number(d.x) * 100) / 100).replace('.', ',')}× stawki${d.freeSpins ? ` · bonus ${d.freeSpins} spinów, mnożnik ×${d.fsMult}` : ''}${d.buy ? ' (kupiony)' : ''}`;
     if (b.game === 'plinko') return `${esc(Games.PLINKO_RISKS[d.risk]?.name ?? d.risk)} · ${d.rows} rzędów · ${Number(d.multiplier).toLocaleString('pl-PL')}×`;
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
