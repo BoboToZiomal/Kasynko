@@ -1218,3 +1218,28 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .board-hint .hint-touch { display: none; }
 @media (hover: none) { .board-hint { display: block; } .board-hint .hint-mouse { display: none; } .board-hint .hint-touch { display: inline; } }
 .board, .board * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* ───────── profil gracza ───────── */
+.plink { font-weight: 700; color: var(--text); text-align: left; padding: 0; }
+.plink:hover, button.chat-u:hover { text-decoration: underline; }
+button.chat-u { padding: 0; font: inherit; font-weight: 800; }
+.pp-head { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
+.pp-ava { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; font-family: Anton, Impact, sans-serif; font-size: 28px;
+  background: linear-gradient(140deg, var(--red), #6b0d3a); color: #fff; flex: none; }
+.pp-name { font-size: 20px; font-weight: 800; }
+.pp-sub { color: var(--muted); font-size: 13px; margin-top: 3px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.pp-sub svg { width: 14px; height: 14px; color: var(--gold); }
+.pp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); display: inline-block; }
+.pp-dot.on { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.pp-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pp-stats > div { background: var(--bg); border-radius: var(--radius); padding: 9px 11px; display: flex; flex-direction: column; gap: 2px; }
+.pp-stats span { color: var(--muted); font-size: 12px; }
+.pp-stats b { font-size: 16px; }
+.pp-big { margin-top: 10px; font-size: 14px; color: var(--muted); }
+.pp-big b { color: var(--green); }
+.pp-sec { margin-top: 16px; }
+.pp-sec h4 { margin: 0 0 8px; font-size: 15px; }
+.pp-games { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.pp-games > div { background: var(--bg); border-radius: 8px; padding: 7px 10px; display: flex; flex-direction: column; }
+.pp-games span { color: var(--muted); font-size: 12px; }
+@media (max-width: 560px) { .pp-stats { grid-template-columns: repeat(2, 1fr); } .pp-games { grid-template-columns: 1fr; } }

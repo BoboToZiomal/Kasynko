@@ -134,6 +134,7 @@ const App = (() => {
     [/^\/admin\/chat\/delete$/, (m, b) => ['dk_admin_chat_delete', { p_id: b.id }]],
     [/^\/challenges$/, () => ['dk_challenges', {}]],
     [/^\/stats$/, () => ['dk_my_stats', {}]],
+    [/^\/profile$/, (m, b) => ['dk_profile', { p_username: b.username }]],
     [/^\/achievements$/, (m, b) => ['dk_achievements', { p_user: b?.user ?? null }]],
     [/^\/fair$/, () => ['dk_fair_state', {}]],
     [/^\/fair\/rotate$/, (m, b) => ['dk_fair_rotate', { p_client: b.client ?? null }]],
@@ -201,7 +202,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state']);
+    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -1022,10 +1023,10 @@ const App = (() => {
       if (!rows.length) html = '<div class="empty">Brak danych — zagraj, żeby trafić do rankingu!</div>';
       else if (tab === 'richest') {
         html = `<table class="tbl"><thead><tr><th>#</th><th>Gracz</th><th class="num">Saldo</th><th class="num">Obrót</th></tr></thead><tbody>
-          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><b>${esc(r.username)}</b></td><td class="num">${amt(r.balance)}</td><td class="num">${amt(r.wagered)}</td></tr>`).join('')}</tbody></table>`;
+          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${esc(r.username)}</button></td><td class="num">${amt(r.balance)}</td><td class="num">${amt(r.wagered)}</td></tr>`).join('')}</tbody></table>`;
       } else {
         html = `<table class="tbl"><thead><tr><th>#</th><th>Gracz</th><th>Gra</th><th class="num">Stawka</th><th class="num">Mnożnik</th><th class="num">Wygrana</th><th>Kiedy</th></tr></thead><tbody>
-          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><b>${esc(r.username)}</b></td><td>${esc(gameName(r.game))}</td>
+          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${esc(r.username)}</button></td><td>${esc(gameName(r.game))}</td>
             <td class="num">${amt(r.bet)}</td><td class="num">${(r.payout / r.bet).toFixed(2)}×</td>
             <td class="num pos">${amt(r.payout)}</td><td class="muted">${ago(r.created_at)}</td></tr>`).join('')}</tbody></table>`;
       }
@@ -1093,6 +1094,7 @@ const App = (() => {
       <div class="section"><div class="section-head"><h2>${I.crown}Postęp VIP</h2></div>${vipCard(u)}</div>
       <div class="section" style="display:flex;gap:10px;flex-wrap:wrap">
         <a class="btn" href="#/stats">${I.list}Statystyki</a>
+        <a class="btn" href="#/player?u=${encodeURIComponent(u.username)}">${I.users}Jak widzą mnie inni</a>
         <button class="btn" id="pf-pass">${I.key}Zmień hasło</button>
         <a class="btn" href="#/history">${I.history}Historia gier</a>
         ${u.isAdmin ? `<a class="btn btn-blue" href="#/admin">${I.shield}Panel admina</a>` : ''}

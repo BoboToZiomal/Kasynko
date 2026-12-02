@@ -2193,7 +2193,8 @@ begin
     'lastResults', kasyno.lr_results(cur.round_id - 1, uid),
     'history', coalesce((select jsonb_agg(h.number order by h.round_id desc) from (
         select round_id, number from kasyno.lr_rounds
-        where round_id < cur.round_id or (round_id = cur.round_id and cur.phase = 'results')
+        where number is not null   -- rundy, w których nikt nie był przy stole, nie mają wylosowanego numeru
+          and (round_id < cur.round_id or (round_id = cur.round_id and cur.phase = 'results'))
         order by round_id desc limit 15) h), '[]'::jsonb),
     'user', case when uid is not null then kasyno.user_json(uid) end);
 end $$;
@@ -3684,6 +3685,32 @@ begin
   update kasyno.fair_seeds set server_seed = kasyno.new_seed(), client_seed = coalesce(cl, encode(extensions.gen_random_bytes(6), 'hex')),
          nonce = 0, created_at = now() where user_id = u.id;
   return public.dk_fair_state(p_token);
+end $$;
+
+-- ═══════════════════════════ PROFIL GRACZA (publiczny) ═══════════════════════════
+/** Profil dowolnego gracza: od kiedy gra, VIP, statystyki, ulubione gry, osiągnięcia i wygrane wyzwania. */
+create or replace function public.dk_profile(p_token text default null, p_username text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare uid bigint := kasyno.session_uid(p_token); t kasyno.users;
+begin
+  select * into t from kasyno.users where lower(username) = lower(btrim(coalesce(p_username, '')));
+  if not found or not t.is_approved then perform kasyno.fail('Nie ma takiego gracza'); end if;
+  return jsonb_build_object(
+    'username', t.username, 'isAdmin', t.is_admin, 'me', coalesce(t.id = uid, false),
+    'createdAt', kasyno.ms(t.created_at), 'lastSeen', kasyno.ms(t.last_seen),
+    'online', t.last_seen > now() - interval '5 minutes',
+    'balance', t.balance, 'wagered', t.wagered, 'won', t.won, 'vip', kasyno.vip(t.wagered),
+    'totals', (select jsonb_build_object('rounds', count(*), 'wins', count(*) filter (where payout > bet),
+                 'bestWin', coalesce(max(payout - bet), 0), 'bestX', coalesce(max(case when bet > 0 then payout::numeric / bet end), 0))
+               from kasyno.bets where user_id = t.id),
+    'games', coalesce((select jsonb_agg(g order by g.rounds desc) from (
+        select game, count(*) rounds, sum(bet) bet, sum(payout) payout,
+               max(case when bet > 0 then round(payout::numeric / bet, 2) end) best_x
+        from kasyno.bets where user_id = t.id group by game order by count(*) desc limit 6) g), '[]'::jsonb),
+    'biggest', (select jsonb_build_object('game', game, 'bet', bet, 'payout', payout, 'at', kasyno.ms(created_at))
+                from kasyno.bets where user_id = t.id and payout > bet order by payout - bet desc, id limit 1),
+    'challengeWins', (select count(*) from kasyno.challenge_awards where user_id = t.id),
+    'achievements', kasyno.ach_json(t.id));
 end $$;
 
 -- ───────────────────────────── uprawnienia ─────────────────────────────
