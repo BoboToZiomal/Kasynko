@@ -974,3 +974,68 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .tok-chip { background: var(--panel-2); border-radius: 99px; padding: 5px 12px; font-size: 13px; color: var(--muted); }
 .tok-chip b { color: var(--gold); margin-left: 4px; }
 @media (max-width: 560px) { .tok-form { grid-template-columns: 1fr 1fr; } .tok-form #m-tok-note { grid-column: 1 / -1; } }
+
+/* ───────── Łódzka Ustawka ───────── */
+.zl-stage { background: radial-gradient(circle at 50% 30%, #3a1420 0%, #1a0f18 55%, var(--bg) 100%); }
+.zl-arena { flex: 1; display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 560px) minmax(90px, 160px); justify-content: center; align-items: end; gap: 12px; padding: 4px 16px 18px; }
+.zl-board { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.zl-title { text-align: center; font-family: Anton, Impact, sans-serif; font-size: 30px; letter-spacing: 1px; color: #ffd23d; text-shadow: 0 3px 0 #8a1b10, 0 0 18px rgba(255,80,40,.45); line-height: 1; }
+.zl-title span { color: #ff3b4f; text-shadow: 0 3px 0 #3a0610, 0 0 18px rgba(255,40,60,.5); }
+.zl-hud { display: flex; justify-content: center; gap: 8px; min-height: 30px; }
+.zl-chip { background: rgba(0,0,0,.45); border-radius: 99px; padding: 5px 14px; font-weight: 700; font-size: 14px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.zl-chip.gold b { color: #ffd23d; }
+.zl-gridwrap { position: relative; border-radius: 16px; padding: 8px; background: linear-gradient(180deg, #5a1a24, #2a0c16); box-shadow: 0 0 0 3px #ffd23d55, 0 12px 30px rgba(0,0,0,.5); }
+.zl-grid { display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(5, 1fr); grid-auto-flow: column; aspect-ratio: 6 / 5; overflow: hidden;
+  border-radius: 10px; background: repeating-linear-gradient(0deg, #6e2a20 0 22px, #5d2219 22px 24px), #6e2a20; background-blend-mode: multiply; }
+.zl-cell { display: grid; place-items: center; padding: 6%; position: relative; }
+.zl-cell svg { width: 100%; height: 100%; filter: drop-shadow(0 3px 2px rgba(0,0,0,.45)); }
+.zl-cell.win { z-index: 1; animation: zlWin .8s ease-in-out infinite alternate; }
+.zl-cell.win::before { content: ''; position: absolute; inset: 4%; border-radius: 12px; background: radial-gradient(circle, rgba(255,215,80,.55), transparent 70%); }
+@keyframes zlWin { from { transform: scale(1); } to { transform: scale(1.12); } }
+.zl-cell.boom { z-index: 2; animation: zlBoom .55s cubic-bezier(.2,1.6,.4,1); }
+@keyframes zlBoom { 0% { transform: scale(1); } 40% { transform: scale(1.6) rotate(-10deg); } 100% { transform: scale(1.05); } }
+.zl-win { min-height: 46px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; font-weight: 700; text-align: center; }
+.zl-wtag { background: rgba(0,0,0,.4); border-radius: 8px; padding: 3px 9px; font-size: 13px; }
+.zl-wtag b { color: var(--green); margin-left: 4px; }
+.zl-wsum { font-size: 17px; }
+.zl-wsum b { color: var(--green); } .zl-wsum b.gold { color: #ffd23d; }
+.zl-fighter { position: relative; display: flex; flex-direction: column; align-items: center; transform-origin: bottom center; }
+.zl-fighter .zl-fsvg { width: 100%; height: auto; overflow: visible; }
+.zl-fighter.right .zl-fsvg { transform: scaleX(-1); }
+.zl-name { font-family: Anton, Impact, sans-serif; font-size: 18px; color: #fff; text-align: center; line-height: 1.05; margin-top: 2px; }
+.zl-name small { display: block; font-family: inherit; font-size: 12px; color: var(--muted); letter-spacing: .5px; }
+.zl-fighter.left .zl-name { color: #ff6b75; } .zl-fighter.right .zl-name { color: #6fa3ff; }
+.zl-fighter .zl-arm.front { transform-box: fill-box; transform-origin: left center; }
+.zl-fighter.punch .zl-arm.front { animation: zlPunch .45s cubic-bezier(.2,1.4,.4,1); }
+@keyframes zlPunch { 0% { transform: translateX(0); } 35% { transform: translateX(26px) rotate(-8deg); } 100% { transform: translateX(0); } }
+.zl-fighter.punch { animation: zlLean .45s ease-out; }
+@keyframes zlLean { 35% { transform: translateX(var(--lean, 10px)) rotate(var(--tilt, 4deg)); } }
+.zl-fighter.right.punch { --lean: -10px; --tilt: -4deg; }
+.zl-fighter.hit { animation: zlHit .45s ease-out; }
+@keyframes zlHit { 30% { transform: translateX(var(--knock, -12px)) rotate(var(--rock, -6deg)); filter: brightness(1.6) saturate(.6); } }
+.zl-fighter.right.hit { --knock: 12px; --rock: 6deg; }
+.zl-over { position: absolute; inset: 8px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center;
+  background: rgba(20,6,12,.82); backdrop-filter: blur(3px); z-index: 5; padding: 16px; animation: resultIn .5s cubic-bezier(.22,1,.36,1); }
+.zl-over small { color: var(--muted); }
+.zl-ov-t { font-family: Anton, Impact, sans-serif; font-size: 46px; line-height: 1; color: #ffd23d; text-shadow: 0 4px 0 #8a1b10, 0 0 28px rgba(255,80,40,.6); }
+.zl-ov-t.small { font-size: 34px; }
+.zl-over.big .zl-ov-t { animation: zlPulse .8s ease-in-out infinite alternate; }
+@keyframes zlPulse { to { transform: scale(1.08); } }
+.zl-ov-amt { font-size: 30px; font-weight: 800; display: flex; align-items: center; gap: 8px; color: var(--green); }
+.zl-ov-amt svg { width: 28px; height: 28px; }
+.zl-buy { background: linear-gradient(120deg, #ffb23d, #d4142e); color: #fff; font-weight: 800; }
+.zl-buy:hover { filter: brightness(1.1); }
+.zl-buy span { opacity: .85; font-weight: 700; }
+.zl-pay { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; padding: 12px 18px 18px; font-size: 13px; }
+.zl-pay > div { display: flex; align-items: center; gap: 8px; }
+.zl-pay small { display: block; color: var(--muted); }
+.zl-pi svg { width: 34px; height: 34px; display: block; }
+@media (max-width: 900px) {
+  .zl-arena { grid-template-columns: 1fr 1fr; padding: 4px 8px 14px; }
+  .zl-board { grid-column: 1 / -1; grid-row: 2; }
+  .zl-fighter { flex-direction: row; gap: 6px; justify-content: center; }
+  .zl-fighter .zl-fsvg { width: 56px; }
+  .zl-name { font-size: 15px; }
+  .zl-title { font-size: 24px; }
+  .zl-ov-t { font-size: 32px; }
+}

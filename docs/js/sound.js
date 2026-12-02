@@ -135,6 +135,12 @@ const Sound = (() => {
       const notes = m >= 50 ? [523, 659, 784, 1047, 1319, 1568] : m >= 10 ? [659, 784, 1047, 1319] : [784, 1047, 1319];
       notes.forEach((f, i) => tone(f, 0.2, { type: 'triangle', vol: 0.14, delay: i * 0.07 }));
     },
+    punch: (v = 2) => {                                  // cios przy mnożniku BUM – mocniejszy przy większym mnożniku
+      const k = Math.min(1, 0.55 + Math.log10(Math.max(2, v)) / 4);
+      tone(110, 0.22, { vol: 0.45 * k, slide: 45 });
+      hiss(0.16, { filterType: 'lowpass', freq: 1800, slideTo: 200, vol: 0.35 * k, attack: 0.003 });
+      tone(700 + Math.min(v, 100) * 6, 0.12, { type: 'triangle', vol: 0.08, delay: 0.05 });
+    },
     reelStart: () => hiss(0.4, { freq: 1500, slideTo: 3500, q: 0.6, vol: 0.12 }),
     reelStop: () => { tone(120, 0.1, { vol: 0.3 }); hiss(0.05, { freq: 1400, vol: 0.12 }); },
     dice: () => {

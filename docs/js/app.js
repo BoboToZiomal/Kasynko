@@ -143,6 +143,7 @@ const App = (() => {
     [/^\/games\/roulette\/spin$/, (m, b) => ['dk_roulette_spin', { p_bets: b.bets }]],
     [/^\/games\/dice\/roll$/, (m, b) => ['dk_dice_roll', { p_amount: b.amount, p_target: b.target, p_mode: b.mode }]],
     [/^\/games\/slots\/spin$/, (m, b) => ['dk_slots_spin', { p_amount: b.amount }]],
+    [/^\/games\/zule\/spin$/, (m, b) => ['dk_zule_spin', { p_amount: b.amount, p_buy: !!b.buy }]],
     [/^\/games\/plinko\/drop$/, (m, b) => ['dk_plinko_drop', { p_amount: b.amount, p_risk: b.risk, p_rows: b.rows }]],
     [/^\/games\/blackjack$/, () => ['dk_bj_state', {}]],
     [/^\/games\/blackjack\/deal$/, (m, b) => ['dk_bj_deal', { p_amount: b.amount }]],
@@ -515,6 +516,15 @@ const App = (() => {
     return `<svg viewBox="0 0 100 100">${die(36, 58, -16, [[-9, -9], [0, 0], [9, 9]])}${die(66, 38, 14, [[-9, -9], [9, -9], [-9, 9], [9, 9], [0, 0]])}</svg>`;
   }
 
+  function zuleArt() {
+    const burst = (cx, cy, r, c) => `<polygon points="${Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2, rr = i % 2 ? r * 0.62 : r; return `${cx + Math.cos(a) * rr},${cy + Math.sin(a) * rr}`; }).join(' ')}" fill="${c}" stroke="#1a0a10" stroke-width="2"/>`;
+    return `<svg viewBox="0 0 100 100">${burst(50, 44, 30, '#ffd23d')}
+      <text x="50" y="50" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="17" fill="#d4142e" stroke="#1a0a10" stroke-width=".6">BUM!</text>
+      <g stroke="#1a0a10" stroke-width="2.5"><rect x="8" y="64" width="34" height="22" rx="9" fill="#f1b48c"/><rect x="58" y="64" width="34" height="22" rx="9" fill="#f1b48c"/>
+      <rect x="0" y="68" width="12" height="14" fill="#c8202f"/><rect x="88" y="68" width="12" height="14" fill="#1f5fd1"/></g>
+      <path d="M20 66v18M30 66v18M70 66v18M80 66v18" stroke="#b5764f" stroke-width="2"/></svg>`;
+  }
+
   function plinkoArt() {
     let pegs = '';
     for (let r = 0; r < 6; r++) for (let j = 0; j < r + 3; j++) pegs += `<circle cx="${50 + (j - (r + 2) / 2) * 11}" cy="${22 + r * 10}" r="1.9" fill="#fff"/>`;
@@ -566,6 +576,7 @@ const App = (() => {
     { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'spade' },
     { id: 'blackjack', name: 'Blackjack', sub: 'Solo · 3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
+    { id: 'zule', name: 'Łódzka Ustawka', sub: 'Automat · kaskady', cat: 'slots', bg: 'linear-gradient(165deg,#ffb23d 0%,#d4142e 50%,#3a0a1e 100%)', art: zuleArt, icon: 'flame' },
     { id: 'plinko', name: 'Plinko', sub: 'Kulka i kołki', cat: 'random', bg: 'linear-gradient(165deg,#ff7a45 0%,#d81b60 52%,#3d0a4f 100%)', art: plinkoArt, icon: 'plinko' },
     { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
   ];
@@ -1000,6 +1011,7 @@ const App = (() => {
   function betDesc(b) {
     const d = b.details || {};
     if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
+    if (b.game === 'zule') return `${String(Math.round(Number(d.x) * 100) / 100).replace('.', ',')}× stawki${d.freeSpins ? ` · bonus ${d.freeSpins} spinów, mnożnik ×${d.fsMult}` : ''}${d.buy ? ' (kupiony)' : ''}`;
     if (b.game === 'plinko') return `${esc(Games.PLINKO_RISKS[d.risk]?.name ?? d.risk)} · ${d.rows} rzędów · ${Number(d.multiplier).toLocaleString('pl-PL')}×`;
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
