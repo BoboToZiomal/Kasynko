@@ -10,6 +10,7 @@ const App = (() => {
   const svg = (inner, vb = '0 0 24 24') =>
     `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
   const I = {
+    camera: svg('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>'),
     menu: svg('<path d="M4 6h16M4 12h10M4 18h16"/>'),
     home: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'),
     casino: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 4v16"/><path d="M14.5 9.5c1-1 2.5-.3 2.5 1 0 1.5-2.5 3-2.5 3s-2.5-1.5-2.5-3c0-1.3 1.5-2 2.5-1z" fill="currentColor"/>'),
@@ -135,6 +136,9 @@ const App = (() => {
     [/^\/challenges$/, () => ['dk_challenges', {}]],
     [/^\/stats$/, () => ['dk_my_stats', {}]],
     [/^\/profile$/, (m, b) => ['dk_profile', { p_username: b.username }]],
+    [/^\/avatar$/, (m, b) => ['dk_avatar_set', { p_data: b.data }]],
+    [/^\/recent$/, () => ['dk_recent_games', {}]],
+    [/^\/avatars$/, (m, b) => ['dk_avatars', { p_names: b.names }]],
     [/^\/achievements$/, (m, b) => ['dk_achievements', { p_user: b?.user ?? null }]],
     [/^\/fair$/, () => ['dk_fair_state', {}]],
     [/^\/fair\/rotate$/, (m, b) => ['dk_fair_rotate', { p_client: b.client ?? null }]],
@@ -192,6 +196,7 @@ const App = (() => {
     [/^\/admin\/users\/(\d+)\/approve$/, (m, b) => ['dk_admin_approve', { p_user_id: +m[1], p_approve: !!b.approve }]],
     [/^\/admin\/users\/(\d+)\/delete$/, (m) => ['dk_admin_delete_user', { p_user_id: +m[1] }]],
     [/^\/admin\/users\/(\d+)\/access$/, (m) => ['dk_admin_access', { p_user_id: +m[1] }]],
+    [/^\/admin\/users\/(\d+)\/avatar$/, (m) => ['dk_admin_avatar_remove', { p_user_id: +m[1] }]],
     [/^\/admin\/users\/(\d+)\/password$/, (m, b) => ['dk_admin_password', { p_user_id: +m[1], p_password: b.password }]],
     [/^\/admin\/transactions(?:\?user=(\d+))?$/, (m) => ['dk_admin_transactions', { p_user_id: m[1] ? +m[1] : null }]],
     [/^\/admin\/bets(?:\?user=(\d+))?$/, (m) => ['dk_admin_bets', { p_user_id: m[1] ? +m[1] : null }]],
@@ -202,7 +207,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile']);
+    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -695,7 +700,7 @@ const App = (() => {
           <button class="icon-btn" id="sound-btn" aria-label="Dźwięk" title="${Sound.enabled ? 'Wycisz dźwięki' : 'Włącz dźwięki'}">${Sound.enabled ? I.sound : I.mute}</button>
           <a class="icon-btn hide-sm" href="#/leaderboard" aria-label="Ranking">${I.trophy}</a>
           <div class="user-menu">
-            <button class="icon-btn" id="user-btn" aria-label="Konto">${I.user}</button>
+            <button class="icon-btn${u.av ? ' has-ava' : ''}" id="user-btn" aria-label="Konto">${u.av ? ava(u.username, u.av, 'ava-top') : I.user}</button>
           </div>
         </div>` : `
         <div class="top-actions">
@@ -739,7 +744,7 @@ const App = (() => {
     const dd = document.createElement('div');
     dd.className = 'dropdown';
     dd.innerHTML = `
-      <div class="dd-head"><b>${esc(u.username)}</b>VIP: ${esc(u.vip.level)}${u.isAdmin ? ' · Administrator' : ''}</div>
+      <div class="dd-head">${ava(u.username, u.av, 'ava-dd')}<b>${esc(u.username)}</b>VIP: ${esc(u.vip.level)}${u.isAdmin ? ' · Administrator' : ''}</div>
       <a href="#/profile">${I.user}Profil</a>
       <button data-a="wallet">${I.wallet}Portfel</button>
       <a href="#/history">${I.history}Historia gier</a>
@@ -821,16 +826,7 @@ const App = (() => {
       </section>` : ''}
 
       <section class="section">
-        <div class="cat-cards">
-          <a class="cat-card" href="#/roulette">
-            <div class="cc-art" style="--cc-bg:linear-gradient(135deg,#0b6b45,#1fbf75)"><h3>Stoły</h3>${wheelArt()}</div>
-            <div class="cc-foot">${I.casino}Ruletka i Blackjack<span class="right"><i class="dot"></i><b id="online-n">–</b> online</span></div>
-          </a>
-          <a class="cat-card" href="#/crash">
-            <div class="cc-art" style="--cc-bg:linear-gradient(135deg,#4a0a5e,#d1153a)"><h3>Losowe</h3>${crashArt()}</div>
-            <div class="cc-foot">${I.rocket}Crash, Automat i Kości<span class="right">${I.flame}gorące</span></div>
-          </a>
-        </div>
+        <div class="cat-cards" id="recent-cards"></div>
       </section>
 
       <section class="section">
@@ -889,6 +885,30 @@ const App = (() => {
     }));
     $('#random-game').onclick = () => { location.hash = '#/' + GAMES[Math.floor(Math.random() * GAMES.length)].id; };
 
+    // ostatnio grane (tylko zalogowani)
+    let recent = null;
+    const rundy = (n) => { const d = n % 10, t = n % 100; return `${n} ${n === 1 ? 'runda' : d >= 2 && d <= 4 && (t < 12 || t > 14) ? 'rundy' : 'rund'}`; };
+    // dwa duże kafelki: 2 ostatnio grane gry; brakujące miejsca (albo gość) – polecane gry na żywo
+    const drawRecent = () => {
+      const el = $('#recent-cards');
+      if (!el) return;
+      const list = (recent || []).map((r) => ({ r, g: GAMES.find((x) => x.id === r.game) })).filter((x) => x.g).slice(0, 2);
+      for (const id of ['live_roulette', 'crash', 'plinko']) {
+        if (list.length >= 2) break;
+        if (!list.some((x) => x.g.id === id)) list.push({ g: GAMES.find((x) => x.id === id) });
+      }
+      el.innerHTML = list.map(({ g, r }) => {
+        const players = state.lobby?.perGame?.[g.id]?.players ?? 0;
+        return `<a class="cat-card" href="#/${g.id}" data-game="${g.id}">
+          <div class="cc-art" style="--cc-bg:${g.bg}"><h3>${esc(g.name)}</h3>${g.art()}</div>
+          <div class="cc-foot">${r ? `${I.history}Ostatnio grane<span class="right">${ago(r.last)} · <b>${rundy(r.rounds)}</b></span>`
+            : `${I[g.icon] || I.flame}${esc(g.sub)}<span class="right"><i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś</span>`}</div>
+        </a>`;
+      }).join('');
+    };
+    drawRecent();
+    if (u) api('/recent').then((d) => { recent = d.games; drawRecent(); }).catch(() => {});
+
     // pasek wygranych
     let winIdx = 0;
     const strip = () => {
@@ -909,8 +929,8 @@ const App = (() => {
         state.lobby = await api('/lobby');
       } catch { return; }
       const L = state.lobby;
-      const on = $('#online-n'); if (on) on.textContent = L.online;
       drawGames();
+      drawRecent();
       const t = $('#wins-track');
       if (t) {
         t.innerHTML = L.wins.length ? L.wins.map((w) => `
@@ -1023,10 +1043,10 @@ const App = (() => {
       if (!rows.length) html = '<div class="empty">Brak danych — zagraj, żeby trafić do rankingu!</div>';
       else if (tab === 'richest') {
         html = `<table class="tbl"><thead><tr><th>#</th><th>Gracz</th><th class="num">Saldo</th><th class="num">Obrót</th></tr></thead><tbody>
-          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${esc(r.username)}</button></td><td class="num">${amt(r.balance)}</td><td class="num">${amt(r.wagered)}</td></tr>`).join('')}</tbody></table>`;
+          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${ava(r.username, r.av, 'ava-xs')}${esc(r.username)}</button></td><td class="num">${amt(r.balance)}</td><td class="num">${amt(r.wagered)}</td></tr>`).join('')}</tbody></table>`;
       } else {
         html = `<table class="tbl"><thead><tr><th>#</th><th>Gracz</th><th>Gra</th><th class="num">Stawka</th><th class="num">Mnożnik</th><th class="num">Wygrana</th><th>Kiedy</th></tr></thead><tbody>
-          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${esc(r.username)}</button></td><td>${esc(gameName(r.game))}</td>
+          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${ava(r.username, r.av, 'ava-xs')}${esc(r.username)}</button></td><td>${esc(gameName(r.game))}</td>
             <td class="num">${amt(r.bet)}</td><td class="num">${(r.payout / r.bet).toFixed(2)}×</td>
             <td class="num pos">${amt(r.payout)}</td><td class="muted">${ago(r.created_at)}</td></tr>`).join('')}</tbody></table>`;
       }
@@ -1076,6 +1096,48 @@ const App = (() => {
     }).catch((e) => toast(e.message, 'err'));
   }
 
+  // ───────────────────────── avatary ─────────────────────────
+  // W HTML wstawiamy <span class="ava" data-av="nick" data-av-v="wersja">L</span> (pierwsza litera na kolorowym tle).
+  // Obrazki dociągamy hurtem (dk_avatars) i trzymamy w pamięci według wersji – czat ani rankingi nie wożą zdjęć.
+  const AV = new Map();      // nick (małymi) -> { v, data }
+  const avWant = new Map();  // nick -> najnowsza wersja, o którą trzeba zapytać
+  let avTimer = 0;
+  const avColor = (name) => { let h = 7; for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) >>> 0; return `hsl(${h % 360} 52% 40%)`; };
+  function ava(name, v = 0, cls = '') {
+    name = String(name ?? '?');
+    return `<span class="ava ${cls}" data-av="${esc(name)}" data-av-v="${Number(v) || 0}" style="--ac:${avColor(name)}" aria-hidden="true">${esc(([...name][0] || '?').toUpperCase())}</span>`;
+  }
+  function avPaint(el) {
+    const v = Number(el.dataset.avV) || 0, c = AV.get(el.dataset.av.toLowerCase());
+    if (v && !(c && c.v >= v)) return false;
+    const data = v ? c.data : null;
+    el.style.backgroundImage = data ? `url("${data}")` : '';
+    el.classList.toggle('img', !!data);
+    return true;
+  }
+  function avScan(root) {
+    const els = root.classList?.contains('ava') ? [root] : root.querySelectorAll ? root.querySelectorAll('.ava[data-av]') : [];
+    for (const el of els) if (!avPaint(el)) avWant.set(el.dataset.av, Math.max(avWant.get(el.dataset.av) || 0, Number(el.dataset.avV) || 0));
+    if (avWant.size && !avTimer) avTimer = setTimeout(avFetch, 40);
+  }
+  async function avFetch() {
+    const batch = [...avWant].slice(0, 40);
+    batch.forEach(([n]) => avWant.delete(n));
+    try {
+      const r = await api('/avatars', { names: batch.map(([n]) => n) });
+      for (const [n, a] of Object.entries(r || {})) AV.set(n.toLowerCase(), a);
+    } catch { /* bez obrazków – zostają literki */ }
+    // gracz bez avatara (np. usunięty w międzyczasie) – nie pytamy ciągle o to samo
+    for (const [n, v] of batch) { const c = AV.get(n.toLowerCase()); if (!c || c.v < v) AV.set(n.toLowerCase(), { v, data: c?.data ?? null }); }
+    document.querySelectorAll('.ava[data-av]').forEach(avPaint);
+    avTimer = avWant.size ? setTimeout(avFetch, 40) : 0;
+  }
+  /** Zapisuje w pamięci świeżo ustawiony własny avatar (bez pytania serwera). */
+  function avPut(name, v, data) { AV.set(String(name).toLowerCase(), { v: Number(v) || 0, data }); document.querySelectorAll('.ava[data-av]').forEach(avPaint); }
+  new MutationObserver((list) => {
+    for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1 && (n.classList.contains('ava') || n.getElementsByClassName('ava').length)) avScan(n);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
   // ───────────────────────── profil ─────────────────────────
   async function profileView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć profil.</div>'; return; }
@@ -1083,7 +1145,7 @@ const App = (() => {
     const u = state.user;
     if (!u) return;
     const profit = u.won - u.wagered;
-    view.innerHTML = `<h1 class="page-title">${I.user}${esc(u.username)} ${u.isAdmin ? '<span class="badge admin">Administrator</span>' : ''}</h1>
+    view.innerHTML = `<h1 class="page-title pf-title"><button type="button" class="pf-ava" id="pf-ava-big" title="Zmień avatar">${ava(u.username, u.av, 'ava-lg')}<span class="pf-cam">${I.camera}</span></button>${esc(u.username)} ${u.isAdmin ? '<span class="badge admin">Administrator</span>' : ''}</h1>
       <div class="stats-grid">
         <div class="stat"><div class="k">Saldo</div><div class="v">${coin()}${fmt(u.balance)}</div><div class="s">≈ ${pln(u.balance)}</div></div>
         <div class="stat"><div class="k">Łączny obrót</div><div class="v">${coin()}${fmt(u.wagered)}</div></div>
@@ -1093,6 +1155,8 @@ const App = (() => {
       <div class="section"><div class="section-head"><h2>${I.star}Odznaki</h2><a class="btn btn-sm" href="#/achievements">Wszystkie</a></div><div id="pf-badges"></div></div>
       <div class="section"><div class="section-head"><h2>${I.crown}Postęp VIP</h2></div>${vipCard(u)}</div>
       <div class="section" style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn" id="pf-ava">${I.camera}${u.av ? 'Zmień avatar' : 'Dodaj avatar'}</button>
+        ${u.av ? '<button class="btn btn-ghost" id="pf-ava-del">Usuń avatar</button>' : ''}
         <a class="btn" href="#/stats">${I.list}Statystyki</a>
         <a class="btn" href="#/player?u=${encodeURIComponent(u.username)}">${I.users}Jak widzą mnie inni</a>
         <button class="btn" id="pf-pass">${I.key}Zmień hasło</button>
@@ -1102,6 +1166,14 @@ const App = (() => {
       </div>
       <p class="dim" style="font-size:13px">Konto założone ${new Date(u.createdAt).toLocaleDateString('pl-PL')}.</p>`;
     $('#pf-pass').onclick = passwordModal;
+    const pick = () => Social.avatarModal(() => profileView(view));
+    $('#pf-ava').onclick = pick;
+    $('#pf-ava-big').onclick = pick;
+    const del = $('#pf-ava-del');
+    if (del) del.onclick = async () => {
+      if (!confirm('Usunąć avatar? Zamiast zdjęcia znowu będzie pierwsza litera nicku.')) return;
+      try { const r = await api('/avatar', { data: null }); setUser(r.user); toast('Avatar usunięty', 'ok'); profileView(view); } catch (e) { toast(e.message, 'err'); }
+    };
     if (typeof Social !== 'undefined') Social.badges($('#pf-badges'));
     $('#pf-logout').onclick = logout;
   }
@@ -1158,6 +1230,6 @@ const App = (() => {
   return {
     state, I, api, toast, openModal, authModal, walletModal, setUser, showBalance, requireLogin,
     route, onLeave, render, start, coin, logoSvg, fmt, amt, pln, esc, ago, dateTime, $, $$,
-    GAMES, gameName, colorOf, numChip, TX_TYPES, betDesc, BRAND,
+    GAMES, gameName, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut,
   };
 })();
