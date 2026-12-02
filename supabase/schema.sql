@@ -1111,9 +1111,10 @@ end $$;
 
 -- ═══════════════════════════ GRA: Drezdenko kontra Chybice (automat 5×5, 15 linii, RTP ≈ 96%) ═══════════════════════════
 -- Bitka żuli. Na bębnach 2–4 może wypaść BĘBEN ŻULA (Mietek z Drezdenka albo Rysiek z Chybic) – cały bęben jest dziki
--- i ma mnożnik. Gdy w spinie są bębny obu żuli, jest WALKA: zwycięzca zabiera wszystkie mnożniki (suma trafia na jego
--- pierwszy bęben), bębny przegranego zostają dzikie bez mnożnika. Zawodnik wybranej strony wygrywa w 60% walk.
--- Strony: DREZDENKO – częstsze bębny, mnożniki ×2–×10 (w bonusie do ×25); CHYBICE – rzadsze, do ×100, w bonusie bębny zostają.
+-- i ma mnożnik. Mnożniki bębnów na jednej linii się MNOŻĄ. Gdy w spinie są bębny obu żuli, jest WALKA: zwycięzca zabiera
+-- wszystkie mnożniki (iloczyn trafia na jego pierwszy bęben), bębny przegranego zostają dzikie z ×1.
+-- Zawodnik wybranej strony wygrywa w 60% walk.
+-- Strony: DREZDENKO – częstsze bębny, mnożniki ×2–×5; CHYBICE – rzadsze, ×2–×25, w bonusie bębny zostają do końca.
 -- 3+ znaki BITKA = 10 darmowych spinów (+5 za kolejne 3+). Kupno bonusu: 100× stawki. Maks. wygrana 10 000×.
 
 /** Wypłaty (× stawka całkowita) za 3, 4 i 5 symboli na linii. */
@@ -1151,12 +1152,12 @@ create or replace function kasyno.nv_hero(fs boolean, side text) returns text
 language plpgsql volatile set search_path = '' as $$
 declare p int; mv int[]; mw int[]; t int := 0; r int; i int;
 begin
-  p := case when side = 'drezdenko' then (case when fs then 1950 else 410 end) else (case when fs then 260 else 158 end) end;
+  p := case when side = 'drezdenko' then (case when fs then 2100 else 430 end) else (case when fs then 254 else 265 end) end;
   if kasyno.rand_int(10000) >= p then return null; end if;
   if side = 'drezdenko' then
-    if fs then mv := array[2,3,5,10,25]; mw := array[25,25,22,18,10];
-    else mv := array[2,3,4,5,10]; mw := array[40,25,15,12,8]; end if;
-  else mv := array[2,5,10,25,50,100]; mw := array[40,25,18,10,5,2]; end if;
+    if fs then mv := array[2,3,4,5]; mw := array[40,30,20,10];
+    else mv := array[2,3,4,5]; mw := array[45,28,17,10]; end if;
+  else mv := array[2,3,5,10,25]; mw := array[40,28,18,10,4]; end if;
   for i in 1..cardinality(mw) loop t := t + mw[i]; end loop;
   r := kasyno.rand_int(t);
   for i in 1..cardinality(mw) loop
@@ -1173,10 +1174,10 @@ create or replace function kasyno.nv_spin(fs boolean, side text, sticky text[] d
 language plpgsql volatile set search_path = '' as $$
 declare
   pay jsonb := kasyno.nv_pay(); lines int[] := kasyno.nv_lines();
-  heroes text[] := array[null, null, null, null, null]::text[]; fin int[] := array[0,0,0,0,0];
+  heroes text[] := array[null, null, null, null, null]::text[]; fin int[] := array[1,1,1,1,1];
   g text[] := '{}'; reel int; row_ int; li int; s0 text; s text; n int; m int; x numeric := 0; lx numeric;
   wins jsonb := '[]'; cells int[]; sc int := 0; hj jsonb := '[]'; battle jsonb := null;
-  hasD boolean := false; hasC boolean := false; mine text; winner text; total int := 0; wreel int;
+  hasD boolean := false; hasC boolean := false; mine text; winner text; total int := 1; wreel int;
 begin
   for reel in 0..4 loop
     if reel between 1 and 3 then
@@ -1188,7 +1189,7 @@ begin
     end loop;
     if heroes[reel + 1] is not null then
       fin[reel + 1] := substr(heroes[reel + 1], 2)::int;
-      total := total + fin[reel + 1];
+      total := total * fin[reel + 1];
       if left(heroes[reel + 1], 1) = 'D' then hasD := true; else hasC := true; end if;
       hj := hj || jsonb_build_object('reel', reel, 'who', left(heroes[reel + 1], 1), 'mult', fin[reel + 1]);
     end if;
@@ -1200,7 +1201,7 @@ begin
     for reel in 1..3 loop
       if heroes[reel + 1] is not null then
         if wreel is null and left(heroes[reel + 1], 1) = winner then wreel := reel; end if;
-        fin[reel + 1] := 0;
+        fin[reel + 1] := 1;
       end if;
     end loop;
     fin[wreel + 1] := total;
@@ -1209,18 +1210,18 @@ begin
   for li in 1..15 loop
     s0 := g[lines[li][1] + 1];
     continue when not (pay ? s0);
-    n := 1; m := 0; cells := array[lines[li][1]];
+    n := 1; m := 1; cells := array[lines[li][1]];
     for reel in 1..4 loop
       s := g[reel * 5 + lines[li][reel + 1] + 1];
       if s = s0 then n := n + 1;
-      elsif s = 'W' then n := n + 1; m := m + fin[reel + 1];
+      elsif s = 'W' then n := n + 1; m := m * fin[reel + 1];
       else exit; end if;
       cells := cells || (reel * 5 + lines[li][reel + 1]);
     end loop;
     if n >= 3 then
-      lx := (pay->s0->>(n - 3))::numeric * greatest(m, 1);
+      lx := (pay->s0->>(n - 3))::numeric * m;
       x := x + lx;
-      wins := wins || jsonb_build_object('line', li, 's', s0, 'n', n, 'mult', m, 'x', lx, 'cells', to_jsonb(cells));
+      wins := wins || jsonb_build_object('line', li, 's', s0, 'n', n, 'mult', case when m > 1 then m else 0 end, 'x', lx, 'cells', to_jsonb(cells));
     end if;
   end loop;
   for li in 1..25 loop if g[li] = 'S' then sc := sc + 1; end if; end loop;

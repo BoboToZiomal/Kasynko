@@ -307,16 +307,17 @@
         setHud(null, null);
       }
       setUser(r.user);
-      const title = bigWinTitle(r.totalX);
+      const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 100× stawki)
+      const title = bigWinTitle(paidX);
       if (title) {
         Sound.play('bigwin');
-        overlay(`<div class="zl-ov-t">${title}</div><div class="zl-ov-amt">${coin()}${fmt(r.payout)} ŻK</div><small>${String(Math.round(r.totalX * 100) / 100).replace('.', ',')}× stawki${r.capped ? ' – maksymalna wygrana!' : ''}</small>`, 'big');
+        overlay(`<div class="zl-ov-t">${title}</div><div class="zl-ov-amt">${coin()}${fmt(r.payout)} ŻK</div><small>${String(Math.round(paidX * 100) / 100).replace('.', ',')}× ${r.buy ? 'ceny bonusu' : 'stawki'}${r.capped ? ' – maksymalna wygrana!' : ''}</small>`, 'big');
         await wait(2600); hideOver();
       } else if (r.payout > 0) {
         G.resultPop(stage, { mult: r.payout / r.cost, payout: r.payout, kind: r.payout >= r.cost ? 'win' : 'push' });
       } else if (!r.free.length) Sound.play('lose');
       winEl.innerHTML = r.payout > 0 ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>` : '<span class="dim">Bez wygranej – może następna runda</span>';
-      G.pushRecent(stage, `${String(Math.round((r.payout / r.bet) * 100) / 100).replace('.', ',')}×`, r.payout > r.cost);
+      G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, r.payout > r.cost);
       return r;
     }
 

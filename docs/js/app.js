@@ -1021,11 +1021,12 @@ const App = (() => {
   }
 
   // ───────────────────────── historia ─────────────────────────
+  const xTxt = (x) => `${String(Math.round(Number(x) * 100) / 100).replace('.', ',')}×`;
   function betDesc(b) {
     const d = b.details || {};
     if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
-    if (b.game === 'nvp') return `${d.side === 'chybice' ? 'Chybice' : 'Drezdenko'} · ${String(Math.round(Number(d.x) * 100) / 100).replace('.', ',')}× stawki${d.freeSpins ? ` · bitka ${d.freeSpins} spinów` : ''}${d.buy ? ' (kupiona)' : ''}`;
-    if (b.game === 'zule') return `${String(Math.round(Number(d.x) * 100) / 100).replace('.', ',')}× stawki${d.freeSpins ? ` · bonus ${d.freeSpins} spinów, mnożnik ×${d.fsMult}` : ''}${d.buy ? ' (kupiony)' : ''}`;
+    if (b.game === 'nvp') return `${d.side === 'chybice' ? 'Chybice' : 'Drezdenko'} · ${d.buy ? `kupiona bitka · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins && !d.buy ? ` · bitka ${d.freeSpins} spinów` : ''}${d.battles ? ` · walk: ${d.battles}` : ''}`;
+    if (b.game === 'zule') return `${d.buy ? `kupiony bonus · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins ? ` · ${d.freeSpins} spinów, mnożnik ×${d.fsMult}` : ''}`;
     if (b.game === 'plinko') return `${esc(Games.PLINKO_RISKS[d.risk]?.name ?? d.risk)} · ${d.rows} rzędów · ${Number(d.multiplier).toLocaleString('pl-PL')}×`;
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
