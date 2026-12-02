@@ -396,6 +396,7 @@ alter table kasyno.notifications enable row level security;
 alter table kasyno.chat enable row level security;
 alter table kasyno.user_achievements enable row level security;
 alter table kasyno.challenge_awards enable row level security;
+alter table kasyno.avatars enable row level security;
 alter table kasyno.lr_rounds enable row level security;
 alter table kasyno.lr_bets enable row level security;
 alter table kasyno.cr_rounds enable row level security;
