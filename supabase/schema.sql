@@ -376,6 +376,9 @@ create table if not exists kasyno.settings (
   key   text primary key,
   value jsonb not null
 );
+-- Wyzwania od 30.11.2026: mnożnik (bez automatów), wygrana, przegrana – nowe nagrody (jednorazowo, potem zmienia je admin).
+update kasyno.settings set value = '{"mult":2000,"win":2000,"loss":2000}'::jsonb
+where key = 'challengePrizes' and not (value ? 'loss');
 
 -- Na wszelki wypadek: włączone RLS bez polityk = brak dostępu przez API.
 alter table kasyno.users enable row level security;
@@ -493,7 +496,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"challengePrizes":{"mult":200,"win":200,"wagered":300,"rounds":100}}'::jsonb
+  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"challengePrizes":{"mult":2000,"win":2000,"loss":2000}}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -3590,10 +3593,11 @@ $$;
 
 create or replace function kasyno.challenge_kinds() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '[{"kind":"mult","name":"Największy mnożnik","desc":"Najwyższa wygrana względem stawki (stawka min. 1 ŻK)"},
+  -- Celowo bez wyzwań „na ilość” (rundy, obrót) – nie da się ich wygrać zostawiając grę na autopilocie.
+  -- "since": od którego tygodnia kategoria obowiązuje (żeby nie wypłacać nagród wstecz).
+  select '[{"kind":"mult","name":"Największy mnożnik","desc":"Najwyższa wygrana względem stawki (stawka min. 1 ŻK, automaty się nie liczą)"},
            {"kind":"win","name":"Największa wygrana","desc":"Najwięcej wygrane na czysto w jednej rundzie"},
-           {"kind":"wagered","name":"Najwięcej postawione","desc":"Suma wszystkich stawek w tygodniu"},
-           {"kind":"rounds","name":"Najwięcej rund","desc":"Liczba rozegranych rund w tygodniu"}]'::jsonb
+           {"kind":"loss","name":"Najwięcej przegrane","desc":"Największy bilans na minusie w tygodniu (postawione minus wygrane)","since":"2026-11-30"}]'::jsonb
 $$;
 
 /** Ranking kategorii w tygodniu [p_from, p_to): user_id, username, value; remis – kto pierwszy. */
@@ -3602,8 +3606,9 @@ returns table(user_id bigint, username text, value numeric)
 language sql stable set search_path = '' as $$
   select x.user_id, u.username, x.value from (
     select b.user_id,
-           case p_kind when 'mult' then max(case when b.bet >= 100 then round(b.payout::numeric / b.bet, 2) end)
+           case p_kind when 'mult' then max(case when b.bet >= 100 and b.game not in ('slots', 'zule', 'nvp') then round(b.payout::numeric / b.bet, 2) end)
                        when 'win' then max(b.payout - b.bet)::numeric
+                       when 'loss' then sum(b.bet - b.payout)::numeric
                        when 'wagered' then sum(b.bet)::numeric
                        else count(*)::numeric end as value,
            min(b.id) first_id
@@ -3622,6 +3627,7 @@ begin
     ws := kasyno.week_start() - make_interval(weeks => i);
     for k in select value from jsonb_array_elements(kasyno.challenge_kinds()) loop
       continue when exists (select 1 from kasyno.challenge_awards where week_start = ws::date and kind = k->>'kind');
+      continue when k ? 'since' and ws::date < (k->>'since')::date;
       select * into win from kasyno.challenge_rank(k->>'kind', ws, ws + interval '1 week') limit 1;
       prize := coalesce((kasyno.settings_all()->'challengePrizes'->>(k->>'kind'))::numeric, 0);
       insert into kasyno.challenge_awards(week_start, kind, user_id, value, amount)
@@ -3654,7 +3660,8 @@ begin
   end loop;
   return jsonb_build_object('weekStart', kasyno.ms(ws), 'weekEnd', kasyno.ms(ws + interval '1 week'), 'kinds', res,
     'last', coalesce((select jsonb_agg(jsonb_build_object('kind', a.kind, 'username', u.username, 'av', u.avatar_v, 'value', a.value, 'amount', a.amount,
-             'name', (select value->>'name' from jsonb_array_elements(kasyno.challenge_kinds()) where value->>'kind' = a.kind)))
+             'name', coalesce((select value->>'name' from jsonb_array_elements(kasyno.challenge_kinds()) where value->>'kind' = a.kind),
+                              case a.kind when 'wagered' then 'Najwięcej postawione' when 'rounds' then 'Najwięcej rund' else a.kind end)))
              from kasyno.challenge_awards a left join kasyno.users u on u.id = a.user_id
              where a.week_start = (ws - interval '1 week')::date and a.user_id is not null), '[]'::jsonb));
 end $$;

@@ -114,8 +114,8 @@ const Social = (() => {
         <div class="card ch-top"><div><b>Tydzień ${new Date(d.weekStart).toLocaleDateString('pl-PL')} – ${new Date(d.weekEnd - 1).toLocaleDateString('pl-PL')}</b>
           <div class="muted">Koniec za ${left(d.weekEnd - Date.now())}. Nagrody trafiają automatycznie na konto zwycięzców po zakończeniu tygodnia.</div></div></div>
         <div class="ch-grid">${d.kinds.map((k) => `<div class="card ch-card">
-          <div class="ch-h"><h3>${esc(k.name)}</h3>${Number(k.prize) > 0 ? `<span class="badge online">${coin()} ${fmt(Number(k.prize) * 100)} ŻK</span>` : ''}</div>
-          <p class="dim" style="margin:-4px 0 10px;font-size:13px">${esc(k.desc)}</p>
+          <div class="ch-h"><h3>${esc(k.name)}</h3>${Number(k.prize) > 0 ? `<span class="badge online">${coin()} ${Number(k.prize).toLocaleString('pl-PL', { maximumFractionDigits: 2 })} ŻK</span>` : ''}</div>
+          <p class="dim ch-desc">${esc(k.desc)}</p>
           ${k.top.length ? `<ol class="ch-list">${k.top.map((t, i) => `<li class="${t.mine ? 'mine' : ''}"><span class="ch-rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
             <button type="button" class="ch-name plink" data-user="${esc(t.username)}">${ava(t.username, t.av, 'ava-xs')}${esc(t.username)}</button><b>${fmtVal(k.kind, t.value)}</b></li>`).join('')}</ol>` : '<div class="empty">Jeszcze nikt nie zagrał w tym tygodniu.</div>'}
           ${k.me && k.me.rank > 10 ? `<div class="ch-me">Twoje miejsce: <b>${k.me.rank}</b> · ${fmtVal(k.kind, k.me.value)}</div>` : ''}
