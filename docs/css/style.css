@@ -430,8 +430,10 @@ svg { display: block; }
 .recent-results { display: flex; gap: 6px; justify-content: flex-end; padding: 12px; overflow: hidden; min-height: 52px; }
 .recent-results span {
   flex: none; padding: 4px 12px; border-radius: 99px; font-weight: 700; font-size: 13px;
-  background: var(--panel-2); animation: slideIn .25s;
+  background: var(--panel-2);
 }
+.recent-results span.new { animation: crIn .45s cubic-bezier(.22,1,.36,1); }
+@keyframes crIn { from { opacity: 0; transform: translateX(28px) scale(.8); } to { opacity: 1; transform: none; } }
 .recent-results span.w { background: var(--green); color: #04140a; }
 
 /* ───────── Ruletka ───────── */
@@ -889,7 +891,6 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .hero-track { transition: transform 1s cubic-bezier(.22,1,.36,1); }
 .wins-track { transition: transform .9s cubic-bezier(.22,1,.36,1); }
 .wallet .bal.flash-up { animation: flashUp 1.2s ease; }
-.recent-results span { animation: toastIn .45s cubic-bezier(.22,1,.36,1); }
 .bj-hand, .mb-seat, .mb-hand { transition: background .35s, box-shadow .35s, border-color .35s, transform .2s; }
 .reels.win .payline { animation: blink .55s 4; }
 .side-link, .tabs button, .seg button { transition: background .25s, color .25s; }

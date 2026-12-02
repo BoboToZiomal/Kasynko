@@ -95,10 +95,11 @@ const Games = (() => {
     const box = $('.recent-results', host);
     if (!box) return;
     const s = document.createElement('span');
-    s.className = won ? 'w' : '';
+    s.className = won ? 'w new' : 'new';
     s.textContent = text;
-    box.prepend(s);
-    while (box.children.length > 12) box.lastChild.remove();
+    // najnowszy wynik po prawej, starsze przesuwają się w lewo
+    box.append(s);
+    while (box.children.length > 12) box.firstElementChild.remove();
   }
 
   const loginGate = () => `<div class="card" style="text-align:center;padding:40px">

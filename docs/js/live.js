@@ -518,8 +518,12 @@
       lastRound = st.round.id; myPrev = mine ? { ...mine } : null;
       const key = st.history.join(',');
       if (key !== histKey) {
+        // historia przychodzi od najnowszej; pokazujemy od najstarszej, więc najnowszy wynik jest po prawej,
+        // starsze przesuwają się w lewo, a najstarsze znikają za lewą krawędzią
+        const animate = histKey !== '';
         histKey = key;
-        $('#cr-recent').innerHTML = st.history.map((c) => `<span class="${c >= 2 ? 'w' : ''}">${fmtX(c)}</span>`).join('');
+        const list = st.history.slice().reverse();
+        $('#cr-recent').innerHTML = list.map((c, i) => `<span class="${Number(c) >= 2 ? 'w' : ''}${animate && i === list.length - 1 ? ' new' : ''}">${fmtX(c)}</span>`).join('');
       }
       const crashed = st.round.phase === 'crashed';
       const showPrev = !crashed && phase() === 'betting' && !st.players.length && st.lastResults;
