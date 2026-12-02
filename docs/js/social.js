@@ -2,7 +2,7 @@
 'use strict';
 
 const Social = (() => {
-  const { I, api, toast, coin, fmt, amt, esc, dateTime, ago, $, $$, route, onLeave, state, requireLogin, gameName, authModal } = App;
+  const { I, api, toast, coin, fmt, amt, esc, dateTime, ago, $, $$, route, onLeave, state, requireLogin, gameName, authModal, setUser, ava, avPut } = App;
 
   // ───────── powiadomienia (dzwonek) ─────────
   let lastUnread = null;
@@ -68,7 +68,7 @@ const Social = (() => {
       const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
       msgs = msgs.concat(add).slice(-80);
       list.innerHTML = msgs.length ? msgs.map((m) => `<div class="chat-msg${m.mine ? ' mine' : ''}" data-id="${m.id}">
-          <button type="button" class="chat-u${m.admin ? ' admin' : ''}" data-user="${esc(m.username)}" title="Profil gracza">${esc(m.username)}</button><span class="chat-t">${esc(m.body)}</span>
+          <button type="button" class="chat-u${m.admin ? ' admin' : ''}" data-user="${esc(m.username)}" title="Profil gracza">${ava(m.username, m.av, 'ava-xs')}${esc(m.username)}</button><span class="chat-t">${esc(m.body)}</span>
           <span class="chat-at">${new Date(m.at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span>
           ${state.user?.isAdmin ? `<button class="chat-del" data-del="${m.id}" title="Usuń wiadomość">×</button>` : ''}</div>`).join('')
         : '<div class="empty">Brak wiadomości – napisz pierwszy!</div>';
@@ -117,12 +117,12 @@ const Social = (() => {
           <div class="ch-h"><h3>${esc(k.name)}</h3>${Number(k.prize) > 0 ? `<span class="badge online">${coin()} ${fmt(Number(k.prize) * 100)} ŻK</span>` : ''}</div>
           <p class="dim" style="margin:-4px 0 10px;font-size:13px">${esc(k.desc)}</p>
           ${k.top.length ? `<ol class="ch-list">${k.top.map((t, i) => `<li class="${t.mine ? 'mine' : ''}"><span class="ch-rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
-            <button type="button" class="ch-name plink" data-user="${esc(t.username)}">${esc(t.username)}</button><b>${fmtVal(k.kind, t.value)}</b></li>`).join('')}</ol>` : '<div class="empty">Jeszcze nikt nie zagrał w tym tygodniu.</div>'}
+            <button type="button" class="ch-name plink" data-user="${esc(t.username)}">${ava(t.username, t.av, 'ava-xs')}${esc(t.username)}</button><b>${fmtVal(k.kind, t.value)}</b></li>`).join('')}</ol>` : '<div class="empty">Jeszcze nikt nie zagrał w tym tygodniu.</div>'}
           ${k.me && k.me.rank > 10 ? `<div class="ch-me">Twoje miejsce: <b>${k.me.rank}</b> · ${fmtVal(k.kind, k.me.value)}</div>` : ''}
         </div>`).join('')}</div>
         ${d.last.length ? `<div class="section"><div class="section-head"><h2>${I.crown}Zwycięzcy poprzedniego tygodnia</h2></div>
           <div class="table-wrap"><table class="tbl"><thead><tr><th>Wyzwanie</th><th>Zwycięzca</th><th class="num">Wynik</th><th class="num">Nagroda</th></tr></thead><tbody>
-          ${d.last.map((l) => `<tr><td>${esc(l.name)}</td><td><button type="button" class="plink" data-user="${esc(l.username)}">${esc(l.username)}</button></td><td class="num">${fmtVal(l.kind, l.value)}</td><td class="num">${l.amount ? amt(l.amount) : '–'}</td></tr>`).join('')}
+          ${d.last.map((l) => `<tr><td>${esc(l.name)}</td><td><button type="button" class="plink" data-user="${esc(l.username)}">${ava(l.username, l.av, 'ava-xs')}${esc(l.username)}</button></td><td class="num">${fmtVal(l.kind, l.value)}</td><td class="num">${l.amount ? amt(l.amount) : '–'}</td></tr>`).join('')}
           </tbody></table></div></div>` : ''}`;
     } catch (e) { $('#ch-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   });
@@ -223,7 +223,7 @@ const Social = (() => {
     const profit = p.won - p.wagered;
     return `<div class="pp">
       <div class="pp-head">
-        <div class="pp-ava">${esc(p.username.slice(0, 1).toUpperCase())}</div>
+        ${ava(p.username, p.av, 'ava-xl')}
         <div class="pp-who"><div class="pp-name">${esc(p.username)} ${p.isAdmin ? '<span class="badge admin">Admin</span>' : ''}</div>
           <div class="pp-sub"><span class="pp-dot ${p.online ? 'on' : ''}"></span>${p.online ? 'online' : `ostatnio ${ago(p.lastSeen)}`}
             · w kasynie ${since(p.createdAt)} (${new Date(p.createdAt).toLocaleDateString('pl-PL')})</div>
@@ -233,7 +233,7 @@ const Social = (() => {
         <div><span>Rundy</span><b>${t.rounds}</b></div>
         <div><span>Wygrane rundy</span><b>${t.rounds ? Math.round((t.wins / t.rounds) * 100) + '%' : '–'}</b></div>
         <div><span>Największa wygrana</span><b>${fmt(t.bestWin)} ŻK</b></div>
-        <div><span>Najwyższy mnożnik</span><b>×${Number(t.bestX).toLocaleString('pl-PL', { maximumFractionDigits: 2 })}</b></div>
+        <div><span>Najwyższy mnożnik</span><b>${t.rounds ? '×' + Number(t.bestX).toLocaleString('pl-PL', { maximumFractionDigits: 2 }) : '–'}</b></div>
         <div><span>Saldo</span><b>${fmt(p.balance)} ŻK</b></div>
         <div><span>Bilans gier</span><b class="${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</b></div>
       </div>
@@ -268,6 +268,103 @@ const Social = (() => {
     profileModal(el.dataset.user);
   });
 
+  // ───────── avatar: wybór zdjęcia i kadrowanie ─────────
+  function avatarModal(onDone) {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.onchange = () => {
+      const f = inp.files?.[0];
+      if (!f) return;
+      if (f.size > 20e6) { toast('Plik jest za duży (maks. 20 MB)', 'err'); return; }
+      const url = URL.createObjectURL(f);
+      const img = new Image();
+      img.onload = () => cropModal(img, url, onDone);
+      img.onerror = () => { URL.revokeObjectURL(url); toast('Nie udało się wczytać obrazka – wybierz JPG, PNG, WEBP lub GIF', 'err'); };
+      img.src = url;
+    };
+    inp.click();
+  }
+  function cropModal(img, url, onDone) {
+    const S = 260, OUT = 128;
+    const iw = img.naturalWidth, ih = img.naturalHeight, base = Math.max(S / iw, S / ih);
+    let zoom = 1, ox = 0, oy = 0;
+    const clamp = () => {
+      const sc = base * zoom, mx = Math.max(0, (iw * sc - S) / 2), my = Math.max(0, (ih * sc - S) / 2);
+      ox = Math.min(mx, Math.max(-mx, ox)); oy = Math.min(my, Math.max(-my, oy));
+    };
+    const paint = (ctx, size) => {
+      const k = size / S, sc = base * zoom * k, w = iw * sc, h = ih * sc;
+      ctx.fillStyle = '#1a2c38'; ctx.fillRect(0, 0, size, size);
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, size / 2 - w / 2 + ox * k, size / 2 - h / 2 + oy * k, w, h);
+    };
+    App.openModal({
+      title: 'Twój avatar', icon: I.camera,
+      body: `<div class="av-crop" id="av-crop"><canvas width="${S * 2}" height="${S * 2}"></canvas></div>
+        <div class="av-row"><span>−</span><input type="range" id="av-zoom" min="1" max="4" step="0.01" value="1" aria-label="Przybliżenie"><span>+</span></div>
+        <p class="dim av-hint">Przeciągnij zdjęcie, żeby je ustawić w kółku. Suwakiem (albo kółkiem myszy) przybliżysz.</p>
+        <div class="av-prev"><canvas id="av-p1" width="128" height="128"></canvas><canvas id="av-p2" width="64" height="64"></canvas><canvas id="av-p3" width="40" height="40"></canvas><span>Tak będzie widać Twój avatar na czacie i w profilu</span></div>
+        <div class="form-error hidden"></div>
+        <button class="btn btn-green btn-block btn-lg" id="av-save">Zapisz avatar</button>`,
+      onMount(modal, close) {
+        const box = $('#av-crop', modal), cv = $('canvas', box), ctx = cv.getContext('2d'), zr = $('#av-zoom', modal);
+        const prev = [$('#av-p1', modal), $('#av-p2', modal), $('#av-p3', modal)];
+        let raf = 0;
+        const redraw = () => {
+          if (raf) return;
+          raf = requestAnimationFrame(() => {
+            raf = 0; clamp(); paint(ctx, S * 2);
+            for (const p of prev) { const c = p.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(cv, 0, 0, p.width, p.height); }
+          });
+        };
+        const setZoom = (z) => { zoom = Math.min(4, Math.max(1, z)); zr.value = zoom; redraw(); };
+        zr.oninput = () => setZoom(Number(zr.value));
+        box.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+        const pts = new Map();
+        let pinch = 0;
+        box.addEventListener('pointerdown', (e) => { box.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); box.classList.add('drag'); });
+        box.addEventListener('pointermove', (e) => {
+          const p = pts.get(e.pointerId);
+          if (!p) return;
+          const r = S / box.getBoundingClientRect().width;
+          if (pts.size === 1) { ox += (e.clientX - p.x) * r; oy += (e.clientY - p.y) * r; }
+          p.x = e.clientX; p.y = e.clientY;
+          if (pts.size === 2) {
+            const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+            if (pinch) setZoom(zoom * (d / pinch));
+            pinch = d;
+          }
+          redraw();
+        });
+        const up = (e) => { pts.delete(e.pointerId); pinch = 0; if (!pts.size) box.classList.remove('drag'); };
+        box.addEventListener('pointerup', up);
+        box.addEventListener('pointercancel', up);
+        redraw();
+        $('#av-save', modal).onclick = async () => {
+          const btn = $('#av-save', modal), err = $('.form-error', modal);
+          clamp();
+          // najpierw większy kadr, potem zmniejszenie – ostrzejszy wynik przy dużych zdjęciach
+          const mid = document.createElement('canvas'); mid.width = mid.height = OUT * 4; paint(mid.getContext('2d'), OUT * 4);
+          const out = document.createElement('canvas'); out.width = out.height = OUT;
+          const oc = out.getContext('2d'); oc.imageSmoothingQuality = 'high'; oc.drawImage(mid, 0, 0, OUT, OUT);
+          let data = out.toDataURL('image/webp', 0.85);
+          if (!data.startsWith('data:image/webp')) data = out.toDataURL('image/jpeg', 0.88);
+          btn.disabled = true;
+          try {
+            const r = await api('/avatar', { data });
+            avPut(r.user.username, r.user.av, data);
+            setUser(r.user);
+            URL.revokeObjectURL(url);
+            toast('Avatar zapisany', 'ok');
+            close();
+            onDone?.();
+          } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); btn.disabled = false; }
+        };
+      },
+    });
+  }
+
   void onLeave;
-  return { openBell, setUnread, chat, badges, profileModal };
+  return { openBell, setUnread, chat, badges, profileModal, avatarModal };
 })();

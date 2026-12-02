@@ -317,6 +317,13 @@ create table if not exists kasyno.chat (
 );
 create index if not exists chat_room on kasyno.chat(room, id desc);
 alter table kasyno.users add column if not exists chat_last timestamptz;
+-- Avatar: mały obrazek (data URL, kwadrat 128 px) trzymany osobno, w users tylko jego wersja (0 = brak).
+alter table kasyno.users add column if not exists avatar_v bigint not null default 0;
+create table if not exists kasyno.avatars (
+  user_id     bigint primary key references kasyno.users(id) on delete cascade,
+  data        text not null,
+  updated_at  timestamptz not null default now()
+);
 create table if not exists kasyno.user_achievements (
   user_id     bigint not null references kasyno.users(id) on delete cascade,
   code        text not null,
@@ -653,7 +660,7 @@ declare u kasyno.users; s jsonb := kasyno.settings_all();
 begin
   select * into u from kasyno.users where id = p_uid;
   return jsonb_build_object(
-    'id', u.id, 'username', u.username, 'balance', u.balance, 'isAdmin', u.is_admin, 'approved', u.is_approved,
+    'id', u.id, 'username', u.username, 'av', u.avatar_v, 'balance', u.balance, 'isAdmin', u.is_admin, 'approved', u.is_approved,
     'wagered', u.wagered, 'won', u.won, 'createdAt', kasyno.ms(u.created_at),
     'vip', kasyno.vip(u.wagered),
     'bonus', kasyno.bonus_json(u) -> 'daily',
@@ -927,13 +934,13 @@ create or replace function public.dk_leaderboard(p_token text default null)
 returns jsonb language sql security definer set search_path = '' as $$
   select jsonb_build_object(
     'richest', coalesce((select jsonb_agg(r) from (
-        select username, balance, wagered from kasyno.users where not is_blocked order by balance desc limit 20) r), '[]'::jsonb),
+        select username, avatar_v av, balance, wagered from kasyno.users where not is_blocked order by balance desc limit 20) r), '[]'::jsonb),
     'biggestWins', coalesce((select jsonb_agg(r) from (
-        select u.username, b.game, b.bet, b.payout, kasyno.ms(b.created_at) created_at
+        select u.username, u.avatar_v av, b.game, b.bet, b.payout, kasyno.ms(b.created_at) created_at
         from kasyno.bets b join kasyno.users u on u.id = b.user_id
         where b.payout > b.bet order by b.payout - b.bet desc limit 20) r), '[]'::jsonb),
     'topMultipliers', coalesce((select jsonb_agg(r) from (
-        select u.username, b.game, b.bet, b.payout, kasyno.ms(b.created_at) created_at
+        select u.username, u.avatar_v av, b.game, b.bet, b.payout, kasyno.ms(b.created_at) created_at
         from kasyno.bets b join kasyno.users u on u.id = b.user_id
         where b.payout > b.bet order by b.payout::numeric / b.bet desc limit 20) r), '[]'::jsonb))
 $$;
@@ -2866,7 +2873,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare a kasyno.users := kasyno.auth_admin(p_token);
 begin
   return jsonb_build_object('users', coalesce((select jsonb_agg(r order by r.id) from (
-    select u.id, u.username, u.is_admin, u.is_blocked, u.is_approved, u.balance, u.wagered, u.won,
+    select u.id, u.username, u.avatar_v av, u.is_admin, u.is_blocked, u.is_approved, u.balance, u.wagered, u.won,
            kasyno.ms(u.created_at) created_at, kasyno.ms(u.last_seen) last_seen,
            (select l1.ip from kasyno.access_log l1 where l1.user_id = u.id and l1.ip is not null order by l1.id desc limit 1) last_ip,
            (select count(distinct l1.device) from kasyno.access_log l1 where l1.user_id = u.id) devices,
@@ -3416,7 +3423,7 @@ end $$;
 create or replace function kasyno.chat_json(p_room text, p_uid bigint, p_after bigint) returns jsonb
 language sql stable set search_path = '' as $$
   select coalesce(jsonb_agg(x order by x.id), '[]'::jsonb) from (
-    select c.id, u.username, c.body, kasyno.ms(c.created_at) at, c.user_id = p_uid mine, u.is_admin admin
+    select c.id, u.username, u.avatar_v av, c.body, kasyno.ms(c.created_at) at, c.user_id = p_uid mine, u.is_admin admin
     from kasyno.chat c join kasyno.users u on u.id = c.user_id
     where c.room = p_room and c.id > coalesce(p_after, 0)
     order by c.id desc limit 50) x
@@ -3637,7 +3644,7 @@ declare uid bigint := kasyno.session_uid(p_token); ws timestamptz := kasyno.week
 begin
   perform kasyno.challenge_settle();
   for k in select value from jsonb_array_elements(kasyno.challenge_kinds()) loop
-    select coalesce(jsonb_agg(jsonb_build_object('username', r.username, 'value', r.value, 'mine', r.user_id = uid)), '[]'::jsonb)
+    select coalesce(jsonb_agg(jsonb_build_object('username', r.username, 'av', (select x.avatar_v from kasyno.users x where x.id = r.user_id), 'value', r.value, 'mine', r.user_id = uid)), '[]'::jsonb)
       into top from (select * from kasyno.challenge_rank(k->>'kind', ws, ws + interval '1 week') limit 10) r;
     select jsonb_build_object('rank', rn, 'value', value) into me from (
       select r.user_id, r.value, row_number() over () rn from kasyno.challenge_rank(k->>'kind', ws, ws + interval '1 week') r) z where z.user_id = uid;
@@ -3645,7 +3652,7 @@ begin
       'top', top, 'me', me));
   end loop;
   return jsonb_build_object('weekStart', kasyno.ms(ws), 'weekEnd', kasyno.ms(ws + interval '1 week'), 'kinds', res,
-    'last', coalesce((select jsonb_agg(jsonb_build_object('kind', a.kind, 'username', u.username, 'value', a.value, 'amount', a.amount,
+    'last', coalesce((select jsonb_agg(jsonb_build_object('kind', a.kind, 'username', u.username, 'av', u.avatar_v, 'value', a.value, 'amount', a.amount,
              'name', (select value->>'name' from jsonb_array_elements(kasyno.challenge_kinds()) where value->>'kind' = a.kind)))
              from kasyno.challenge_awards a left join kasyno.users u on u.id = a.user_id
              where a.week_start = (ws - interval '1 week')::date and a.user_id is not null), '[]'::jsonb));
@@ -3696,7 +3703,7 @@ begin
   select * into t from kasyno.users where lower(username) = lower(btrim(coalesce(p_username, '')));
   if not found or not t.is_approved then perform kasyno.fail('Nie ma takiego gracza'); end if;
   return jsonb_build_object(
-    'username', t.username, 'isAdmin', t.is_admin, 'me', coalesce(t.id = uid, false),
+    'username', t.username, 'av', t.avatar_v, 'isAdmin', t.is_admin, 'me', coalesce(t.id = uid, false),
     'createdAt', kasyno.ms(t.created_at), 'lastSeen', kasyno.ms(t.last_seen),
     'online', t.last_seen > now() - interval '5 minutes',
     'balance', t.balance, 'wagered', t.wagered, 'won', t.won, 'vip', kasyno.vip(t.wagered),
@@ -3711,6 +3718,48 @@ begin
                 from kasyno.bets where user_id = t.id and payout > bet order by payout - bet desc, id limit 1),
     'challengeWins', (select count(*) from kasyno.challenge_awards where user_id = t.id),
     'achievements', kasyno.ach_json(t.id));
+end $$;
+
+-- ═══════════════════════════ AVATARY ═══════════════════════════
+/** Ustawia (albo usuwa – pusty p_data) avatar gracza. Obrazek przycina i zmniejsza przeglądarka. */
+create or replace function public.dk_avatar_set(p_token text default null, p_data text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); d text := btrim(coalesce(p_data, ''));
+begin
+  if d = '' then
+    delete from kasyno.avatars where user_id = u.id;
+    update kasyno.users set avatar_v = 0 where id = u.id;
+  else
+    if length(d) > 90000 then perform kasyno.fail('Obrazek jest za duży'); end if;
+    if d !~ '^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$' then perform kasyno.fail('Nieprawidłowy obrazek'); end if;
+    if u.avatar_v > (extract(epoch from now()) * 1000)::bigint - 3000 then perform kasyno.fail('Poczekaj chwilę przed kolejną zmianą'); end if;
+    insert into kasyno.avatars(user_id, data) values (u.id, d)
+    on conflict (user_id) do update set data = excluded.data, updated_at = now();
+    update kasyno.users set avatar_v = (extract(epoch from clock_timestamp()) * 1000)::bigint where id = u.id;
+  end if;
+  return jsonb_build_object('user', kasyno.user_json(u.id));
+end $$;
+
+/** Avatary wskazanych graczy (maks. 40 naraz): {nick: {v, data}}. Przeglądarka trzyma je w pamięci według wersji. */
+create or replace function public.dk_avatars(p_token text default null, p_names jsonb default null)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_object_agg(u.username, jsonb_build_object('v', u.avatar_v, 'data', a.data)), '{}'::jsonb)
+  from kasyno.users u join kasyno.avatars a on a.user_id = u.id
+  where u.is_approved and lower(u.username) in (select lower(x) from jsonb_array_elements_text(case when jsonb_typeof(p_names) = 'array' then p_names else '[]' end) x limit 40)
+$$;
+
+/** Admin usuwa avatar gracza (np. nieodpowiedni obrazek). */
+create or replace function public.dk_admin_avatar_remove(p_token text default null, p_user_id bigint default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  if not exists (select 1 from kasyno.avatars where user_id = p_user_id) then perform kasyno.fail('Ten gracz nie ma avatara'); end if;
+  delete from kasyno.avatars where user_id = p_user_id;
+  update kasyno.users set avatar_v = 0 where id = p_user_id;
+  if p_user_id <> a.id then
+    perform kasyno.notify(p_user_id, 'avatar', 'Administrator usunął Twój avatar', 'Możesz ustawić nowy w profilu.', '#/profile');
+  end if;
+  return '{"ok":true}';
 end $$;
 
 -- ───────────────────────────── uprawnienia ─────────────────────────────

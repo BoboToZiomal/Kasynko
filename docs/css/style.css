@@ -1243,3 +1243,40 @@ button.chat-u { padding: 0; font: inherit; font-weight: 800; }
 .pp-games > div { background: var(--bg); border-radius: 8px; padding: 7px 10px; display: flex; flex-direction: column; }
 .pp-games span { color: var(--muted); font-size: 12px; }
 @media (max-width: 560px) { .pp-stats { grid-template-columns: repeat(2, 1fr); } .pp-games { grid-template-columns: 1fr; } }
+
+/* ───────── avatary ───────── */
+.ava { --sz: 32px; width: var(--sz); height: var(--sz); border-radius: 50%; display: inline-grid; place-items: center; flex: none;
+  background-color: var(--ac, #2f4553); background-position: center; background-size: cover; background-repeat: no-repeat;
+  color: #fff; font-weight: 800; font-size: calc(var(--sz) * 0.46); line-height: 1; vertical-align: middle; overflow: hidden; user-select: none;
+  font-family: inherit; text-transform: uppercase; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.ava.img { color: transparent; }
+.ava-xs { --sz: 20px; margin-right: 6px; }
+.ava-sm { --sz: 26px; }
+.ava-top { --sz: 30px; }
+.ava-dd { --sz: 36px; float: left; margin: 1px 10px 0 0; }
+.ava-lg { --sz: 52px; }
+.ava-xl { --sz: 64px; }
+#user-btn.has-ava { padding: 0; width: 36px; height: 36px; }
+.plink, button.chat-u { display: inline-flex; align-items: center; vertical-align: middle; }
+button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
+.pf-title { display: flex; align-items: center; gap: 12px; }
+.pf-ava { position: relative; padding: 0; border-radius: 50%; cursor: pointer; }
+.pf-ava .pf-cam { position: absolute; right: -3px; bottom: -3px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--blue, #1475e1); color: #fff; box-shadow: 0 0 0 2px var(--bg); }
+.pf-ava .pf-cam svg { width: 13px; height: 13px; margin: 0; }
+.pf-ava:hover .ava { filter: brightness(1.1); }
+.av-crop { position: relative; width: min(260px, 100%); aspect-ratio: 1; margin: 0 auto 14px; border-radius: 14px; overflow: hidden;
+  background: #0b1620; touch-action: none; cursor: grab; }
+.av-crop.drag { cursor: grabbing; }
+.av-crop canvas { width: 100%; height: 100%; display: block; }
+.av-crop::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: 14px;
+  background: radial-gradient(circle closest-side at center, transparent 99%, rgba(0, 0, 0, 0.6) 100%); }
+.av-row { display: flex; align-items: center; gap: 10px; max-width: 260px; margin: 0 auto; color: var(--muted); font-weight: 800; }
+.av-row input[type=range] { flex: 1; accent-color: var(--green); }
+.av-hint { font-size: 13px; text-align: center; margin: 8px 0 12px; }
+.av-prev { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 14px; color: var(--muted); font-size: 12px; }
+.av-prev canvas { border-radius: 50%; }
+.av-prev #av-p1 { width: 64px; height: 64px; }
+.av-prev #av-p2 { width: 32px; height: 32px; }
+.av-prev #av-p3 { width: 20px; height: 20px; }
+.av-prev span { max-width: 140px; }

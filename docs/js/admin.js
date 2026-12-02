@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, amt, pln, esc, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES } = App;
+  const { I, api, toast, coin, fmt, amt, pln, esc, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES, ava } = App;
 
   let tab = 'overview';
 
@@ -209,12 +209,13 @@
   function moreModal(u) {
     const self = u.id === state.user.id;
     openModal({
-      title: esc(u.username), icon: I.user, wide: true,
+      title: `${ava(u.username, u.av, 'ava-sm')} ${esc(u.username)}`, icon: '', wide: true,
       body: `
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">
           <button class="btn btn-sm" data-a="admin" ${self ? 'disabled' : ''}>${I.shield}${u.is_admin ? 'Odbierz admina' : 'Nadaj admina'}</button>
           <button class="btn btn-sm ${u.is_blocked ? '' : 'btn-red'}" data-a="block" ${self ? 'disabled' : ''}>${u.is_blocked ? 'Odblokuj konto' : 'Zablokuj konto'}</button>
           <button class="btn btn-sm" data-a="pass">${I.key}Ustaw nowe hasło</button>
+          ${u.av ? '<button class="btn btn-sm" data-a="avatar">Usuń avatar</button>' : ''}
           ${u.is_approved === false ? '<button class="btn btn-green btn-sm" data-a="approve">Akceptuj konto</button>' : ''}
           <button class="btn btn-sm btn-ghost" data-a="delete" ${self || u.is_admin ? 'disabled title="Nie można usunąć administratora"' : ''} style="margin-left:auto;color:#ff8aa2">Usuń konto</button>
         </div>
@@ -249,6 +250,15 @@
           try { await api(`/admin/users/${u.id}/flags`, { isBlocked: !u.is_blocked }); toast('Zapisano', 'ok'); close(); users(); } catch (e) { toast(e.message, 'err'); }
         };
         modal.querySelector('[data-a="pass"]').onclick = () => $('#m-pass', modal).classList.toggle('hidden');
+        const avb = modal.querySelector('[data-a="avatar"]');
+        if (avb) avb.onclick = async () => {
+          if (!confirm(`Usunąć avatar gracza ${u.username}? Dostanie o tym powiadomienie.`)) return;
+          try {
+            await api(`/admin/users/${u.id}/avatar`);
+            toast('Avatar usunięty', 'ok'); close(); users();
+            if (u.id === state.user.id) { const { user } = await api('/me'); setUser(user); }
+          } catch (e) { toast(e.message, 'err'); }
+        };
         // żetony specjalne
         let tokMode = 'add';
         const drawTok = (t) => {
