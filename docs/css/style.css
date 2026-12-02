@@ -1282,3 +1282,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .av-prev #av-p2 { width: 32px; height: 32px; }
 .av-prev #av-p3 { width: 20px; height: 20px; }
 .av-prev span { max-width: 140px; }
+
+/* Crash: kliknięcie zawsze trafia w sam przycisk (napis w środku zmienia się w trakcie lotu) */
+#cr-btn * { pointer-events: none; }
+#cr-btn { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
