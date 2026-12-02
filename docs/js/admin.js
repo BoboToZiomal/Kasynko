@@ -560,7 +560,7 @@
         <h3 style="margin-top:8px">Wyzwania tygodniowe – nagrody</h3>
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zwycięzca każdej kategorii dostaje nagrodę automatycznie po zakończeniu tygodnia (poniedziałek 00:00). 0 = bez nagrody.</p>
         <div class="tok-form" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin-bottom:18px">
-          ${[['mult', 'Największy mnożnik'], ['win', 'Największa wygrana'], ['wagered', 'Najwięcej postawione'], ['rounds', 'Najwięcej rund']].map(([k, n]) => `<div class="field" style="margin:0"><label>${n}<span class="dim">ŻK</span></label>
+          ${[['mult', 'Największy mnożnik'], ['win', 'Największa wygrana'], ['loss', 'Najwięcej przegrane']].map(([k, n]) => `<div class="field" style="margin:0"><label>${n}<span class="dim">ŻK</span></label>
             <input class="input" type="number" min="0" step="any" data-prize="${k}" value="${s.challengePrizes?.[k] ?? 0}"></div>`).join('')}
         </div>
 
