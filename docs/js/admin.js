@@ -379,16 +379,19 @@
             <input class="input" id="c-exp" type="datetime-local"></div>
           <div class="field" style="grid-column:1/-1"><label for="c-note">Notatka <span class="dim">widoczna tylko dla admina</span></label>
             <input class="input" id="c-note" maxlength="200" placeholder="np. kod na urodziny Bartka"></div>
+          <div class="field" style="grid-column:1/-1"><label for="c-spot">Ukryj na stronie <span class="dim">w tym miejscu pojawi się ledwo widoczny kluczyk – kto go kliknie, dostaje żetony</span></label>
+            <select class="input" id="c-spot"><option value="">Nie – zwykły kod do wpisania</option><option value="random">🎲 Losowe miejsce</option>
+              ${Object.entries(Hidden.SPOTS).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></div>
         </div>
         <label class="check" style="margin:0 0 14px"><input type="checkbox" id="c-active" checked> Kod aktywny</label>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-green" type="submit">Zapisz kod</button>
           <button class="btn btn-ghost" type="reset">Wyczyść</button></div>
-        <p class="muted" style="font-size:13px;margin:12px 0 0">Każdy gracz może użyć danego kodu tylko raz. Zapisanie istniejącego kodu zmienia jego ustawienia. Gracze wpisują kody w Portfelu albo w Promocjach.</p>
+        <p class="muted" style="font-size:13px;margin:12px 0 0">Każdy gracz może użyć danego kodu tylko raz. Zapisanie istniejącego kodu zmienia jego ustawienia. Gracze wpisują kody w Portfelu albo w Promocjach. Ukryty kod najlepiej ustawić z limitem użyć – np. 1 = wygrywa najszybszy.</p>
       </form>
       <div class="section"><div class="table-wrap"><table class="tbl"><thead><tr>
         <th>Kod</th><th class="num">Daje</th><th class="num">Użycia</th><th>Ważny do</th><th>Status</th><th>Notatka</th><th>Akcje</th></tr></thead><tbody>
         ${list.map((c) => `<tr>
-          <td><b class="code-txt">${esc(c.code)}</b></td>
+          <td><b class="code-txt">${esc(c.code)}</b>${c.hidden_spot != null ? `<div class="dim" style="font-size:12px;margin-top:2px">🔑 ukryty: ${esc(Hidden.SPOTS[c.hidden_spot] || c.hidden_spot)}</div>` : ''}</td>
           <td class="num">${amt(c.amount)}</td>
           <td class="num" title="${esc(c.used_by.map((x) => x.username).join(', '))}">${c.uses} / ${c.max_uses ?? '∞'}</td>
           <td class="muted">${c.expires_at ? dateTime(c.expires_at) : 'bezterminowo'}</td>
@@ -408,6 +411,12 @@
     const save = async (c) => {
       try { await api('/admin/codes', c); toast(`Zapisano kod ${c.code.toUpperCase()}`, 'ok'); codes(); } catch (e) { toast(e.message, 'err'); }
     };
+    const spotValue = () => {
+      const v = $('#c-spot').value;
+      if (v !== 'random') return v || null;
+      const keys = Object.keys(Hidden.SPOTS);
+      return keys[Math.floor(Math.random() * keys.length)];
+    };
     f.onsubmit = (e) => {
       e.preventDefault();
       const exp = $('#c-exp').value;
@@ -415,7 +424,7 @@
         code: $('#c-code').value.trim(), amount: Number($('#c-amount').value),
         maxUses: $('#c-max').value ? Number($('#c-max').value) : null,
         expiresAt: exp ? new Date(exp).toISOString() : null,
-        active: $('#c-active').checked, note: $('#c-note').value.trim() || null,
+        active: $('#c-active').checked, note: $('#c-note').value.trim() || null, hiddenSpot: spotValue(),
       });
     };
     $$('[data-c]', body()).forEach((b) => (b.onclick = async () => {
@@ -423,10 +432,10 @@
       const act = b.dataset.c;
       if (act === 'edit') {
         $('#c-code').value = c.code; $('#c-amount').value = c.amount / 100; $('#c-max').value = c.max_uses ?? '';
-        $('#c-exp').value = c.expires_at ? toLocal(c.expires_at) : ''; $('#c-note').value = c.note ?? ''; $('#c-active').checked = c.active;
+        $('#c-exp').value = c.expires_at ? toLocal(c.expires_at) : ''; $('#c-note').value = c.note ?? ''; $('#c-active').checked = c.active; $('#c-spot').value = c.hidden_spot ?? '';
         f.scrollIntoView({ behavior: 'smooth', block: 'start' });
       } else if (act === 'toggle') {
-        save({ code: c.code, amount: c.amount / 100, maxUses: c.max_uses, expiresAt: c.expires_at ? new Date(c.expires_at).toISOString() : null, active: !c.active, note: c.note });
+        save({ code: c.code, amount: c.amount / 100, maxUses: c.max_uses, expiresAt: c.expires_at ? new Date(c.expires_at).toISOString() : null, active: !c.active, note: c.note, hiddenSpot: c.hidden_spot });
       } else if (act === 'who') {
         openModal({ title: `Kod ${esc(c.code)} – kto użył`, icon: I.users,
           body: c.used_by.length ? `<div class="table-wrap" style="background:var(--bg)"><table class="tbl"><tbody>${c.used_by.map((u) => `<tr><td><b>${esc(u.username)}</b></td><td class="muted">${dateTime(u.at)}</td></tr>`).join('')}</tbody></table></div>`
@@ -558,10 +567,13 @@
         <p class="muted" style="font-size:13px;margin:-4px 0 18px">Urządzenie rozpoznajemy po identyfikatorze zapisanym w przeglądarce (da się go obejść trybem prywatnym), dlatego najpewniejsza jest akceptacja kont. W zakładce „Gracze” konta z tym samym urządzeniem lub IP są oznaczone.</p>
 
         <h3 style="margin-top:8px">Wyzwania tygodniowe – nagrody</h3>
-        <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zwycięzca każdej kategorii dostaje nagrodę automatycznie po zakończeniu tygodnia (poniedziałek 00:00). 0 = bez nagrody.</p>
-        <div class="tok-form" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin-bottom:18px">
-          ${[['mult', 'Największy mnożnik'], ['win', 'Największa wygrana'], ['loss', 'Najwięcej przegrane']].map(([k, n]) => `<div class="field" style="margin:0"><label>${n}<span class="dim">ŻK</span></label>
-            <input class="input" type="number" min="0" step="any" data-prize="${k}" value="${s.challengePrizes?.[k] ?? 0}"></div>`).join('')}
+        <p class="muted" style="font-size:13px;margin:-4px 0 12px">Top 3 każdej kategorii dostaje nagrody automatycznie po zakończeniu tygodnia (poniedziałek 00:00). Remis = to samo miejsce i ta sama nagroda dla każdego. 0 = bez nagrody.</p>
+        <div class="ch-prizes-adm" style="margin-bottom:18px">
+          ${[['mult', 'Największy mnożnik'], ['win', 'Największa wygrana'], ['loss', 'Najwięcej przegrane']].map(([k, n]) => {
+            const p = Array.isArray(s.challengePrizes?.[k]) ? s.challengePrizes[k] : [s.challengePrizes?.[k] ?? 0, 0, 0];
+            return `<div class="field" style="margin:0"><label>${n}<span class="dim">ŻK za 1. / 2. / 3. miejsce</span></label>
+              <div class="ch-prize-row">${[0, 1, 2].map((i) => `<input class="input" type="number" min="0" step="any" data-prize="${k}" data-place="${i}" value="${p[i] ?? 0}" aria-label="${n} – ${i + 1}. miejsce" placeholder="${i + 1}.">`).join('')}</div></div>`;
+          }).join('')}
         </div>
 
         <h3 style="margin-top:8px">Kredyty</h3>
@@ -589,7 +601,7 @@
       for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
       payload.loansEnabled = f.loansEnabled.checked;
       payload.challengePrizes = {};
-      $$('[data-prize]', f).forEach((inp) => { payload.challengePrizes[inp.dataset.prize] = Number(inp.value) || 0; });
+      $$('[data-prize]', f).forEach((inp) => { (payload.challengePrizes[inp.dataset.prize] ||= [0, 0, 0])[+inp.dataset.place] = Number(inp.value) || 0; });
       payload.requireApproval = f.requireApproval.checked;
       payload.registrationOpen = f.registrationOpen.checked;
       payload.gameLimits = {};

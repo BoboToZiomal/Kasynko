@@ -480,7 +480,7 @@ svg { display: block; }
 .hs .chip-on { left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; font-size: 9px; z-index: 4; }
 .r-help { font-size: 13px; display: flex; flex-direction: column; gap: 3px; line-height: 1.4; }
 .r-help b { color: var(--muted); }
-.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chips { display: grid; grid-template-columns: repeat(4, 46px); gap: 8px; justify-content: space-between; }
 .chip-btn {
   width: 46px; height: 46px; border-radius: 50%; font-weight: 800; font-size: 12px; color: #fff;
   background: var(--chip-c); border: 4px dashed rgba(255,255,255,.7);
@@ -1407,3 +1407,37 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 @keyframes nvR { 0%, 100% { transform: none; } 25% { transform: translateX(-5px) rotate(-10deg); } 45% { transform: translateX(2px) rotate(4deg); } 65% { transform: translateX(-5px) rotate(-10deg); } }
 @keyframes nvKl { 0% { opacity: 0; transform: translate(8px, 42px) rotate(-540deg); } 15% { opacity: 1; } 55% { transform: translate(-14px, -10px) rotate(-200deg); } 100% { opacity: 1; transform: none; } }
 @keyframes nvVs { 0%, 100% { transform: none; } 50% { transform: scale(1.5); } }
+
+/* wyzwania: nagrody za top 3, remisy */
+.ch-prizes { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 12px; }
+.ch-prizes span { background: rgba(0, 231, 1, .12); color: var(--green); font-weight: 800; font-size: 13px; padding: 4px 9px; border-radius: 99px; white-space: nowrap; }
+.ch-prizes span.none { background: var(--bg); color: var(--muted); }
+.ch-list li.prize > b { color: var(--green); }
+.ch-tie { flex: none; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--gold); margin-left: -4px; }
+.ch-prize-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ch-prizes-adm { display: grid; gap: 12px; }
+
+/* ukryte kody: ledwo widoczny kluczyk, który czasem błyśnie */
+.hc-host:not(#sidebar) { position: relative; }
+.hc-key { position: absolute; z-index: 6; width: 22px; height: 22px; padding: 3px; margin: 0; border: 0; border-radius: 50%; background: none;
+  color: var(--gold); opacity: .22; cursor: pointer; transform: translate(-50%, -50%) rotate(-20deg);
+  animation: hcGlint 7s ease-in-out infinite; transition: opacity .2s, transform .2s, filter .2s; }
+.hc-key svg { width: 100%; height: 100%; display: block; }
+.hc-key:hover, .hc-key:focus-visible { opacity: 1; transform: translate(-50%, -50%) rotate(0deg) scale(1.5); filter: drop-shadow(0 0 6px rgba(255, 200, 60, .9)); animation: none; }
+.hc-key.found { animation: hcFound .5s ease-out forwards; pointer-events: none; }
+@keyframes hcGlint { 0%, 88%, 100% { opacity: .22; filter: none; } 93% { opacity: .75; filter: drop-shadow(0 0 5px rgba(255, 200, 60, .9)); } }
+@keyframes hcFound { to { opacity: 0; transform: translate(-50%, -50%) scale(3); } }
+.hc-win { text-align: center; }
+.hc-big { width: 64px; height: 64px; margin: 4px auto 10px; color: var(--gold); filter: drop-shadow(0 0 14px rgba(255, 200, 60, .6)); animation: hcPop .6s cubic-bezier(.3, 1.6, .5, 1); }
+.hc-big svg { width: 100%; height: 100%; }
+.hc-amt { font-size: 30px; font-weight: 800; color: var(--green); margin: 8px 0 16px; }
+@keyframes hcPop { from { transform: scale(.2) rotate(-90deg); opacity: 0; } }
+
+/* Blackjack Live: cały stół mieści się na ekranie komputera – panel boczny (z czatem) przewija się osobno */
+@media (min-width: 1101px) {
+  .game-shell.fit { height: max(540px, calc(100dvh - 64px - 24px - 12px)); }
+  .game-shell.fit .game-side { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+  .game-shell.fit .game-side > * { flex-shrink: 0; }
+  .game-shell.fit .game-stage { min-height: 0; }
+  .game-shell.fit .bj-table { min-height: 0; }
+}

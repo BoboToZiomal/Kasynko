@@ -126,7 +126,9 @@ const App = (() => {
     [/^\/bonus\/(hourly|daily|weekly|monthly)$/, (m) => ['dk_claim_bonus', { p_kind: m[1] }]],
     [/^\/codes\/redeem$/, (m, b) => ['dk_redeem_code', { p_code: b.code }]],
     [/^\/admin\/codes$/, (m, b) => (b === undefined ? ['dk_admin_codes', {}] : ['dk_admin_code_save', {
-      p_code: b.code, p_amount: b.amount, p_max_uses: b.maxUses ?? null, p_expires_at: b.expiresAt ?? null, p_active: b.active ?? true, p_note: b.note ?? null }])],
+      p_code: b.code, p_amount: b.amount, p_max_uses: b.maxUses ?? null, p_expires_at: b.expiresAt ?? null, p_active: b.active ?? true, p_note: b.note ?? null, p_hidden_spot: b.hiddenSpot ?? null }])],
+    [/^\/hidden$/, () => ['dk_hidden_codes', {}]],
+    [/^\/hidden\/claim$/, (m, b) => ['dk_hidden_claim', { p_spot: b.spot }]],
     [/^\/credit$/, () => ['dk_credit_state', {}]],
     [/^\/notifications$/, () => ['dk_notifications', {}]],
     [/^\/notifications\/read$/, (m, b) => ['dk_notifications_read', { p_id: b.id ?? null }]],
@@ -207,7 +209,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games']);
+    'dk_lr_state', 'dk_cr_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
