@@ -236,6 +236,8 @@ create table if not exists kasyno.promo_codes (
   created_by  bigint,
   created_at  timestamptz not null default now()
 );
+-- Ukryty kod: miejsce na stronie, gdzie gracze mogą go znaleźć (null = zwykły kod do wpisania).
+alter table kasyno.promo_codes add column if not exists hidden_spot text;
 create table if not exists kasyno.promo_redemptions (
   code        text not null references kasyno.promo_codes(code) on delete cascade,
   user_id     bigint not null references kasyno.users(id) on delete cascade,
@@ -2837,7 +2839,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare a kasyno.users := kasyno.auth_admin(p_token);
 begin
   return jsonb_build_object('codes', coalesce((select jsonb_agg(x order by x.created_at desc) from (
-    select c.code, c.amount, c.max_uses, c.uses, kasyno.ms(c.expires_at) expires_at, c.active, c.note,
+    select c.code, c.amount, c.max_uses, c.uses, kasyno.ms(c.expires_at) expires_at, c.active, c.note, c.hidden_spot,
            kasyno.ms(c.created_at) created_at,
            coalesce((select jsonb_agg(jsonb_build_object('username', u.username, 'at', kasyno.ms(r.created_at)) order by r.created_at desc)
                      from kasyno.promo_redemptions r join kasyno.users u on u.id = r.user_id where r.code = c.code), '[]'::jsonb) used_by
@@ -2846,18 +2848,46 @@ end $$;
 
 /** Dodanie lub zmiana kodu (kwota w ŻK, limit użyć – null = bez limitu, data wygaśnięcia – null = bezterminowo). */
 create or replace function public.dk_admin_code_save(p_token text default null, p_code text default null, p_amount numeric default null,
-  p_max_uses int default null, p_expires_at timestamptz default null, p_active boolean default true, p_note text default null)
+  p_max_uses int default null, p_expires_at timestamptz default null, p_active boolean default true, p_note text default null,
+  p_hidden_spot text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare a kasyno.users := kasyno.auth_admin(p_token); code text := kasyno.norm_code(p_code); amt bigint := kasyno.cents(p_amount);
+  spot text := nullif(btrim(coalesce(p_hidden_spot, '')), '');
 begin
+  if spot is not null and spot !~ '^(footer|sidebar|page:[a-z_]{0,30})$' then perform kasyno.fail('Nieprawidłowe miejsce ukrycia kodu'); end if;
   if code !~ '^[A-Z0-9_-]{3,32}$' then perform kasyno.fail('Kod: 3–32 znaki – litery A–Z, cyfry, _ lub -'); end if;
   if amt <= 0 then perform kasyno.fail('Kwota kodu musi być większa od zera'); end if;
   if p_max_uses is not null and p_max_uses < 1 then perform kasyno.fail('Limit użyć musi być co najmniej 1 (puste = bez limitu)'); end if;
-  insert into kasyno.promo_codes(code, amount, max_uses, expires_at, active, note, created_by)
-  values (code, amt, p_max_uses, p_expires_at, coalesce(p_active, true), nullif(left(coalesce(p_note, ''), 200), ''), a.id)
+  insert into kasyno.promo_codes(code, amount, max_uses, expires_at, active, note, created_by, hidden_spot)
+  values (code, amt, p_max_uses, p_expires_at, coalesce(p_active, true), nullif(left(coalesce(p_note, ''), 200), ''), a.id, spot)
   on conflict on constraint promo_codes_pkey do update set amount = excluded.amount, max_uses = excluded.max_uses,
-    expires_at = excluded.expires_at, active = excluded.active, note = excluded.note;
+    expires_at = excluded.expires_at, active = excluded.active, note = excluded.note, hidden_spot = excluded.hidden_spot;
   return public.dk_admin_codes(p_token);
+end $$;
+
+/** Gdzie na stronie są ukryte kody, których ten gracz jeszcze nie zgarnął (bez treści kodu – ten pokazuje się dopiero po znalezieniu). */
+create or replace function public.dk_hidden_codes(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare uid bigint := kasyno.session_uid(p_token);
+begin
+  return jsonb_build_object('spots', coalesce((select jsonb_agg(jsonb_build_object('spot', c.hidden_spot, 'seed', abs(hashtext(c.code)) % 100000)) from kasyno.promo_codes c
+    where c.hidden_spot is not null and c.active and (c.expires_at is null or c.expires_at > now())
+      and (c.max_uses is null or c.uses < c.max_uses)
+      and not exists (select 1 from kasyno.promo_redemptions r where r.code = c.code and r.user_id = uid)), '[]'::jsonb));
+end $$;
+
+/** Gracz kliknął ukryty kod w danym miejscu – kod jest od razu realizowany. */
+create or replace function public.dk_hidden_claim(p_token text default null, p_spot text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); code text;
+begin
+  select c.code into code from kasyno.promo_codes c
+  where c.hidden_spot = p_spot and c.active and (c.expires_at is null or c.expires_at > now())
+    and (c.max_uses is null or c.uses < c.max_uses)
+    and not exists (select 1 from kasyno.promo_redemptions r where r.code = c.code and r.user_id = u.id)
+  order by c.created_at limit 1;
+  if code is null then perform kasyno.fail('Ktoś był szybszy – tego kodu już tu nie ma'); end if;
+  return public.dk_redeem_code(p_token, code) || '{"hidden":true}'::jsonb;
 end $$;
 
 create or replace function public.dk_admin_code_delete(p_token text default null, p_code text default null)
