@@ -558,10 +558,13 @@
         <p class="muted" style="font-size:13px;margin:-4px 0 18px">Urządzenie rozpoznajemy po identyfikatorze zapisanym w przeglądarce (da się go obejść trybem prywatnym), dlatego najpewniejsza jest akceptacja kont. W zakładce „Gracze” konta z tym samym urządzeniem lub IP są oznaczone.</p>
 
         <h3 style="margin-top:8px">Wyzwania tygodniowe – nagrody</h3>
-        <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zwycięzca każdej kategorii dostaje nagrodę automatycznie po zakończeniu tygodnia (poniedziałek 00:00). 0 = bez nagrody.</p>
-        <div class="tok-form" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin-bottom:18px">
-          ${[['mult', 'Największy mnożnik'], ['win', 'Największa wygrana'], ['loss', 'Najwięcej przegrane']].map(([k, n]) => `<div class="field" style="margin:0"><label>${n}<span class="dim">ŻK</span></label>
-            <input class="input" type="number" min="0" step="any" data-prize="${k}" value="${s.challengePrizes?.[k] ?? 0}"></div>`).join('')}
+        <p class="muted" style="font-size:13px;margin:-4px 0 12px">Top 3 każdej kategorii dostaje nagrody automatycznie po zakończeniu tygodnia (poniedziałek 00:00). Remis = to samo miejsce i ta sama nagroda dla każdego. 0 = bez nagrody.</p>
+        <div class="ch-prizes-adm" style="margin-bottom:18px">
+          ${[['mult', 'Największy mnożnik'], ['win', 'Największa wygrana'], ['loss', 'Najwięcej przegrane']].map(([k, n]) => {
+            const p = Array.isArray(s.challengePrizes?.[k]) ? s.challengePrizes[k] : [s.challengePrizes?.[k] ?? 0, 0, 0];
+            return `<div class="field" style="margin:0"><label>${n}<span class="dim">ŻK za 1. / 2. / 3. miejsce</span></label>
+              <div class="ch-prize-row">${[0, 1, 2].map((i) => `<input class="input" type="number" min="0" step="any" data-prize="${k}" data-place="${i}" value="${p[i] ?? 0}" aria-label="${n} – ${i + 1}. miejsce" placeholder="${i + 1}.">`).join('')}</div></div>`;
+          }).join('')}
         </div>
 
         <h3 style="margin-top:8px">Kredyty</h3>
@@ -589,7 +592,7 @@
       for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
       payload.loansEnabled = f.loansEnabled.checked;
       payload.challengePrizes = {};
-      $$('[data-prize]', f).forEach((inp) => { payload.challengePrizes[inp.dataset.prize] = Number(inp.value) || 0; });
+      $$('[data-prize]', f).forEach((inp) => { (payload.challengePrizes[inp.dataset.prize] ||= [0, 0, 0])[+inp.dataset.place] = Number(inp.value) || 0; });
       payload.requireApproval = f.requireApproval.checked;
       payload.registrationOpen = f.registrationOpen.checked;
       payload.gameLimits = {};

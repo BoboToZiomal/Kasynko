@@ -102,6 +102,10 @@ const Social = (() => {
   // ───────── wyzwania tygodniowe ─────────
   const rund = (n) => { n = Number(n); const d = n % 10, t = n % 100; return `${n} ${n === 1 ? 'runda' : d >= 2 && d <= 4 && (t < 12 || t > 14) ? 'rundy' : 'rund'}`; };
   const fmtVal = (kind, v) => (kind === 'mult' ? `×${Number(v).toLocaleString('pl-PL', { maximumFractionDigits: 2 })}` : kind === 'rounds' ? rund(v) : `${fmt(v)} ŻK`);
+  const MEDAL = ['🥇', '🥈', '🥉'];
+  const zk = (v) => Number(v).toLocaleString('pl-PL', { maximumFractionDigits: 2 });
+  // remis: sąsiad z tym samym miejscem
+  const tie = (list, t, i) => (list[i - 1] && list[i - 1].place === t.place) || (list[i + 1] && list[i + 1].place === t.place);
   function left(ms) {
     const m = Math.max(0, Math.floor(ms / 60000)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
     return d ? `${d} d ${h} godz.` : `${h} godz. ${m % 60} min`;
@@ -112,17 +116,18 @@ const Social = (() => {
       const d = await api('/challenges');
       $('#ch-body').innerHTML = `
         <div class="card ch-top"><div><b>Tydzień ${new Date(d.weekStart).toLocaleDateString('pl-PL')} – ${new Date(d.weekEnd - 1).toLocaleDateString('pl-PL')}</b>
-          <div class="muted">Koniec za ${left(d.weekEnd - Date.now())}. Nagrody trafiają automatycznie na konto zwycięzców po zakończeniu tygodnia.</div></div></div>
+          <div class="muted">Koniec za ${left(d.weekEnd - Date.now())}. Po zakończeniu tygodnia nagrody trafiają automatycznie do 3 najlepszych graczy w każdej kategorii. Remis = to samo miejsce i ta sama nagroda (ex aequo).</div></div></div>
         <div class="ch-grid">${d.kinds.map((k) => `<div class="card ch-card">
-          <div class="ch-h"><h3>${esc(k.name)}</h3>${Number(k.prize) > 0 ? `<span class="badge online">${coin()} ${Number(k.prize).toLocaleString('pl-PL', { maximumFractionDigits: 2 })} ŻK</span>` : ''}</div>
+          <div class="ch-h"><h3>${esc(k.name)}</h3></div>
           <p class="dim ch-desc">${esc(k.desc)}</p>
-          ${k.top.length ? `<ol class="ch-list">${k.top.map((t, i) => `<li class="${t.mine ? 'mine' : ''}"><span class="ch-rank">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
-            <button type="button" class="ch-name plink" data-user="${esc(t.username)}">${ava(t.username, t.av, 'ava-xs')}${esc(t.username)}</button><b>${fmtVal(k.kind, t.value)}</b></li>`).join('')}</ol>` : '<div class="empty">Jeszcze nikt nie zagrał w tym tygodniu.</div>'}
-          ${k.me && k.me.rank > 10 ? `<div class="ch-me">Twoje miejsce: <b>${k.me.rank}</b> · ${fmtVal(k.kind, k.me.value)}</div>` : ''}
+          <div class="ch-prizes">${k.prizes.map((p, i) => `<span class="${Number(p) > 0 ? '' : 'none'}">${MEDAL[i]} ${Number(p) > 0 ? `${zk(p)} ŻK` : '–'}</span>`).join('')}</div>
+          ${k.top.length ? `<ol class="ch-list">${k.top.map((t, i) => `<li class="${t.mine ? 'mine' : ''}${t.place <= 3 ? ' prize' : ''}"><span class="ch-rank" title="${t.place}. miejsce${tie(k.top, t, i) ? ' ex aequo' : ''}">${MEDAL[t.place - 1] || t.place}</span>
+            <button type="button" class="ch-name plink" data-user="${esc(t.username)}">${ava(t.username, t.av, 'ava-xs')}${esc(t.username)}</button><b>${fmtVal(k.kind, t.value)}</b>${tie(k.top, t, i) ? '<small class="ch-tie">ex aequo</small>' : ''}</li>`).join('')}</ol>` : '<div class="empty">Jeszcze nikt nie zagrał w tym tygodniu.</div>'}
+          ${k.me && k.me.rank > 10 ? `<div class="ch-me">Twoje miejsce: <b>${k.me.rank}.</b> · ${fmtVal(k.kind, k.me.value)}</div>` : ''}
         </div>`).join('')}</div>
-        ${d.last.length ? `<div class="section"><div class="section-head"><h2>${I.crown}Zwycięzcy poprzedniego tygodnia</h2></div>
-          <div class="table-wrap"><table class="tbl"><thead><tr><th>Wyzwanie</th><th>Zwycięzca</th><th class="num">Wynik</th><th class="num">Nagroda</th></tr></thead><tbody>
-          ${d.last.map((l) => `<tr><td>${esc(l.name)}</td><td><button type="button" class="plink" data-user="${esc(l.username)}">${ava(l.username, l.av, 'ava-xs')}${esc(l.username)}</button></td><td class="num">${fmtVal(l.kind, l.value)}</td><td class="num">${l.amount ? amt(l.amount) : '–'}</td></tr>`).join('')}
+        ${d.last.length ? `<div class="section"><div class="section-head"><h2>${I.crown}Nagrodzeni w poprzednim tygodniu</h2></div>
+          <div class="table-wrap"><table class="tbl"><thead><tr><th>Wyzwanie</th><th>Miejsce</th><th>Gracz</th><th class="num">Wynik</th><th class="num">Nagroda</th></tr></thead><tbody>
+          ${d.last.map((l) => `<tr><td>${esc(l.name)}</td><td>${MEDAL[l.place - 1] || ''} ${l.place}.</td><td><button type="button" class="plink" data-user="${esc(l.username)}">${ava(l.username, l.av, 'ava-xs')}${esc(l.username)}</button></td><td class="num">${fmtVal(l.kind, l.value)}</td><td class="num">${l.amount ? amt(l.amount) : '–'}</td></tr>`).join('')}
           </tbody></table></div></div>` : ''}`;
     } catch (e) { $('#ch-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   });

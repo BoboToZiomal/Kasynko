@@ -1407,3 +1407,12 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 @keyframes nvR { 0%, 100% { transform: none; } 25% { transform: translateX(-5px) rotate(-10deg); } 45% { transform: translateX(2px) rotate(4deg); } 65% { transform: translateX(-5px) rotate(-10deg); } }
 @keyframes nvKl { 0% { opacity: 0; transform: translate(8px, 42px) rotate(-540deg); } 15% { opacity: 1; } 55% { transform: translate(-14px, -10px) rotate(-200deg); } 100% { opacity: 1; transform: none; } }
 @keyframes nvVs { 0%, 100% { transform: none; } 50% { transform: scale(1.5); } }
+
+/* wyzwania: nagrody za top 3, remisy */
+.ch-prizes { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 12px; }
+.ch-prizes span { background: rgba(0, 231, 1, .12); color: var(--green); font-weight: 800; font-size: 13px; padding: 4px 9px; border-radius: 99px; white-space: nowrap; }
+.ch-prizes span.none { background: var(--bg); color: var(--muted); }
+.ch-list li.prize > b { color: var(--green); }
+.ch-tie { flex: none; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--gold); margin-left: -4px; }
+.ch-prize-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ch-prizes-adm { display: grid; gap: 12px; }
