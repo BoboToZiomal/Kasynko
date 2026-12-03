@@ -113,6 +113,7 @@ const Games = (() => {
   const CHIPS = [
     { v: 50, c: '#7a8ba0' }, { v: 100, c: '#1475e1' }, { v: 500, c: '#e3264f' },
     { v: 1000, c: '#13a05a' }, { v: 2500, c: '#8c3cf0' }, { v: 10000, c: '#1b1b22' },
+    { v: 50000, c: '#f07a12' }, { v: 100000, c: '#c99a10' },
   ];
   const INSIDE = new Set(['split', 'street', 'trio', 'corner', 'basket', 'line']);
   const BET_NAMES = { split: 'Split 17:1', street: 'Street 11:1', trio: 'Trio 11:1', corner: 'Corner 8:1', basket: 'Pierwsza czwórka 8:1', line: 'Linia 5:1' };

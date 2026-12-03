@@ -580,7 +580,7 @@
   // Najpierw zajmujesz miejsce (kliknięcie wolnego miejsca), potem obstawiasz.
   route('live_blackjack', (view) => {
     view.innerHTML = `
-      <div class="game-shell">
+      <div class="game-shell fit">
         <div class="game-side">
           <div class="live-status" id="mb-status"><div class="ls-text">Łączenie…</div><div class="ls-bar"><i id="mb-bar"></i></div></div>
           <div class="mb-hint" id="mb-hint">${I.spade}<span><b>Kliknij wolne miejsce</b> przy stole, aby usiąść.</span></div>
