@@ -1441,3 +1441,30 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
   .game-shell.fit .game-stage { min-height: 0; }
   .game-shell.fit .bj-table { min-height: 0; }
 }
+
+/* Giełda (kafelek): kurs skacze w górę i w dół, potem czerwony krach z wybuchem */
+.st-line { stroke-dasharray: 100 100; }
+.st-drop { stroke-dasharray: 100 100; }
+.st-boom, .st-krach { transform-box: fill-box; transform-origin: center; }
+:is(.tile, .cat-card):hover .st-line { animation: stLine 1.5s steps(14, end) both; }
+:is(.tile, .cat-card):hover .st-drop { animation: stDrop .3s 1.55s ease-in both; }
+:is(.tile, .cat-card):hover .st-boom { animation: stBoom .5s 1.8s cubic-bezier(.2,1.6,.4,1) both; }
+:is(.tile, .cat-card):hover .st-krach { animation: stBoom .5s 1.85s cubic-bezier(.2,1.6,.4,1) both; }
+@keyframes stLine { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes stDrop { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes stBoom { from { transform: scale(0); opacity: 0; } }
+
+/* Giełda: nagłówek notowań w lewym górnym rogu wykresu */
+.stock-stage { background: radial-gradient(ellipse at 30% 20%, rgba(34,197,94,.13), transparent 60%); }
+.st-head { position: absolute; left: 66px; top: 14px; right: 110px; pointer-events: none; z-index: 2; }
+.st-head .cr-mult { font-size: clamp(40px, 5.5vw, 64px); line-height: 1.05; }
+.st-head .cr-mult.up { color: #3dff8a; }
+.st-head .cr-mult.down { color: #ff5a78; }
+.st-head .cr-sub { margin-top: 2px; }
+.st-ticker { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); font-weight: 700; }
+.st-ticker b { background: var(--text); color: var(--bg); padding: 1px 6px; border-radius: 5px; letter-spacing: 1px; }
+.st-chg { font-weight: 800; }
+.st-chg.up { color: #3dff8a; }
+.st-chg.down { color: #ff5a78; }
+.recent-results span.l { background: rgba(255,90,120,.18); color: #ff8aa2; }
+@media (max-width: 640px) { .st-head { left: 14px; right: 14px; } }

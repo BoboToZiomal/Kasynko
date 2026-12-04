@@ -48,7 +48,7 @@
     return `<table class="tbl live-tbl"><thead><tr><th>Gracz</th><th class="num">Stawka</th>${opts.mult ? '<th class="num">Wypłata</th>' : ''}<th class="num">Wygrana</th></tr></thead><tbody>
       ${players.map((p) => `<tr class="${p.mine ? 'me' : ''}"><td><b>${esc(p.username)}</b>${p.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
         <td class="num">${fmt(p.bet)}</td>
-        ${opts.mult ? `<td class="num">${p.status === 'cashed' ? fmtX(p.cashout) : p.status === 'lost' ? '<span class="neg">wybuch</span>' : '<span class="dim">w grze…</span>'}</td>` : ''}
+        ${opts.mult ? `<td class="num">${p.status === 'cashed' ? fmtX(p.cashout) : p.status === 'lost' ? `<span class="neg">${opts.lost || 'wybuch'}</span>` : '<span class="dim">w grze…</span>'}</td>` : ''}
         <td class="num ${p.payout > 0 ? 'pos' : 'dim'}">${p.payout > 0 ? '+' + fmt(p.payout) : '–'}</td></tr>`).join('')}
       </tbody></table>`;
   }
@@ -563,6 +563,308 @@
     }
     // Wypłata już w chwili wciśnięcia (liczy się każdy ułamek sekundy). Kliknięcie, które potem przyjdzie
     // z tego samego wciśnięcia, pomijamy – inaczej po wypłacie od razu postawiłoby zakład na następną rundę.
+    let skipClickUntil = 0;
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || btn.dataset.act !== 'cashout') return;
+      e.preventDefault();
+      skipClickUntil = Date.now() + 1500;
+      act('cashout');
+    });
+    btn.onclick = () => {
+      if (Date.now() < skipClickUntil) { skipClickUntil = 0; return; }
+      act(btn.dataset.act);
+    };
+  });
+
+  // ═════════════════════════ DIABELSKA GIEŁDA ═════════════════════════
+  // Wspólny wykres: 8 s na zakup, potem kurs co 0,4 s skacze w górę lub w dół, aż do krachu.
+  // Przyszłych kursów i momentu krachu strona nie zna – baza wysyła notowania tylko do bieżącego ticku.
+  route('stock', (view) => {
+    view.innerHTML = `
+      <div class="game-shell">
+        <div class="game-side">
+          ${G.betField('st-bet', G.store.get('bet.stock', 1))}
+          <div class="field" style="margin:0"><label for="st-auto">Auto-sprzedaż <span class="dim">puste = wyłączona</span></label>
+            <div class="input-wrap"><input class="input" id="st-auto" type="number" inputmode="decimal" min="1.01" max="1000" step="0.01" placeholder="przy kursie ≥ np. 2,00" value="${esc(G.store.get('stock.auto', ''))}"><span class="suffix muted" style="font-weight:700">×</span></div></div>
+          <button class="btn btn-green btn-lg btn-block" id="st-btn">${I.chart}Kup akcje</button>
+          <div class="profit-line"><span>Twoje akcje są warte</span><span id="st-pos">–</span></div>
+          <p class="dim" style="font-size:13px;margin:0">Wszyscy grają na tym samym wykresie. Masz 8 s na zakup, potem kurs co 0,4 s skacze w górę albo w dół. Średnio rośnie, ale w każdej chwili może przyjść <b>krach</b> – wtedy niesprzedane akcje są nic niewarte.
+            „Sprzedaj” daje stawkę × kurs z chwili, gdy sprzedaż dotrze do kasyna (kurs może zdążyć zmienić się o jeden tick). Kurs może spaść poniżej 1,00× – wtedy sprzedajesz ze stratą. Auto-sprzedaż sprzedaje po pierwszym kursie ≥ progu. Przewaga kasyna: 1%.</p>
+        </div>
+        <div class="game-stage" id="st-stage">
+          <div class="recent-results" id="st-recent"></div>
+          <div class="crash-stage stock-stage">
+            <canvas id="st-canvas"></canvas>
+            <div class="st-head">
+              <div class="st-ticker"><b>DIAB</b><span>Diabeł S.A.</span><span class="st-chg" id="st-chg"></span></div>
+              <div class="cr-mult" id="st-mult">1,00×</div>
+              <div class="cr-sub" id="st-sub">Łączenie…</div>
+            </div>
+            <div class="cr-live">${liveBadge}</div>
+          </div>
+          <div class="live-results crash-players"><div class="label" id="st-pl-title">Gracze w tej rundzie</div><div id="st-players"></div></div>
+        </div>
+      </div>
+      ${G.gameFooter('Diabelska Giełda', 'stock')}`;
+
+    const TICK = 400;
+    const getBet = G.wireBet(view, 'st-bet', 'stock');
+    const autoIn = $('#st-auto'), btn = $('#st-btn'), multEl = $('#st-mult'), subEl = $('#st-sub'), chgEl = $('#st-chg');
+    const canvas = $('#st-canvas'), ctx = canvas.getContext('2d'), stage = $('#st-stage');
+    let st = null, path = [], roundId = null, busy = false, raf = 0, histKey = '', lastRound = null, myPrev = null;
+    let crashSeen = 0, shownPrice = 1, lastTickN = -1;
+
+    const autoVal = () => {
+      const v = parseFloat(String(autoIn.value).replace(',', '.'));
+      return v >= 1.01 ? Math.min(1000, Math.round(v * 100) / 100) : null;
+    };
+    autoIn.oninput = () => G.store.set('stock.auto', autoIn.value);
+
+    const phase = () => {
+      if (!st) return 'loading';
+      if (st.round.phase === 'crashed') return 'crashed';
+      return srvNow() < st.round.runStart ? 'betting' : 'running';
+    };
+    const me = () => st?.players.find((p) => p.mine);
+    const price = (i) => (path[i] ?? 10000) / 10000;
+    const lastPrice = () => (path.length ? price(path.length - 1) : 1);
+
+    /** Dokleja notowania z odpowiedzi (od ticku `from`); nowa runda = czysty wykres. */
+    function merge(r) {
+      if (r.round.id !== roundId) {
+        roundId = r.round.id; path = []; crashSeen = 0; lastTickN = -1;
+        if (r.round.from > 0) return;          // wycinek nie od początku – następne zapytanie pobierze całość
+      }
+      r.round.path.forEach((v, i) => { path[r.round.from + i] = v; });
+      for (let i = 0; i < path.length; i++) if (path[i] === undefined) { path.length = i; break; }
+    }
+
+    function draw() {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const ph = phase();
+      const crashed = ph === 'crashed';
+      const n = path.length;
+      // głowica wykresu przesuwa się z czasem, aż przyjdzie następny tick
+      let head = Math.max(0, n - 1);
+      if (ph === 'running' && n) head = Math.min(n, Math.max(n - 1, (srvNow() - st.round.runStart) / TICK));
+      const ct = crashed ? Number(st.round.crashTick) : null;
+      const xEnd = crashed ? Math.max(ct, 0) : head;
+      const padL = 58, padR = 70, padT = Math.min(150, h * 0.3), padB = 34;
+      const xMax = Math.max(40, Math.ceil((xEnd + 4) * 1.12));
+      let lo = 1, hi = 1;
+      for (let i = 0; i < n; i++) { const v = price(i); if (v < lo) lo = v; if (v > hi) hi = v; }
+      const span = Math.max(0.5, hi - lo);
+      hi += span * 0.15; lo = Math.max(0, lo - span * 0.15);
+      if (crashed) lo = 0;
+      const X = (t) => padL + (t / xMax) * (w - padL - padR);
+      const Y = (v) => h - padB - ((v - lo) / (hi - lo)) * (h - padT - padB);
+      // siatka
+      ctx.font = '600 12px Rubik, Arial, sans-serif'; ctx.lineWidth = 1;
+      const ys = niceStep((hi - lo) / 4);
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      for (let v = Math.ceil(lo / ys) * ys; v <= hi + 1e-9; v += ys) {
+        ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke();
+        ctx.fillStyle = '#7f8ea3'; ctx.fillText(fmtX(v), padL - 8, Y(v));
+      }
+      const xs = niceStep(xMax * TICK / 1000 / 5);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      for (let sec = 0; sec * 1000 / TICK <= xMax; sec += xs) ctx.fillText(`${Math.round(sec)}s`, X(sec * 1000 / TICK), h - padB + 10);
+      // cena zakupu
+      ctx.setLineDash([5, 6]); ctx.strokeStyle = 'rgba(255,255,255,.28)';
+      ctx.beginPath(); ctx.moveTo(padL, Y(1)); ctx.lineTo(w - padR, Y(1)); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillText('zakup 1,00×', padL + 6, Y(1) - 4);
+      if (!n) return;
+      const cur = lastPrice();
+      const up = cur >= 1;
+      const col = up ? '#3dff8a' : '#ff5a78';
+      // linia notowań + wypełnienie
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) { if (i === 0) ctx.moveTo(X(0), Y(price(0))); else ctx.lineTo(X(i), Y(price(i))); }
+      if (!crashed && head > n - 1) ctx.lineTo(X(head), Y(cur));
+      ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+      const endX = crashed ? X(n - 1) : X(Math.max(head, n - 1));
+      ctx.lineTo(endX, Y(lo)); ctx.lineTo(X(0), Y(lo)); ctx.closePath();
+      const g = ctx.createLinearGradient(0, padT, 0, h - padB);
+      g.addColorStop(0, up ? 'rgba(61,255,138,.28)' : 'rgba(255,90,120,.28)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fill();
+      // moja sprzedaż
+      const mine = me();
+      if (mine?.status === 'cashed' && mine.tick != null && mine.tick < n) {
+        const sx = X(mine.tick), sy = Y(Number(mine.cashout));
+        ctx.fillStyle = '#00e701'; ctx.beginPath(); ctx.arc(sx, sy, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#04140a'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.font = '700 12px Rubik, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillText(`Sprzedane ${fmtX(mine.cashout)}`, sx, sy - 10);
+      }
+      if (crashed) {
+        // krach: czerwona linia w dół do zera
+        const k = Math.min(1, (performance.now() - crashSeen) / 450);
+        const x0 = X(n - 1), y0 = Y(cur), x1 = X(Math.max(ct, n - 1) + 0.6), y1 = Y(0);
+        ctx.strokeStyle = '#ff3b55'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k); ctx.stroke();
+        if (k >= 1) { ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('💥', x1, y1 - 8); }
+        return;
+      }
+      // głowica + etykieta ceny po prawej
+      const hx = X(Math.max(head, n - 1)), hy = Y(cur);
+      ctx.setLineDash([3, 4]); ctx.strokeStyle = col; ctx.globalAlpha = .55; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(w - padR, hy); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.fillStyle = col; ctx.fillRect(w - padR + 4, hy - 11, padR - 8, 22);
+      ctx.fillStyle = '#04140a'; ctx.font = '800 12px Rubik, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(fmtX(cur), w - padR / 2, hy + 1);
+    }
+
+    let lastPh = null, lastCount = null;
+    function frame() {
+      raf = requestAnimationFrame(frame);
+      if (!st) return;
+      const ph = phase();
+      if (lastPh && ph !== lastPh) {
+        if (ph === 'running') Sound.play('launch');
+        if (ph === 'crashed') Sound.play('bomb');
+      }
+      lastPh = ph;
+      if (ph === 'crashed' && !crashSeen) crashSeen = performance.now();
+      if (ph === 'betting') {
+        const c = secs(st.round.runStart - srvNow());
+        if (c !== lastCount && c <= 3 && c > 0) Sound.play('countdown');
+        lastCount = c;
+      }
+      draw();
+      const mine = me();
+      const cur = lastPrice();
+      // płynna zmiana dużej liczby
+      shownPrice += (cur - shownPrice) * 0.35;
+      if (Math.abs(cur - shownPrice) < 0.005) shownPrice = cur;
+      if (ph === 'betting') {
+        multEl.textContent = `${secs(st.round.runStart - srvNow())} s`;
+        multEl.className = 'cr-mult wait';
+        chgEl.textContent = ''; chgEl.className = 'st-chg';
+        subEl.innerHTML = mine ? `Kupione za ${fmt(mine.bet)} ŻK – otwarcie notowań za chwilę` : 'Otwarcie notowań za chwilę – kup akcje!';
+        subEl.className = 'cr-sub';
+        $('#st-pos').innerHTML = mine ? amt(mine.bet) : '–';
+      } else if (ph === 'running') {
+        multEl.textContent = fmtX(shownPrice);
+        multEl.className = `cr-mult ${cur >= 1 ? 'up' : 'down'}`;
+        const n = path.length;
+        if (n >= 2 && n !== lastTickN) {
+          lastTickN = n;
+          const d = (price(n - 1) / price(n - 2) - 1) * 100;
+          chgEl.textContent = `${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1).replace('.', ',')}%`;
+          chgEl.className = `st-chg ${d >= 0 ? 'up' : 'down'}`;
+        }
+        if (mine?.status === 'active') {
+          const v = Math.floor(mine.bet * cur);
+          subEl.innerHTML = `Twoje akcje: ${fmt(mine.bet)} ŻK → teraz <b class="${v >= mine.bet ? 'pos' : 'neg'}">${fmt(v)} ŻK</b>`;
+          subEl.className = 'cr-sub';
+          $('#st-pos').innerHTML = amt(v);
+          cashLabel(v);
+        } else if (mine?.status === 'cashed') {
+          subEl.innerHTML = `Sprzedane przy ${fmtX(mine.cashout)} · <span class="${mine.payout >= mine.bet ? 'pos' : 'neg'}">${mine.payout >= mine.bet ? '+' : '−'}${fmt(Math.abs(mine.payout - mine.bet))} ŻK</span>`;
+          subEl.className = 'cr-sub ok';
+          $('#st-pos').innerHTML = amt(mine.payout);
+        } else {
+          subEl.textContent = st.queued ? 'Twój zakład czeka na następną rundę' : 'Notowania trwają – możesz kupić na następną rundę';
+          subEl.className = 'cr-sub';
+          $('#st-pos').innerHTML = '–';
+        }
+      } else if (ph === 'crashed') {
+        multEl.textContent = 'KRACH';
+        multEl.className = 'cr-mult crashed';
+        chgEl.textContent = '▼ 100%'; chgEl.className = 'st-chg down';
+        const ct = Number(st.round.crashTick);
+        subEl.innerHTML = `${ct ? `Kurs przed krachem ${fmtX(st.round.last)}` : 'Krach na otwarciu!'} · następna runda za ${secs((st.round.nextAt || 0) - srvNow())} s`;
+        subEl.className = 'cr-sub bad';
+        $('#st-pos').innerHTML = mine?.status === 'cashed' ? amt(mine.payout) : mine ? amt(0) : '–';
+      }
+    }
+    raf = requestAnimationFrame(frame);
+    onLeave(() => cancelAnimationFrame(raf));
+
+    // Napis „Sprzedaj X” zmieniamy bez podmiany elementów (inaczej przeglądarka gubi kliknięcia).
+    let cashShown = null;
+    function cashLabel(v) {
+      if (btn.dataset.act !== 'cashout') return;
+      let el = btn.querySelector('.cb-v');
+      if (!el) { btn.innerHTML = 'Sprzedaj za <b class="cb-v"></b>&nbsp;ŻK'; el = btn.querySelector('.cb-v'); cashShown = null; }
+      if (v !== cashShown) { cashShown = v; el.textContent = fmt(v); }
+    }
+    function setBtn() {
+      const ph = phase();
+      const mine = me();
+      btn.disabled = busy;
+      btn.classList.remove('btn-green', 'btn-orange', 'btn-red');
+      if (ph === 'betting') {
+        if (mine) { btn.innerHTML = 'Wycofaj zakup'; btn.classList.add('btn-red'); btn.dataset.act = 'cancel'; }
+        else { btn.innerHTML = `${I.chart}Kup akcje w tej rundzie`; btn.classList.add('btn-green'); btn.dataset.act = 'bet'; }
+      } else if (ph === 'running' && mine?.status === 'active') {
+        btn.classList.add('btn-orange');
+        if (btn.dataset.act !== 'cashout') { btn.dataset.act = 'cashout'; btn.innerHTML = ''; }
+        cashLabel(Math.floor(mine.bet * lastPrice()));
+      } else if (st?.queued) {
+        btn.innerHTML = 'Wycofaj zakup na następną rundę'; btn.classList.add('btn-red'); btn.dataset.act = 'cancel';
+      } else {
+        btn.innerHTML = `${I.chart}Kup akcje na następną rundę`; btn.classList.add('btn-green'); btn.dataset.act = 'bet';
+      }
+      autoIn.disabled = $('#st-bet').disabled = !!mine && ph !== 'crashed' && mine.status === 'active';
+    }
+
+    let setFair = null;
+    function apply(r) {
+      st = r;
+      merge(r);
+      (setFair ||= liveExtras(view, 'stock'))(r.fair);
+      syncUser(r.user);
+      const mine = me();
+      if (lastRound === st.round.id && myPrev && myPrev.status === 'active' && mine && mine.status !== 'active') {
+        if (mine.status === 'cashed') G.resultPop(stage, { mult: Number(mine.cashout), payout: mine.payout, kind: mine.payout >= mine.bet ? 'win' : 'push', note: 'Sprzedane' });
+        else { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
+      }
+      lastRound = st.round.id; myPrev = mine ? { ...mine } : null;
+      const key = JSON.stringify(st.history);
+      if (key !== histKey) {
+        // najnowszy wynik po prawej
+        const animate = histKey !== '';
+        histKey = key;
+        const list = st.history.slice().reverse();
+        $('#st-recent').innerHTML = list.map((c, i) => `<span class="${Number(c.last) >= 2 ? 'w' : Number(c.last) < 1 ? 'l' : ''}${animate && i === list.length - 1 ? ' new' : ''}" title="Szczyt rundy: ${fmtX(c.peak ?? 0)}">${fmtX(c.last)}</span>`).join('');
+      }
+      const crashed = st.round.phase === 'crashed';
+      const showPrev = !crashed && phase() === 'betting' && !st.players.length && st.lastResults;
+      $('#st-pl-title').innerHTML = showPrev ? `Poprzednia runda · kurs przed krachem ${fmtX(st.lastResults.last)}`
+        : crashed ? `Wyniki rundy · ${Number(st.round.crashTick) ? `kurs przed krachem ${fmtX(st.round.last)}` : 'krach na otwarciu'}` : `Gracze w tej rundzie (${st.players.length})`;
+      $('#st-players').innerHTML = resultsList(showPrev ? st.lastResults.players : st.players, { mult: true, lost: 'krach', empty: 'Nikt jeszcze nie kupił akcji w tej rundzie.' });
+      setBtn();
+    }
+
+    // numerujemy zapytania: odpowiedź starsza niż już pokazana jest pomijana
+    let reqNo = 0, appliedNo = 0;
+    const load = async (p, body) => { const n = ++reqNo; const r = await fetchState(p, body); if (n > appliedNo) { appliedNo = n; apply(r); } };
+    poller(async () => { if (!busy) await load('/live/stock', { from: path.length }); }, () => (phase() === 'running' ? 300 : 1000), (e) => {
+      multEl.textContent = '—'; multEl.className = 'cr-mult wait';
+      subEl.innerHTML = `<b>Brak połączenia z grą.</b> ${esc(e.message)}`; subEl.className = 'cr-sub bad';
+    });
+    const btnTimer = setInterval(() => { if (!busy) setBtn(); }, 250);
+    onLeave(() => clearInterval(btnTimer));
+
+    async function act(a) {
+      if (busy || !requireLogin() || !st) return;
+      busy = true; setBtn();
+      try {
+        if (a === 'bet') { await load('/live/stock/bet', { amount: getBet() / 100, auto: autoVal() }); Sound.play('chip'); }
+        else if (a === 'cancel') { await load('/live/stock/cancel', {}); toast('Zakup wycofany', 'ok'); }
+        else if (a === 'cashout') await load('/live/stock/cashout', { from: path.length });
+      } catch (e) { toast(e.message, 'err'); } finally { busy = false; setBtn(); }
+    }
+    // sprzedaż już w chwili wciśnięcia – liczy się każdy ułamek sekundy
     let skipClickUntil = 0;
     btn.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || btn.dataset.act !== 'cashout') return;

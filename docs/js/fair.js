@@ -65,6 +65,20 @@ const Fair = (() => {
         const rnd = (await rng(1000000)) / 1000000;
         return { crashPoint: Math.min(1000, Math.max(1, Math.floor(99 / (1 - rnd)) / 100)) };
       }
+      case 'stock': {                                      // jak kasyno.st_gen
+        const u = await rng(1000000);
+        const crashTick = u < 10000 ? 0 : Math.min(1500, 1 + Math.floor(Math.log((u - 10000 + 0.5) / 990000) / Math.log(0.98)));
+        const path = crashTick > 0 ? [10000] : [];
+        let pr = 10000n;
+        for (let k = 1; k < crashTick; k++) {
+          const a = await rng(2001), j = await rng(10);
+          const s = (a - 1000) * (j === 0 ? 3 : 1);
+          pr = pr * 1020408n * BigInt(1000000 + 60 * s) / 1000000000000n;
+          if (pr > 10000000n) pr = 10000000n;
+          path.push(Number(pr));
+        }
+        return { crashTick, path };
+      }
       case 'blackjack': case 'live_blackjack': {
         const s = await shoe(rng);
         return { next: s.slice(-8).reverse() };            // karty dobierane od końca buta
@@ -80,7 +94,7 @@ if (typeof App !== 'undefined') (() => {
   const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
   const GAMES = {
     roulette: 'Ruletka', live_roulette: 'Ruletka Live', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
-    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live',
+    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda',
   };
   const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty' };
 
@@ -92,6 +106,12 @@ if (typeof App !== 'undefined') (() => {
     if ('mines' in r) return `Miny na polach: <b>${r.mines.join(', ')}</b> (pola 0–24, od lewego górnego, wierszami)`;
     if ('floors' in r) return `Pułapki na piętrach (od dołu): ${r.floors.map((f, i) => `${i + 1}: <b>${f.join(', ')}</b>`).join(' · ')}`;
     if ('crashPoint' in r) return `Punkt wybuchu: <b>${r.crashPoint.toFixed(2)}×</b>`;
+    if ('crashTick' in r) {
+      if (!r.crashTick) return 'Krach na otwarciu (tick 0) – nikt nie zdążył sprzedać.';
+      const x = (v) => (v / 10000).toFixed(2).replace('.', ',') + '×';
+      return `Krach w ticku <b>${r.crashTick}</b> (po ${(r.crashTick * 0.4).toFixed(1).replace('.', ',')} s) · kurs przed krachem <b>${x(r.path[r.path.length - 1])}</b> · szczyt <b>${x(Math.max(...r.path))}</b>
+        <div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word">Kursy w kolejnych tickach: ${r.path.map(x).join(' ')}</div>`;
+    }
     if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
     return '';
   }
@@ -103,7 +123,7 @@ if (typeof App !== 'undefined') (() => {
         <p class="muted">Każdy wynik powstaje z <b>tajnego ziarna serwera</b>, Twojego <b>ziarna gracza</b> i <b>numeru zakładu (nonce)</b>.
         Zanim zagrasz, widzisz <b>hash</b> (odcisk SHA-256) ziarna serwera – serwer nie może go już zmienić, bo hash przestałby pasować.
         Gdy klikniesz „Zmień ziarno”, poprzednie ziarno zostaje ujawnione: sprawdzisz, że pasuje do hasha, i powtórzysz każdy wynik poniżej.
-        W grach na żywo (Ruletka Live, Crash, Blackjack Live) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.</p></div>
+        W grach na żywo (Ruletka Live, Crash, Blackjack Live, Diabelska Giełda) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.</p></div>
       <div class="fair-grid">
         <div class="card" id="fair-mine">${state.user ? '<div class="empty">Ładowanie…</div>' : `<p class="muted">Zaloguj się, aby zobaczyć swoje ziarna.</p><button class="btn btn-green" id="fair-login">Zaloguj się</button>`}</div>
         <form class="card" id="fair-check"><h3>${I.dice}Sprawdź wynik</h3>
@@ -125,6 +145,7 @@ if (typeof App !== 'undefined') (() => {
       if (game.value === 'live_roulette') $('#fc-client').value = 'live_roulette';
       if (game.value === 'crash') $('#fc-client').value = 'crash';
       if (game.value === 'live_blackjack') $('#fc-client').value = 'live_blackjack';
+      if (game.value === 'stock') $('#fc-client').value = 'stock';
     };
     game.onchange = setParam;
     // dane z historii gier
