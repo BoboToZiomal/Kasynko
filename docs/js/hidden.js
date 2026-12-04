@@ -10,7 +10,7 @@ const Hidden = (() => {
     'page:promotions': 'Promocje', 'page:vip': 'Klub VIP', 'page:leaderboard': 'TOP wygrane', 'page:challenges': 'Wyzwania tygodnia',
     'page:achievements': 'Osiągnięcia', 'page:stats': 'Statystyki', 'page:history': 'Historia', 'page:profile': 'Profil',
     'page:credit': 'Kredyt', 'page:fair': 'Uczciwość',
-    'page:crash': 'Gra: Crash', 'page:mines': 'Gra: Miny', 'page:tower': 'Gra: Diabelska Wieża', 'page:live_roulette': 'Gra: Ruletka Live',
+    'page:crash': 'Gra: Crash', 'page:stock': 'Gra: Giełda', 'page:mines': 'Gra: Miny', 'page:tower': 'Gra: Diabelska Wieża', 'page:live_roulette': 'Gra: Ruletka Live',
     'page:roulette': 'Gra: Ruletka', 'page:live_blackjack': 'Gra: Blackjack Live', 'page:blackjack': 'Gra: Blackjack', 'page:slots': 'Gra: Siódemki',
     'page:nvp': 'Gra: Drezdenko kontra Chybice', 'page:zule': 'Gra: Łódzka Ustawka', 'page:plinko': 'Gra: Plinko', 'page:dice': 'Gra: Kości',
   };
