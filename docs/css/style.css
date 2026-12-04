@@ -1442,17 +1442,14 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
   .game-shell.fit .bj-table { min-height: 0; }
 }
 
-/* Giełda (kafelek): kurs skacze w górę i w dół, potem czerwony krach z wybuchem */
+/* Giełda (kafelek): kurs skacze w górę i w dół, kupno i sprzedaż z zyskiem */
 .st-line { stroke-dasharray: 100 100; }
-.st-drop { stroke-dasharray: 100 100; }
-.st-boom, .st-krach { transform-box: fill-box; transform-origin: center; }
-:is(.tile, .cat-card):hover .st-line { animation: stLine 1.5s steps(14, end) both; }
-:is(.tile, .cat-card):hover .st-drop { animation: stDrop .3s 1.55s ease-in both; }
-:is(.tile, .cat-card):hover .st-boom { animation: stBoom .5s 1.8s cubic-bezier(.2,1.6,.4,1) both; }
-:is(.tile, .cat-card):hover .st-krach { animation: stBoom .5s 1.85s cubic-bezier(.2,1.6,.4,1) both; }
+.st-buy, .st-sell { transform-box: fill-box; transform-origin: center; }
+:is(.tile, .cat-card):hover .st-line { animation: stLine 1.6s steps(16, end) both; }
+:is(.tile, .cat-card):hover .st-buy { animation: stPop .4s .2s cubic-bezier(.2,1.6,.4,1) both; }
+:is(.tile, .cat-card):hover .st-sell { animation: stPop .5s 1.65s cubic-bezier(.2,1.6,.4,1) both; }
 @keyframes stLine { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
-@keyframes stDrop { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
-@keyframes stBoom { from { transform: scale(0); opacity: 0; } }
+@keyframes stPop { from { transform: scale(0); opacity: 0; } }
 
 /* Giełda: nagłówek notowań w lewym górnym rogu wykresu */
 .stock-stage { background: radial-gradient(ellipse at 30% 20%, rgba(34,197,94,.13), transparent 60%); }
@@ -1468,3 +1465,25 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .st-chg.down { color: #ff5a78; }
 .recent-results span.l { background: rgba(255,90,120,.18); color: #ff8aa2; }
 @media (max-width: 640px) { .st-head { left: 14px; right: 14px; } }
+.sx-range { position: absolute; right: 12px; top: 12px; z-index: 3; display: flex; gap: 2px; background: rgba(0,0,0,.35); border-radius: 8px; padding: 2px; }
+.sx-range button { border: 0; background: none; color: var(--muted); font: 700 12px Rubik, Arial, sans-serif; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.sx-range button.on { background: var(--panel-2, #2a3346); color: var(--text); }
+.stock-stage .cr-live { top: 46px; }
+@media (max-width: 640px) {
+  .stock-stage { min-height: 420px; }
+  .stock-stage .st-head { top: 50px; }
+  .stock-stage .cr-live { top: 12px; }
+  .sx-range { right: auto; left: 12px; }
+  .sx-col { display: none; }
+}
+.sx-auto { display: flex; flex-direction: column; gap: 6px; }
+.sx-auto-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sx-auto-row .input { padding-left: 28px; }
+.sx-auto-row .prefix { position: absolute; pointer-events: none; left: 10px; top: 50%; transform: translateY(-50%); font-size: 12px; }
+.sx-card { border: 1px solid rgba(255,213,74,.35); background: rgba(255,213,74,.06); border-radius: 12px; padding: 12px 14px; }
+.sx-card-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.sx-card-top .label { margin: 0; }
+.sx-val { font-size: 26px; font-weight: 800; margin-top: 4px; }
+.sx-pl { font-weight: 700; font-size: 14px; }
+.sx-rows { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 3px 12px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.sx-rows b { color: var(--text); text-align: right; }

@@ -173,10 +173,10 @@ const App = (() => {
     [/^\/live\/roulette\/bet$/, (m, b) => ['dk_lr_bet', { p_bets: b.bets }]],
     [/^\/live\/roulette\/remove$/, (m, b) => ['dk_lr_remove', { p_bet: b.bet }]],
     [/^\/live\/roulette\/clear$/, () => ['dk_lr_clear', {}]],
-    [/^\/live\/stock$/, (m, b) => ['dk_st_state', { p_from: b?.from ?? 0 }]],
-    [/^\/live\/stock\/bet$/, (m, b) => ['dk_st_bet', { p_amount: b.amount, p_auto: b.auto ?? null }]],
-    [/^\/live\/stock\/cashout$/, (m, b) => ['dk_st_cashout', { p_from: b?.from ?? 0 }]],
-    [/^\/live\/stock\/cancel$/, () => ['dk_st_cancel', {}]],
+    [/^\/live\/stock$/, (m, b) => ['dk_sx_state', { p_since: b?.since ?? 0 }]],
+    [/^\/live\/stock\/buy$/, (m, b) => ['dk_sx_buy', { p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
+    [/^\/live\/stock\/sell$/, (m, b) => ['dk_sx_sell', { p_since: b?.since ?? 0 }]],
+    [/^\/live\/stock\/auto$/, (m, b) => ['dk_sx_auto', { p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
     [/^\/live\/crash$/, () => ['dk_cr_state', {}]],
     [/^\/live\/crash\/bet$/, (m, b) => ['dk_cr_bet', { p_amount: b.amount, p_auto: b.auto ?? null }]],
     [/^\/live\/crash\/cashout$/, () => ['dk_cr_cashout', {}]],
@@ -214,7 +214,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
-    'dk_lr_state', 'dk_cr_state', 'dk_st_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games', 'dk_hidden_codes']);
+    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -589,17 +589,17 @@ const App = (() => {
   }
 
   function stockArt() {
-    // notowania skaczą w górę i w dół, a na końcu krach
-    const pts = '10,80 16,71 21,76 27,63 32,68 38,55 43,61 49,47 54,53 60,40 65,46 70,31 75,37 80,22';
-    const candles = [[16, 70, 78], [27, 62, 72], [38, 54, 64], [49, 46, 56], [60, 39, 49], [70, 30, 40]]
-      .map(([x, y1, y2], i) => `<rect x="${x - 2.5}" y="${y1}" width="5" height="${y2 - y1}" rx="1" fill="${i % 3 === 1 ? '#ff5a78' : '#3dff8a'}" opacity=".28"/>`).join('');
+    // kurs skacze w górę i w dół: kupno (żółta kropka) i sprzedaż wyżej (zielona)
+    const pts = '10,62 15,55 20,66 25,58 30,70 35,61 40,52 45,60 50,46 55,54 60,40 65,49 70,36 75,44 80,30 85,38 90,26';
+    const candles = [[15, 52, 64], [30, 58, 72], [45, 48, 62], [60, 38, 52], [75, 34, 46]]
+      .map(([x, y1, y2], i) => `<rect x="${x - 2.5}" y="${y1}" width="5" height="${y2 - y1}" rx="1" fill="${i % 2 ? '#ff5a78' : '#3dff8a'}" opacity=".28"/>`).join('');
     return `<svg viewBox="0 0 100 100">
       <path d="M8 90 L8 12 M8 90 L94 90" stroke="#ffffff55" stroke-width="2"/>
-      <path d="M8 80 H94" stroke="#ffffff40" stroke-width="1.5" stroke-dasharray="3 3"/>${candles}
+      <path class="st-buy-l" d="M8 70 H94" stroke="#ffd54a" stroke-width="1.5" stroke-dasharray="3 3"/>${candles}
       <polyline class="st-line" pathLength="100" points="${pts}" fill="none" stroke="#3dff8a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-      <path class="st-drop" pathLength="100" d="M80 22 L84 88" stroke="#ff3b55" stroke-width="5" stroke-linecap="round"/>
-      <g class="st-boom"><circle cx="84" cy="88" r="9" fill="#ff7a1a"/><circle cx="84" cy="88" r="5" fill="#ffd54a"/></g>
-      <text class="st-krach" x="15" y="22" font-size="11" font-weight="800" fill="#ff3b55" font-family="Rubik, Arial">KRACH!</text></svg>`;
+      <circle class="st-buy" cx="30" cy="70" r="4.5" fill="#ffd54a" stroke="#0b2a3a" stroke-width="1.5"/>
+      <g class="st-sell"><circle cx="90" cy="26" r="5.5" fill="#3dff8a" stroke="#0b2a3a" stroke-width="1.5"/>
+      <text x="14" y="22" font-size="12" font-weight="800" fill="#3dff8a" font-family="Rubik, Arial">+31%</text></g></svg>`;
   }
 
   function minesArt() {
@@ -819,7 +819,7 @@ const App = (() => {
       big: '1 ŻK<br>= 0,50 zł', bg: 'radial-gradient(circle at 75% 40%, #d1153a 0%, #7a1050 32%, #2a0b3a 62%, #0e0818 100%)' },
     { tag: '#NOWOŚĆ', title: 'Crash — wypłać, zanim diabeł wysadzi mnożnik!', cta: 'Zagraj w Crash', href: '#/crash',
       big: '×100?', bg: 'radial-gradient(circle at 70% 45%, #ff7a1a 0%, #b5179e 38%, #3a0b4e 66%, #0e0818 100%)' },
-    { tag: '#NOWOŚĆ', title: 'Diabelska Giełda — kurs skacze w górę i w dół. Sprzedaj, zanim przyjdzie krach!', cta: 'Graj na giełdzie', href: '#/stock',
+    { tag: '#NOWOŚĆ', title: 'Diabelska Giełda — kup akcje, patrz jak kurs skacze, sprzedaj w dowolnej chwili!', cta: 'Graj na giełdzie', href: '#/stock',
       big: '📈 📉', bg: 'radial-gradient(circle at 72% 45%, #22c55e 0%, #0f766e 34%, #12324a 64%, #0e0818 100%)' },
     { tag: '#BONUS', title: 'Odbieraj darmowe żetony codziennie!', cta: 'Sprawdź', href: '#/promotions',
       big: 'BONUS<br>CO 24H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #0e0830 100%)' },
@@ -1105,7 +1105,12 @@ const App = (() => {
     if (b.game === 'blackjack' || b.game === 'live_blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
     if (b.game === 'mines') return `${d.mines} ${d.mines === 1 ? 'mina' : d.mines < 5 ? 'miny' : 'min'} · ${d.safe} ${d.safe === 1 ? 'kryształ' : d.safe > 1 && d.safe < 5 ? 'kryształy' : 'kryształów'}${d.hit !== null && d.hit !== undefined ? ' · trafiona bomba' : ''}`;
     if (b.game === 'tower') return `${esc(Games.TOWER_DIFFS[d.difficulty]?.name ?? d.difficulty)} · piętro ${d.level}/9${b.payout === 0 ? ' · czaszka' : ''}`;
-    if (b.game === 'stock') return `${d.cashout ? 'Sprzedaż przy ' + Number(d.cashout).toFixed(2) + '×' : 'Krach przed sprzedażą'} · ${Number(d.crashTick) ? 'kurs przed krachem ' + Number(d.last).toFixed(2) + '×' : 'krach na otwarciu'}`;
+    if (b.game === 'stock') {
+      if (d.crashTick !== undefined) return d.cashout ? 'Sprzedaż przy ' + Number(d.cashout).toFixed(2) + '×' : 'Krach przed sprzedażą';
+      const n = (v) => Number(v).toFixed(2).replace('.', ',');
+      const held = Number(d.held) < 60 ? `${d.held} s` : `${Math.floor(d.held / 60)} min ${d.held % 60} s`;
+      return `Kupno ${n(d.buy)} → sprzedaż ${n(d.sell)} · trzymane ${held}${d.auto === 'tp' ? ' · auto-sprzedaż (zysk)' : d.auto === 'sl' ? ' · auto-sprzedaż (strata)' : ''}`;
+    }
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }

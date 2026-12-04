@@ -65,19 +65,16 @@ const Fair = (() => {
         const rnd = (await rng(1000000)) / 1000000;
         return { crashPoint: Math.min(1000, Math.max(1, Math.floor(99 / (1 - rnd)) / 100)) };
       }
-      case 'stock': {                                      // jak kasyno.st_gen
-        const u = await rng(1000000);
-        const crashTick = u < 10000 ? 0 : Math.min(1500, 1 + Math.floor(Math.log((u - 10000 + 0.5) / 990000) / Math.log(0.98)));
-        const path = crashTick > 0 ? [10000] : [];
-        let pr = 10000n;
-        for (let k = 1; k < crashTick; k++) {
+      case 'stock': {                                      // jak kasyno.sx_gen: 150 ticków odcinka (60 s)
+        let pr = 100000000n;
+        const path = [Number(pr)];
+        for (let k = 1; k <= 150; k++) {
           const a = await rng(2001), j = await rng(10);
           const s = (a - 1000) * (j === 0 ? 3 : 1);
-          pr = pr * 1020408n * BigInt(1000000 + 60 * s) / 1000000000000n;
-          if (pr > 10000000n) pr = 10000000n;
+          pr = pr * BigInt(1000000 + 8 * s) / 1000000n;
           path.push(Number(pr));
         }
-        return { crashTick, path };
+        return { stockPath: path };
       }
       case 'blackjack': case 'live_blackjack': {
         const s = await shoe(rng);
@@ -106,11 +103,10 @@ if (typeof App !== 'undefined') (() => {
     if ('mines' in r) return `Miny na polach: <b>${r.mines.join(', ')}</b> (pola 0–24, od lewego górnego, wierszami)`;
     if ('floors' in r) return `Pułapki na piętrach (od dołu): ${r.floors.map((f, i) => `${i + 1}: <b>${f.join(', ')}</b>`).join(' · ')}`;
     if ('crashPoint' in r) return `Punkt wybuchu: <b>${r.crashPoint.toFixed(2)}×</b>`;
-    if ('crashTick' in r) {
-      if (!r.crashTick) return 'Krach na otwarciu (tick 0) – nikt nie zdążył sprzedać.';
-      const x = (v) => (v / 10000).toFixed(2).replace('.', ',') + '×';
-      return `Krach w ticku <b>${r.crashTick}</b> (po ${(r.crashTick * 0.4).toFixed(1).replace('.', ',')} s) · kurs przed krachem <b>${x(r.path[r.path.length - 1])}</b> · szczyt <b>${x(Math.max(...r.path))}</b>
-        <div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word">Kursy w kolejnych tickach: ${r.path.map(x).join(' ')}</div>`;
+    if ('stockPath' in r) {
+      const P = r.stockPath, rel = (v) => (v / 1e8).toFixed(4).replace('.', ','), ch = (P[150] / P[0] - 1) * 100;
+      return `Kurs w tym odcinku (60 s) zmienił się o <b>${ch >= 0 ? '+' : '−'}${Math.abs(ch).toFixed(2).replace('.', ',')}%</b> · najniżej <b>${rel(Math.min(...P))}</b>, najwyżej <b>${rel(Math.max(...P))}</b> (kurs na początku odcinka = 1)
+        <div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word">Kurs względny w kolejnych tickach co 0,4 s: ${P.slice(0, 150).map(rel).join(' ')} · następny odcinek startuje od ${rel(P[150])}</div>`;
     }
     if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
     return '';
