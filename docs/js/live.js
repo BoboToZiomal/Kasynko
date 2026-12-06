@@ -600,8 +600,8 @@
             <button class="btn btn-lg" id="sx-half" style="display:none">Sprzedaj połowę</button>
           </div>
           <p class="dim" style="font-size:13px;margin:0">Każda runda zaczyna się od kursu <b>100</b> – przez 10 s przed startem kupujesz akcje po tej cenie.
-            Potem kurs co 0,4 s skacze w górę i w dół, a w losowej chwili przychodzi <b>krach</b> (najpóźniej po 3 minutach) – niesprzedane akcje przepadają i startuje następna runda.
-            W trakcie rundy możesz w każdej chwili <b>dokupić</b> akcji po aktualnym kursie albo <b>sprzedać</b> wszystkie lub połowę. Przy sprzedaży giełda pobiera 1% prowizji – to jedyna przewaga kasyna.</p>
+            Potem kurs co 0,4 s skacze w górę i w dół – po równo, bez trendu – a w losowej chwili, przy dowolnym kursie, przychodzi <b>krach</b> (najpóźniej po 3 minutach). Niesprzedane akcje przepadają i startuje następna runda.
+            Im dłużej trzymasz akcje, tym większe ryzyko, że krach Cię złapie. W trakcie rundy możesz w każdej chwili <b>dokupić</b> akcji po aktualnym kursie albo <b>sprzedać</b> wszystkie lub połowę (prowizja 1% przy sprzedaży).</p>
         </div>
         <div class="game-stage" id="sx-stage">
           <div class="recent-results" id="sx-recent" title="Kurs w chwili ostatnich krachów"></div>
@@ -661,8 +661,8 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const now = srvNow();
-      // przez 3,5 s po krachu pokazujemy zakończoną rundę
-      const showCrash = crashView && now - crashView.at < 3500 && crashView.ticks.length > 0;
+      // przez 4,5 s po krachu pokazujemy zakończoną rundę
+      const showCrash = crashView && now - crashView.at < 4500 && crashView.ticks.length > 0;
       const T = showCrash ? crashView.ticks : ticks;
       const t0 = showCrash ? T[0][0] : st?.startAt ?? now;
       const tEnd = showCrash ? crashView.at : Math.max(now, t0);
@@ -731,7 +731,7 @@
       if (!st) return;
       draw();
       const now = srvNow();
-      const crashing = crashView && now - crashView.at < 3500;
+      const crashing = crashView && now - crashView.at < 4500;
       const bet = betting();
       if (wasBetting === true && !bet) Sound.play('launch');
       wasBetting = bet;

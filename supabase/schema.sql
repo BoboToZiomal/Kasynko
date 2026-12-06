@@ -2627,10 +2627,9 @@ drop table if exists kasyno.sx_segs;
 drop table if exists kasyno.sx_market;
 
 /** Runda giełdy z ziarna (odtwarzalna na stronie Uczciwość).
-    Najpierw liczba r (0…10⁹−1), potem dla każdego ticku i = 1, 2, …: trend h = 0,002 + 0,00001827·(2i−1),
-    G = G·(1+h) (G – „mnożnik trendu”, ×1e8). Krach w pierwszym ticku, w którym G·(r+1) > 10¹⁷ (najpóźniej tick 450 = 3 min),
-    więc szansa dotrwania do ticku i to dokładnie 1/G – a kurs rośnie średnio o tyle samo: kurs = kurs·(1+h)·(1 + 15·s/10⁶),
-    s = los(2001) − 1000, a co 10. raz (los(10) = 0) ×3. Kupno i sprzedaż w dowolnej chwili są więc tak samo opłacalne. */
+    Najpierw liczba r (0…10⁹−1), potem dla każdego ticku i = 1, 2, …: h = 0,002 + 0,00001827·(2i−1), G = G·(1+h) (×1e8).
+    Krach w pierwszym ticku, w którym G·(r+1) > 10¹⁷ (najpóźniej tick 450 = 3 min) – ryzyko krachu rośnie z czasem rundy.
+    Kurs bez trendu: kurs = kurs·(1 + 25·s/10⁶), s = los(2001) − 1000, a co 10. raz (los(10) = 0) ×3 – w górę i w dół po równo. */
 create or replace function kasyno.sx_gen(p_seed text, p_nonce bigint, out path bigint[], out crash_tick int)
 language plpgsql volatile set search_path = '' as $$
 declare r numeric; g numeric := 100000000; p numeric := 100000000; i int; a int; j int; sd int; h numeric;
@@ -2646,7 +2645,7 @@ begin
     j := kasyno.rand_int(10);
     sd := a - 1000;
     if j = 0 then sd := sd * 3; end if;
-    p := div(div(p * (100000000 + h), 100000000) * (1000000 + 15 * sd), 1000000);
+    p := div(p * (1000000 + 25 * sd), 1000000);
     path := path || p::bigint;
   end loop;
   perform kasyno.fair_stop();

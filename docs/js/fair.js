@@ -75,7 +75,7 @@ const Fair = (() => {
           if (i === 450 || g * (r + 1n) > 100000000000000000n) { crash = i; break; }
           const a = await rng(2001), j = await rng(10);
           const s = (a - 1000) * (j === 0 ? 3 : 1);
-          pr = (pr * (100000000n + h) / 100000000n) * BigInt(1000000 + 15 * s) / 1000000n;
+          pr = pr * BigInt(1000000 + 25 * s) / 1000000n;
           path.push(Number(pr));
         }
         return { stockPath: path, stockCrash: crash };
