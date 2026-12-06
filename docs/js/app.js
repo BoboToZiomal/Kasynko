@@ -207,6 +207,9 @@ const App = (() => {
     [/^\/admin\/users\/(\d+)\/password$/, (m, b) => ['dk_admin_password', { p_user_id: +m[1], p_password: b.password }]],
     [/^\/admin\/transactions(?:\?user=(\d+))?$/, (m) => ['dk_admin_transactions', { p_user_id: m[1] ? +m[1] : null }]],
     [/^\/admin\/bets(?:\?user=(\d+))?$/, (m) => ['dk_admin_bets', { p_user_id: m[1] ? +m[1] : null }]],
+    [/^\/admin\/ledger$/, () => ['dk_admin_ledger', {}]],
+    [/^\/admin\/player-bets$/, (m, b) => ['dk_admin_player_bets', { p_user_id: b.userId, p_game: b.game || null, p_before: b.before ?? null }]],
+    [/^\/admin\/player-tx$/, (m, b) => ['dk_admin_player_tx', { p_user_id: b.userId, p_before: b.before ?? null }]],
     [/^\/admin\/settings$/, (m, b) => ['dk_admin_settings', { p_settings: b?.settings ?? null }]],
     [/^\/admin\/games\/toggle$/, (m, b) => ['dk_admin_game_toggle', { p_game: b.game, p_enabled: !!b.enabled }]],
   ];
@@ -214,7 +217,7 @@ const App = (() => {
   // Odczyty można bezpiecznie powtórzyć po chwilowym błędzie sieci lub serwera.
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
-  const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
+  const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
     'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -280,7 +283,7 @@ const App = (() => {
     const root = $('#modal-root');
     const back = document.createElement('div');
     back.className = 'modal-back';
-    back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" style="${wide ? 'max-width:620px' : ''}">
+    back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" style="${wide === 'x' ? 'max-width:1060px' : wide ? 'max-width:620px' : ''}">
       <div class="modal-head">${icon}<span>${title}</span><button class="icon-btn close" aria-label="Zamknij">${I.close}</button></div>
       ${hero ? `<div class="modal-hero">${logo()}</div>` : ''}
       <div class="modal-body">${body}</div></div>`;

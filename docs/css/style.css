@@ -1503,3 +1503,25 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .login-wall > svg { display: block; margin: 0 auto; width: 36px; height: 36px; color: var(--muted); }
 .login-wall h3 { font-size: 19px; margin: 10px 0 6px; }
 .lw-btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+
+/* Admin – historia graczy */
+.lg-row { cursor: pointer; }
+.lg-row:hover td { background: rgba(255,255,255,.03); }
+.lg-tbl th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.lg-tbl th.sortable.on { color: var(--text); }
+.lg-tbl td { white-space: nowrap; }
+.ph-total td { border-top: 2px solid var(--panel-2); }
+.ph-money { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; }
+.ph-money > div { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; background: var(--bg); border-radius: 10px; font-size: 14px; }
+.ph-money span { color: var(--muted); }
+.ph-money b { white-space: nowrap; }
+@media (max-width: 640px) {
+  .ph-stats { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ph-stats .stat { padding: 12px; }
+  .ph-stats .stat .v { font-size: 18px; }
+  .ph-stats .stat .s { font-size: 11px; }
+  #lg-stats { grid-template-columns: 1fr 1fr; gap: 8px; }
+  #lg-stats .stat .v { font-size: 18px; }
+}
+.ph-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.ph-desc { min-width: 220px; font-size: 13px; }

@@ -3357,6 +3357,60 @@ begin
     order by b.id desc limit 200) r), '[]'::jsonb));
 end $$;
 
+/** Rozliczenie graczy: wynik w każdej grze i skąd gracz ma żetony (admin, bonusy, kody, kredyty). */
+create or replace function public.dk_admin_ledger(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token);
+begin
+  return jsonb_build_object('players', coalesce((select jsonb_agg(x order by lower(x.username)) from (
+    select u.id, u.username, u.avatar_v av, u.balance, u.is_blocked blocked, u.is_admin admin, kasyno.ms(u.created_at) created_at,
+      coalesce((select jsonb_object_agg(g.game, jsonb_build_object('rounds', g.rounds, 'bet', g.bet, 'payout', g.payout,
+                  'best', g.best, 'worst', g.worst, 'last', g.last))
+        from (select b.game, count(*) rounds, sum(b.bet)::bigint bet, sum(b.payout)::bigint payout, max(b.payout - b.bet)::bigint best,
+                     min(b.payout - b.bet)::bigint worst, kasyno.ms(max(b.created_at)) last
+              from kasyno.bets b where b.user_id = u.id group by b.game) g), '{}'::jsonb) games,
+      (select jsonb_build_object(
+         'adminIn',   coalesce(sum(t.amount) filter (where t.type = 'admin' and t.amount > 0), 0),
+         'adminOut',  coalesce(-sum(t.amount) filter (where t.type = 'admin' and t.amount < 0), 0),
+         'tokens',    coalesce(sum(t.amount) filter (where t.type = 'tokens'), 0),
+         'start',     coalesce(sum(t.amount) filter (where t.type = 'start'), 0),
+         'bonus',     coalesce(sum(t.amount) filter (where t.type = 'bonus' and coalesce(t.note, '') not like 'Wyzwanie%'), 0),
+         'challenge', coalesce(sum(t.amount) filter (where t.type = 'bonus' and t.note like 'Wyzwanie%'), 0),
+         'code',      coalesce(sum(t.amount) filter (where t.type = 'code'), 0),
+         'loan',      coalesce(sum(t.amount) filter (where t.type = 'loan'), 0),
+         'repay',     coalesce(-sum(t.amount) filter (where t.type = 'repay'), 0))
+       from kasyno.transactions t where t.user_id = u.id and t.type not in ('bet', 'win', 'refund')) money
+    from kasyno.users u) x), '[]'::jsonb));
+end $$;
+
+/** Pełna historia gier gracza (po 100, od najnowszych), opcjonalnie tylko jedna gra. */
+create or replace function public.dk_admin_player_bets(p_token text default null, p_user_id bigint default null, p_game text default null, p_before bigint default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token); r jsonb;
+begin
+  select coalesce(jsonb_agg(x order by x.id desc), '[]'::jsonb) into r from (
+    select b.id, b.game, b.bet, b.payout, b.details, kasyno.ms(b.created_at) created_at
+    from kasyno.bets b
+    where b.user_id = p_user_id and (nullif(p_game, '') is null or b.game = p_game) and (p_before is null or b.id < p_before)
+    order by b.id desc limit 101) x;
+  return jsonb_build_object('bets', coalesce((select jsonb_agg(e) from (select e from jsonb_array_elements(r) e limit 100) z), '[]'::jsonb),
+                            'more', jsonb_array_length(r) > 100);
+end $$;
+
+/** Wszystkie wpłaty i korekty salda gracza (admin, bonusy, kody, kredyty, żetony specjalne) – po 100. */
+create or replace function public.dk_admin_player_tx(p_token text default null, p_user_id bigint default null, p_before bigint default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token); r jsonb;
+begin
+  select coalesce(jsonb_agg(x order by x.id desc), '[]'::jsonb) into r from (
+    select t.id, t.type, t.amount, t.balance_after, t.game, t.note, kasyno.ms(t.created_at) created_at, ad.username admin_name
+    from kasyno.transactions t left join kasyno.users ad on ad.id = t.admin_id
+    where t.user_id = p_user_id and t.type not in ('bet', 'win') and (p_before is null or t.id < p_before)
+    order by t.id desc limit 101) x;
+  return jsonb_build_object('transactions', coalesce((select jsonb_agg(e) from (select e from jsonb_array_elements(r) e limit 100) z), '[]'::jsonb),
+                            'more', jsonb_array_length(r) > 100);
+end $$;
+
 /** Włączenie / wyłączenie gry jednym kliknięciem. */
 create or replace function public.dk_admin_game_toggle(p_token text default null, p_game text default null, p_enabled boolean default true)
 returns jsonb language plpgsql security definer set search_path = '' as $$
