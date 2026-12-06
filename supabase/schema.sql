@@ -2939,11 +2939,12 @@ create or replace function kasyno.gx_markets() returns text[]
 language sql immutable set search_path = '' as $$ select array['tech', 'energy', 'finance', 'consumer'] $$;
 
 /** Odcinek kursów z ziarna (odtwarzalny na stronie Uczciwość).
-    Najpierw plotka: los(100) < 60 → jest; tick plotki los(150), opóźnienie wyniku 50 + los(101) ticków (20–60 s),
+    Najpierw plotka: los(100) < 30 → jest; tick plotki los(150), opóźnienie wyniku 50 + los(101) ticków (20–60 s),
     rodzaj los(10): 0–5 spółka (los(8), szablon los(6), skok 4 + los(9)%), 6–8 rynek (los(4), szablon los(2), skok 3 + los(6)%),
     9 cała giełda (szablon los(3), skok 2 + los(5)%); kierunek los(2) = 1 → w górę. Skok ×(1 ± skok%) – średnio 1, bez przewagi.
-    Potem 150 ticków: dla 4 rynków i 8 spółek po jednej liczbie v = los(20010): s = v mod 2001 − 1000, gdy v div 2001 = 0, to s×3;
-    kurs = kurs·(1 + zm_rynku·s_rynku/10⁶), potem kurs·(1 + zm_spółki·s/10⁶) (×1e8, zaokrąglenie w dół). */
+    Potem 150 ticków po 0,4 s, ale kurs zmienia się tylko co ~15 s – w tickach 38, 75, 113 i 150: dla 4 rynków i 8 spółek po jednej
+    liczbie s = los(2001) − 1000; kurs = kurs·(1 + zm_rynku·s_rynku/10⁶), potem kurs·(1 + zm_spółki·s/10⁶) (×1e8, zaokrąglenie w dół),
+    czyli ruchy o dziesiąte części procenta. Między zmianami kurs stoi; duże skoki tylko po wynikach plotek. */
 create or replace function kasyno.gx_gen(p_seed text, p_nonce bigint, out ev jsonb, out paths bigint[])
 language plpgsql volatile set search_path = '' as $$
 declare vm int[] := array[3, 3, 3, 3, 2, 2, 2, 2]; vc int[] := array[4, 4, 3, 3, 3, 3, 2, 2];
@@ -2952,7 +2953,7 @@ declare vm int[] := array[3, 3, 3, 3, 2, 2, 2, 2]; vc int[] := array[4, 4, 3, 3,
 begin
   perform kasyno.fair_start(p_seed, 'stock24', p_nonce);
   ev := null;
-  if kasyno.rand_int(100) < 60 then
+  if kasyno.rand_int(100) < 30 then
     r := kasyno.rand_int(150);
     d := 50 + kasyno.rand_int(101);
     k := kasyno.rand_int(10);
@@ -2967,18 +2968,15 @@ begin
   end if;
   paths := array_fill(100000000::bigint, array[8, 151]);
   for i in 2..151 loop
-    for m in 1..4 loop
-      v := kasyno.rand_int(20010); s := v % 2001 - 1000;
-      if v / 2001 = 0 then s := s * 3; end if;
-      ms[m] := s;
-    end loop;
-    for c in 1..8 loop
-      v := kasyno.rand_int(20010); s := v % 2001 - 1000;
-      if v / 2001 = 0 then s := s * 3; end if;
-      cur[c] := div(cur[c] * (1000000 + vm[c] * ms[(c + 1) / 2]), 1000000)::bigint;
-      cur[c] := div(cur[c] * (1000000 + vc[c] * s), 1000000)::bigint;
-      paths[c][i] := cur[c];
-    end loop;
+    if i in (39, 76, 114, 151) then                     -- zmiana kursu co ~15 s
+      for m in 1..4 loop ms[m] := kasyno.rand_int(2001) - 1000; end loop;
+      for c in 1..8 loop
+        s := kasyno.rand_int(2001) - 1000;
+        cur[c] := div(cur[c] * (1000000 + vm[c] * ms[(c + 1) / 2]), 1000000)::bigint;
+        cur[c] := div(cur[c] * (1000000 + vc[c] * s), 1000000)::bigint;
+      end loop;
+    end if;
+    for c in 1..8 loop paths[c][i] := cur[c]; end loop;
   end loop;
   perform kasyno.fair_stop();
 end $$;
