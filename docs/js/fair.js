@@ -80,16 +80,37 @@ const Fair = (() => {
         }
         return { stockPath: path, stockCrash: crash };
       }
-      case 'stock24': {                                    // jak kasyno.s24_gen: 150 ticków odcinka (60 s)
-        let pr = 100000000n;
-        const path = [Number(pr)];
-        for (let k = 1; k <= 150; k++) {
-          const a = await rng(2001), j = await rng(10);
-          const s = (a - 1000) * (j === 0 ? 3 : 1);
-          pr = pr * BigInt(1000000 + 8 * s) / 1000000n;
-          path.push(Number(pr));
+      case 'stock24': {                                    // jak kasyno.gx_gen: plotka + 150 ticków odcinka (60 s) dla 8 spółek
+        let ev = null;
+        if ((await rng(100)) < 60) {
+          const rumor = await rng(150), result = rumor + 50 + (await rng(101)), k = await rng(10);
+          if (k < 6) { const target = await rng(8), tpl = await rng(6), size = 4 + (await rng(9)); ev = { kind: 'company', target, tpl, size }; }
+          else if (k < 9) { const target = await rng(4), tpl = await rng(2), size = 3 + (await rng(6)); ev = { kind: 'market', target, tpl, size }; }
+          else { const tpl = await rng(3), size = 2 + (await rng(5)); ev = { kind: 'all', target: null, tpl, size }; }
+          ev.up = (await rng(2)) === 1; ev.rumor = rumor; ev.result = result;
         }
-        return { segPath: path };
+        const VM = [3, 3, 3, 3, 2, 2, 2, 2], VC = [4, 4, 3, 3, 3, 3, 2, 2];
+        const cur = Array(8).fill(100000000n), paths = cur.map((v) => [Number(v)]), ms = [0, 0, 0, 0];
+        const step = async () => { const v = await rng(20010); const s = (v % 2001) - 1000; return Math.floor(v / 2001) === 0 ? s * 3 : s; };
+        for (let i = 1; i <= 150; i++) {
+          for (let m = 0; m < 4; m++) ms[m] = await step();
+          for (let c = 0; c < 8; c++) {
+            const s = await step();
+            cur[c] = cur[c] * BigInt(1000000 + VM[c] * ms[c >> 1]) / 1000000n;
+            cur[c] = cur[c] * BigInt(1000000 + VC[c] * s) / 1000000n;
+            paths[c].push(Number(cur[c]));
+          }
+        }
+        return { gxEvent: ev, gxPaths: paths };
+      }
+      case 'coinpush': {                                   // jak public.dk_cp_drop: jedna wrzucona moneta
+        const tier = [10, 100, 1000].includes(Number(p.tier)) ? Number(p.tier) : 10;
+        const c = await rng(10000), j = await rng(1000000), sp = await rng(1000), ty = await rng(100), x = await rng(1000);
+        const steps = [1 + (await rng(4)), 1 + (await rng(4)), 1 + (await rng(4))];
+        const KS = [0, 1, 2, 3, 4, 6, 10, 20], WS = [5550, 2650, 1000, 450, 200, 100, 40, 10];
+        let acc = 0, coins = 0;
+        for (let i = 0; i < KS.length; i++) { acc += WS[i]; if (c < acc) { coins = KS[i]; break; } }
+        return { cpCoins: coins, cpJackpot: j < tier * 5, cpSpawn: sp < 21 ? (ty < 40 ? 'fire' : ty < 70 ? 'gem' : ty < 90 ? 'cup' : 'skull') : null, cpX: x, cpSteps: steps, cpTier: tier };
       }
       case 'blackjack': case 'live_blackjack': {
         const s = await shoe(rng);
@@ -106,9 +127,9 @@ if (typeof App !== 'undefined') (() => {
   const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
   const GAMES = {
     roulette: 'Ruletka', live_roulette: 'Ruletka Live', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
-    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7',
+    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher',
   };
-  const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty' };
+  const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier' };
 
   function describe(game, r, p) {
     if (!r) return 'Tej gry nie da się jeszcze powtórzyć w przeglądarce – sprawdź zgodność hasha.';
@@ -123,10 +144,24 @@ if (typeof App !== 'undefined') (() => {
       return `Krach po <b>${(r.stockCrash * 0.4).toFixed(1).replace('.', ',')} s</b> (tick ${r.stockCrash}) – ostatni kurs przed krachem <b>${pr(P[P.length - 1])}</b>, najwyżej <b>${pr(Math.max(...P))}</b>, najniżej <b>${pr(Math.min(...P))}</b> (start = 100)
         <div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word">Kurs w kolejnych tickach co 0,4 s: ${P.map(pr).join(' ')} · potem KRACH</div>`;
     }
-    if ('segPath' in r) {
-      const P = r.segPath, rel = (v) => (v / 1e8).toFixed(4).replace('.', ','), ch = (P[150] / P[0] - 1) * 100;
-      return `Kurs w tym odcinku (60 s) zmienił się o <b>${ch >= 0 ? '+' : '−'}${Math.abs(ch).toFixed(2).replace('.', ',')}%</b> · najniżej <b>${rel(Math.min(...P))}</b>, najwyżej <b>${rel(Math.max(...P))}</b> (kurs na początku odcinka = 1)
-        <div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word">Kurs względny w kolejnych tickach co 0,4 s: ${P.slice(0, 150).map(rel).join(' ')} · następny odcinek startuje od ${rel(P[150])}</div>`;
+    if ('gxPaths' in r) {
+      const SYMS = ['SMOK', 'LUCY', 'PIEK', 'SIAR', 'CZAR', 'DIAB', 'KOCI', 'OGNI'], MK = ['tech', 'energia', 'finanse', 'konsumpcja'];
+      const pc = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2).replace('.', ',')}%`, e = r.gxEvent;
+      const who = !e ? '' : e.kind === 'company' ? `spółka <b>${SYMS[e.target]}</b>` : e.kind === 'market' ? `rynek <b>${MK[e.target]}</b>` : '<b>cała giełda</b>';
+      const ev = !e ? 'W tym odcinku nie było plotki.'
+        : `Plotka: ${who} (wiadomość nr ${e.tpl + 1}) – ukazała się po <b>${(e.rumor * 0.4).toFixed(1).replace('.', ',')} s</b> odcinka, wynik po kolejnych
+           <b>${((e.result - e.rumor) * 0.4).toFixed(1).replace('.', ',')} s</b>: kurs <b class="${e.up ? 'pos' : 'neg'}">${e.up ? 'w górę' : 'w dół'} o ${e.size}%</b>.`;
+      return `${ev}
+        <div style="margin-top:8px">Zmiana kursów w odcinku (60 s), bez skoków po plotkach: ${r.gxPaths.map((P, i) => `${SYMS[i]} <b class="${P[150] >= P[0] ? 'pos' : 'neg'}">${pc((P[150] / P[0] - 1) * 100)}</b>`).join(' · ')}</div>
+        <details style="margin-top:6px"><summary class="dim">Kursy względne w kolejnych tickach co 0,4 s</summary>
+        ${r.gxPaths.map((P, i) => `<div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word"><b>${SYMS[i]}</b>: ${P.map((v) => (v / 1e8).toFixed(4).replace('.', ',')).join(' ')}</div>`).join('')}</details>`;
+    }
+    if ('cpCoins' in r) {
+      const N = { fire: 'Płomień ×3', gem: 'Diament ×5', cup: 'Diabelski Puchar ×10', skull: 'Złota Czaszka ×25' };
+      return `Z krawędzi spada <b>${r.cpCoins}</b> ${r.cpCoins === 1 ? 'moneta' : r.cpCoins > 1 && r.cpCoins < 5 ? 'monety' : 'monet'} (po ${r.cpTier} ŻK)
+        · jackpot: <b class="${r.cpJackpot ? 'pos' : ''}">${r.cpJackpot ? 'TAK!' : 'nie'}</b>
+        · nowa nagroda na stole: <b>${r.cpSpawn ? N[r.cpSpawn] : 'brak'}</b>${r.cpSpawn ? ` (miejsce ${r.cpX}/1000, pojawia się tylko, gdy na stole są mniej niż 3 nagrody)` : ''}
+        <div class="dim" style="font-size:12px;margin-top:6px">Nagrody leżące na stole przesuwają się o ${r.cpSteps.join(', ')} (w kolejności pojawienia się; spadają na 100).</div>`;
     }
     if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
     return '';
@@ -156,8 +191,8 @@ if (typeof App !== 'undefined') (() => {
     const setParam = () => {
       const k = PARAMS[game.value];
       pw.classList.toggle('hidden', !k);
-      $('#fc-plabel').textContent = { rows: 'Liczba rzędów (8–16)', mines: 'Liczba min (1–24)', difficulty: 'Poziom: easy, medium, hard, expert, master' }[k] || '';
-      if (k && !$('#fc-param').value) $('#fc-param').value = { rows: 16, mines: 3, difficulty: 'medium' }[k];
+      $('#fc-plabel').textContent = { rows: 'Liczba rzędów (8–16)', mines: 'Liczba min (1–24)', difficulty: 'Poziom: easy, medium, hard, expert, master', tier: 'Nominał monety (10, 100 albo 1000 ŻK)' }[k] || '';
+      if (k && !$('#fc-param').value) $('#fc-param').value = { rows: 16, mines: 3, difficulty: 'medium', tier: 10 }[k];
       if (game.value === 'live_roulette') $('#fc-client').value = 'live_roulette';
       if (game.value === 'crash') $('#fc-client').value = 'crash';
       if (game.value === 'live_blackjack') $('#fc-client').value = 'live_blackjack';
@@ -224,7 +259,7 @@ if (typeof App !== 'undefined') (() => {
     const f = b.details?.fair;
     if (!f || !GAMES[b.game]) return '';
     const d = b.details, p = PARAMS[b.game];
-    const pv = p === 'rows' ? d.rows : p === 'mines' ? d.mines : p === 'difficulty' ? d.difficulty : '';
+    const pv = p === 'rows' ? d.rows : p === 'mines' ? d.mines : p === 'difficulty' ? d.difficulty : p === 'tier' ? d.tier : '';
     const qs = new URLSearchParams({ game: b.game, client: f.client, nonce: f.nonce, hash: f.hash, ...(f.seed ? { seed: f.seed } : {}), ...(pv ? { p: pv } : {}) });
     return ` <a class="fair-link" href="#/fair?${qs}" title="Sprawdź uczciwość losowania">${I.shield}</a>`;
   };

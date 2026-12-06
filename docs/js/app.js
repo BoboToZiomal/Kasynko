@@ -177,10 +177,13 @@ const App = (() => {
     [/^\/live\/stock\/buy$/, (m, b) => ['dk_sx_buy', { p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
     [/^\/live\/stock\/sell$/, (m, b) => ['dk_sx_sell', { p_part: b?.part ?? 1, p_since: b?.since ?? 0 }]],
     [/^\/live\/stock\/auto$/, (m, b) => ['dk_sx_auto', { p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
-    [/^\/live\/stock24$/, (m, b) => ['dk_s24_state', { p_since: b?.since ?? 0 }]],
-    [/^\/live\/stock24\/buy$/, (m, b) => ['dk_s24_buy', { p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
-    [/^\/live\/stock24\/sell$/, (m, b) => ['dk_s24_sell', { p_since: b?.since ?? 0 }]],
-    [/^\/live\/stock24\/auto$/, (m, b) => ['dk_s24_auto', { p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
+    [/^\/live\/stock24$/, (m, b) => ['dk_gx_state', { p_view: b?.view ?? 'WIG', p_since: b?.since ?? 0 }]],
+    [/^\/live\/stock24\/open$/, (m, b) => ['dk_gx_open', { p_sym: b.sym, p_side: b.side, p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_view: b.view ?? 'WIG', p_since: b.since ?? 0 }]],
+    [/^\/live\/stock24\/close$/, (m, b) => ['dk_gx_close', { p_sym: b.sym, p_side: b.side, p_part: b.part ?? 1, p_view: b.view ?? 'WIG', p_since: b.since ?? 0 }]],
+    [/^\/live\/stock24\/auto$/, (m, b) => ['dk_gx_auto', { p_sym: b.sym, p_side: b.side, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_view: b.view ?? 'WIG', p_since: b.since ?? 0 }]],
+    [/^\/live\/stock24\/rank$/, () => ['dk_gx_rank', {}]],
+    [/^\/games\/coinpush$/, () => ['dk_cp_state', {}]],
+    [/^\/games\/coinpush\/drop$/, (m, b) => ['dk_cp_drop', { p_tier: b.tier, p_x: b.x ?? null }]],
     [/^\/live\/crash$/, () => ['dk_cr_state', {}]],
     [/^\/live\/crash\/bet$/, (m, b) => ['dk_cr_bet', { p_amount: b.amount, p_auto: b.auto ?? null }]],
     [/^\/live\/crash\/cashout$/, () => ['dk_cr_cashout', {}]],
@@ -222,7 +225,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
-    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games', 'dk_hidden_codes']);
+    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -631,10 +634,16 @@ const App = (() => {
       <path d="M44 14l3 1.5M56 14l-3 1.5M45 20q5 4 10 0" stroke="#2a0a14" stroke-width="2" fill="none" stroke-linecap="round"/></g></svg>`;
   }
 
+  function pushArt() {
+    const c = (cls, x, y) => `<g class="${cls}"><ellipse cx="${x}" cy="${y + 3}" rx="13" ry="5" fill="#8a5a10"/><ellipse cx="${x}" cy="${y}" rx="13" ry="5" fill="#ffd54a" stroke="#a8731a" stroke-width="1.5"/></g>`;
+    return `<svg viewBox="0 0 100 100"><path d="M10 40h80l8 40H2z" fill="#0004"/><rect x="14" y="28" width="72" height="14" rx="3" fill="#c8173d" stroke="#ffd54a" stroke-width="2"/>
+      ${c('', 30, 56)}${c('', 62, 52)}${c('', 46, 66)}${c('cp-a1', 72, 72)}${c('cp-a2', 26, 76)}${c('cp-a3', 50, 12)}</svg>`;
+  }
+
   const GAMES = [
     { id: 'crash', name: 'Crash', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
     { id: 'stock', name: 'Giełda', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#22c55e 0%,#0f766e 50%,#0b2a3a 100%)', art: stockArt, icon: 'chart' },
-    { id: 'stock24', name: 'Giełda 24/7', sub: 'Na żywo · bez krachu', cat: 'random', bg: 'linear-gradient(165deg,#38bdf8 0%,#1d4ed8 50%,#0b1a3a 100%)', art: stockArt, icon: 'chart' },
+    { id: 'stock24', name: 'Giełda 24/7', sub: '8 spółek · plotki · short', cat: 'random', bg: 'linear-gradient(165deg,#38bdf8 0%,#1d4ed8 50%,#0b1a3a 100%)', art: stockArt, icon: 'chart' },
     { id: 'mines', name: 'Miny', sub: 'Kryształy i bomby', cat: 'random', bg: 'linear-gradient(165deg,#2ec4b6 0%,#13808a 55%,#0b3f4e 100%)', art: minesArt, icon: 'bomb' },
     { id: 'tower', name: 'Wieża', sub: 'Diabelska wspinaczka', cat: 'random', bg: 'linear-gradient(165deg,#a78bfa 0%,#6d28d9 55%,#2e1065 100%)', art: towerArt, icon: 'tower' },
     { id: 'live_roulette', name: 'Ruletka Live', sub: 'Na żywo · z innymi', cat: 'table', bg: 'linear-gradient(165deg,#ff8a3d 0%,#e0234e 50%,#6b0d3a 100%)', art: wheelArt, icon: 'roulette' },
@@ -644,6 +653,7 @@ const App = (() => {
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
     { id: 'nvp', name: 'Drezdenko kontra Chybice', sub: 'Automat · bitka', cat: 'slots', bg: 'linear-gradient(120deg,#2f8a4a 0%,#6a5a2a 50%,#d9731f 100%)', art: nvpArt, icon: 'star' },
     { id: 'zule', name: 'Łódzka Ustawka', sub: 'Automat · kaskady', cat: 'slots', bg: 'linear-gradient(165deg,#ffb23d 0%,#d4142e 50%,#3a0a1e 100%)', art: zuleArt, icon: 'flame' },
+    { id: 'coinpush', name: 'Coin Pusher', sub: 'Spychacz · jackpot', cat: 'slots', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 52%,#3a0a1e 100%)', art: pushArt, icon: 'bank' },
     { id: 'plinko', name: 'Plinko', sub: 'Kulka i kołki', cat: 'random', bg: 'linear-gradient(165deg,#ff7a45 0%,#d81b60 52%,#3d0a4f 100%)', art: plinkoArt, icon: 'plinko' },
     { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
   ];
@@ -1143,6 +1153,11 @@ const App = (() => {
     if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
     if (b.game === 'nvp') return `${d.side === 'chybice' ? 'Chybice' : 'Drezdenko'} · ${d.buy ? `kupiona bitka · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins && !d.buy ? ` · bitka ${d.freeSpins} spinów` : ''}${d.battles ? ` · walk: ${d.battles}` : ''}`;
     if (b.game === 'zule') return `${d.buy ? `kupiony bonus · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins ? ` · ${d.freeSpins} spinów, mnożnik ×${d.fsMult}` : ''}`;
+    if (b.game === 'coinpush') {
+      const nm = { fire: 'płomień', gem: 'diament', cup: 'puchar', skull: 'czaszka' };
+      const k = Number(d.coins) || 0;
+      return `Moneta ${d.tier} ŻK · ${k ? `spadło ${k} ${k === 1 ? 'moneta' : k < 5 ? 'monety' : 'monet'}` : 'nic nie spadło'}${(d.items || []).length ? ` · nagrody: ${d.items.map((t) => nm[t] || t).join(', ')}` : ''}${d.jackpot ? ` · <b class="pos">JACKPOT ${fmt(d.jackpot)} ŻK</b>` : ''}`;
+    }
     if (b.game === 'plinko') return `${esc(Games.PLINKO_RISKS[d.risk]?.name ?? d.risk)} · ${d.rows} rzędów · ${Number(d.multiplier).toLocaleString('pl-PL')}×`;
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
@@ -1157,8 +1172,14 @@ const App = (() => {
         if (d.crash !== undefined) return `Runda #${d.round} · kupno ${n(d.buy)} · <b class="neg">krach</b> po ${t(d.sec)} przy ${n(d.crash)}`;
         return `Runda #${d.round} · kupno ${n(d.buy)} → sprzedaż ${n(d.sell)}${Number(d.part) < 1 ? ' (połowa)' : ''} po ${t(d.sec)}${d.auto === 'tp' ? ' · auto-sprzedaż (zysk)' : d.auto === 'sl' ? ' · auto-sprzedaż (strata)' : ''}`;
       }
-      const held = Number(d.held) < 60 ? `${d.held} s` : `${Math.floor(d.held / 60)} min ${d.held % 60} s`;
-      return `Kupno ${n(d.buy)} → sprzedaż ${n(d.sell)} · trzymane ${held}${d.auto === 'tp' ? ' · auto-sprzedaż (zysk)' : d.auto === 'sl' ? ' · auto-sprzedaż (strata)' : ''}`;
+      const held = Number(d.held) < 60 ? `${d.held} s` : d.held < 3600 ? `${Math.floor(d.held / 60)} min ${d.held % 60} s` : `${Math.floor(d.held / 3600)} h ${Math.floor((d.held % 3600) / 60)} min`;
+      const auto = d.auto === 'tp' ? ' · auto-sprzedaż (zysk)' : d.auto === 'sl' ? ' · auto-sprzedaż (strata)' : d.auto === 'liq' ? ' · <b class="neg">likwidacja</b>' : '';
+      if (d.sym) {
+        const part = Number(d.part) < 1 ? ` (${Math.round(d.part * 100)}%)` : '';
+        return d.side === 'short' ? `<b>${esc(d.sym)}</b> na spadek · sprzedaż ${n(d.buy)} → odkupienie ${n(d.sell)}${part} · ${held}${auto}`
+          : `<b>${esc(d.sym)}</b> · kupno ${n(d.buy)} → sprzedaż ${n(d.sell)}${part} · ${held}${auto}`;
+      }
+      return `Kupno ${n(d.buy)} → sprzedaż ${n(d.sell)} · trzymane ${held}${auto}`;
     }
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
