@@ -220,7 +220,7 @@
           <button class="btn btn-sm btn-ghost" data-a="delete" ${self || u.is_admin ? 'disabled title="Nie można usunąć administratora"' : ''} style="margin-left:auto;color:#ff8aa2">Usuń konto</button>
         </div>
         <form id="m-pass" class="hidden" style="display:flex;gap:8px;margin-bottom:16px">
-          <input class="input" name="p" type="text" minlength="4" placeholder="Nowe hasło (min. 4 znaki)" required>
+          <input class="input" name="p" type="text" minlength="6" placeholder="Nowe hasło (min. 6 znaków)" required>
           <button class="btn btn-blue" type="submit">Zapisz</button>
         </form>
         <div class="label" style="margin-bottom:8px">Żetony specjalne <span class="dim" style="text-transform:none;font-weight:600">– działają tylko w wybranej grze, wygrane idą na zwykłe saldo</span></div>
@@ -319,7 +319,7 @@
       title: 'Dodaj gracza', icon: I.plus,
       body: `<form id="nu"><div class="form-error hidden"></div>
         <div class="field"><label>Nazwa użytkownika</label><input class="input" name="u" required minlength="3" maxlength="20"></div>
-        <div class="field"><label>Hasło</label><input class="input" name="p" type="text" required minlength="4"></div>
+        <div class="field"><label>Hasło <span class="dim">min. 6 znaków</span></label><input class="input" name="p" type="text" required minlength="6"></div>
         <label class="check" style="margin-bottom:14px"><input type="checkbox" name="a"> Administrator</label>
         <button class="btn btn-blue btn-block" type="submit">Utwórz konto</button></form>`,
       onMount(modal, close) {
@@ -544,7 +544,14 @@
     const { settings: s } = await api('/admin/settings');
     const num = (k, label, hint, step = 'any') => `<div class="field"><label>${label}<span class="dim">${hint}</span></label>
       <input class="input" type="number" name="${k}" step="${step}" min="0" value="${s[k]}"></div>`;
+    const offList = () => state.config?.disabledGames || [];
     body().innerHTML = `
+      <div class="card games-onoff" style="max-width:560px;margin-bottom:16px">
+        <h3 style="margin-top:0">Gry – włączanie i wyłączanie</h3>
+        <p class="muted" style="font-size:13px;margin:-4px 0 12px">Działa od razu, bez zapisywania. Wyłączona gra nie przyjmuje nowych stawek, a gracze widzą informację, że jest chwilowo wyłączona. Kto ma trwającą grę (np. odkryte pola w Minach), może ją dokończyć.</p>
+        <div class="onoff-list">${GAMES.map((g) => `<div class="onoff-row"><b>${esc(g.name)}</b>
+          <button type="button" class="onoff" data-game="${g.id}" role="switch"></button></div>`).join('')}</div>
+      </div>
       <form id="st" class="card" style="max-width:560px">
         ${num('startBalance', 'Żetony na start dla nowego konta', 'ŻK')}
         ${num('hourlyBonus', 'Bonus godzinny (stały, bez mnożnika VIP)', 'ŻK · 0 = wyłączony')}
@@ -594,6 +601,23 @@
           }).join('')}</tbody></table></div>
         <button class="btn btn-blue btn-lg" type="submit">Zapisz ustawienia</button>
       </form>`;
+    const paint = () => $$('.onoff').forEach((b) => {
+      const on = !offList().includes(b.dataset.game);
+      b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on));
+      b.textContent = on ? 'Włączona' : 'Wyłączona';
+    });
+    paint();
+    $$('.onoff').forEach((b) => (b.onclick = async () => {
+      const on = !offList().includes(b.dataset.game);
+      const name = GAMES.find((g) => g.id === b.dataset.game)?.name;
+      if (on && !confirm(`Wyłączyć grę „${name}”? Gracze nie będą mogli postawić nowych stawek.`)) return;
+      b.disabled = true;
+      try {
+        const r = await api('/admin/games/toggle', { game: b.dataset.game, enabled: !on });
+        state.config = { ...state.config, disabledGames: r.disabledGames };
+        toast(`${name}: ${on ? 'wyłączona' : 'włączona'}`, 'ok');
+      } catch (ex) { toast(ex.message, 'err'); } finally { b.disabled = false; paint(); }
+    }));
     $('#st').onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target;

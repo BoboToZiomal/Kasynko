@@ -1487,3 +1487,19 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .sx-pl { font-weight: 700; font-size: 14px; }
 .sx-rows { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 3px 12px; margin-top: 10px; font-size: 13px; color: var(--muted); }
 .sx-rows b { color: var(--text); text-align: right; }
+
+/* Wyłączone gry */
+.tile.off { position: relative; }
+.tile.off .tile-art { filter: grayscale(.85) brightness(.6); }
+.tile-off { position: absolute; z-index: 3; top: 10px; left: 50%; transform: translateX(-50%); background: #ff3b55; color: #fff; font-weight: 800; font-size: 12px; padding: 3px 10px; border-radius: 99px; white-space: nowrap; }
+.game-off-note { margin-bottom: 14px; border-color: rgba(255,59,85,.5); }
+.onoff-list { display: grid; gap: 6px; }
+.onoff-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; background: var(--bg); border-radius: 10px; }
+.onoff { border: 0; cursor: pointer; min-width: 104px; padding: 7px 12px; border-radius: 99px; font: 700 13px Rubik, Arial, sans-serif; background: #4a2330; color: #ff8fa3; }
+.onoff.on { background: #133f26; color: #3dff8a; }
+.onoff:disabled { opacity: .6; cursor: wait; }
+/* Zasłona „zaloguj się” (ranking, profile, czat) */
+.login-wall { text-align: center; padding: 36px 20px; margin-bottom: 16px; }
+.login-wall > svg { display: block; margin: 0 auto; width: 36px; height: 36px; color: var(--muted); }
+.login-wall h3 { font-size: 19px; margin: 10px 0 6px; }
+.lw-btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
