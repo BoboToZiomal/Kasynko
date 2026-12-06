@@ -82,7 +82,7 @@ const Fair = (() => {
       }
       case 'stock24': {                                    // jak kasyno.gx_gen: plotka + 150 ticków odcinka (60 s) dla 8 spółek
         let ev = null;
-        if ((await rng(100)) < 60) {
+        if ((await rng(100)) < 30) {
           const rumor = await rng(150), result = rumor + 50 + (await rng(101)), k = await rng(10);
           if (k < 6) { const target = await rng(8), tpl = await rng(6), size = 4 + (await rng(9)); ev = { kind: 'company', target, tpl, size }; }
           else if (k < 9) { const target = await rng(4), tpl = await rng(2), size = 3 + (await rng(6)); ev = { kind: 'market', target, tpl, size }; }
@@ -91,26 +91,24 @@ const Fair = (() => {
         }
         const VM = [3, 3, 3, 3, 2, 2, 2, 2], VC = [4, 4, 3, 3, 3, 3, 2, 2];
         const cur = Array(8).fill(100000000n), paths = cur.map((v) => [Number(v)]), ms = [0, 0, 0, 0];
-        const step = async () => { const v = await rng(20010); const s = (v % 2001) - 1000; return Math.floor(v / 2001) === 0 ? s * 3 : s; };
         for (let i = 1; i <= 150; i++) {
-          for (let m = 0; m < 4; m++) ms[m] = await step();
-          for (let c = 0; c < 8; c++) {
-            const s = await step();
-            cur[c] = cur[c] * BigInt(1000000 + VM[c] * ms[c >> 1]) / 1000000n;
-            cur[c] = cur[c] * BigInt(1000000 + VC[c] * s) / 1000000n;
-            paths[c].push(Number(cur[c]));
+          if (i === 38 || i === 75 || i === 113 || i === 150) {          // zmiana kursu co ~15 s
+            for (let m = 0; m < 4; m++) ms[m] = (await rng(2001)) - 1000;
+            for (let c = 0; c < 8; c++) {
+              const s = (await rng(2001)) - 1000;
+              cur[c] = cur[c] * BigInt(1000000 + VM[c] * ms[c >> 1]) / 1000000n;
+              cur[c] = cur[c] * BigInt(1000000 + VC[c] * s) / 1000000n;
+            }
           }
+          for (let c = 0; c < 8; c++) paths[c].push(Number(cur[c]));
         }
         return { gxEvent: ev, gxPaths: paths };
       }
       case 'coinpush': {                                   // jak public.dk_cp_drop: jedna wrzucona moneta
         const tier = [10, 100, 1000].includes(Number(p.tier)) ? Number(p.tier) : 10;
-        const c = await rng(10000), j = await rng(1000000), sp = await rng(1000), ty = await rng(100), x = await rng(1000);
-        const steps = [1 + (await rng(4)), 1 + (await rng(4)), 1 + (await rng(4))];
-        const KS = [0, 1, 2, 3, 4, 6, 10, 20], WS = [5550, 2650, 1000, 450, 200, 100, 40, 10];
-        let acc = 0, coins = 0;
-        for (let i = 0; i < KS.length; i++) { acc += WS[i]; if (c < acc) { coins = KS[i]; break; } }
-        return { cpCoins: coins, cpJackpot: j < tier * 5, cpSpawn: sp < 21 ? (ty < 40 ? 'fire' : ty < 70 ? 'gem' : ty < 90 ? 'cup' : 'skull') : null, cpX: x, cpSteps: steps, cpTier: tier };
+        const jx = await rng(1000), j = await rng(1000000), sp = await rng(1000), ty = await rng(100), x = await rng(1000);
+        return { cpJx: ((jx - 500) / 500) * 0.04, cpJackpot: j < tier * 5, cpSpawn: sp < 18 ? (ty < 40 ? 'fire' : ty < 70 ? 'gem' : ty < 90 ? 'cup' : 'skull') : null,
+          cpX: ((x - 500) / 500) * 0.35, cpTier: tier };
       }
       case 'blackjack': case 'live_blackjack': {
         const s = await shoe(rng);
@@ -153,15 +151,17 @@ if (typeof App !== 'undefined') (() => {
            <b>${((e.result - e.rumor) * 0.4).toFixed(1).replace('.', ',')} s</b>: kurs <b class="${e.up ? 'pos' : 'neg'}">${e.up ? 'w górę' : 'w dół'} o ${e.size}%</b>.`;
       return `${ev}
         <div style="margin-top:8px">Zmiana kursów w odcinku (60 s), bez skoków po plotkach: ${r.gxPaths.map((P, i) => `${SYMS[i]} <b class="${P[150] >= P[0] ? 'pos' : 'neg'}">${pc((P[150] / P[0] - 1) * 100)}</b>`).join(' · ')}</div>
-        <details style="margin-top:6px"><summary class="dim">Kursy względne w kolejnych tickach co 0,4 s</summary>
+        <details style="margin-top:6px"><summary class="dim">Kursy względne w kolejnych tickach co 0,4 s (zmiana co ~15 s)</summary>
         ${r.gxPaths.map((P, i) => `<div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word"><b>${SYMS[i]}</b>: ${P.map((v) => (v / 1e8).toFixed(4).replace('.', ',')).join(' ')}</div>`).join('')}</details>`;
     }
-    if ('cpCoins' in r) {
+    if ('cpJx' in r) {
       const N = { fire: 'Płomień ×3', gem: 'Diament ×5', cup: 'Diabelski Puchar ×10', skull: 'Złota Czaszka ×25' };
-      return `Z krawędzi spada <b>${r.cpCoins}</b> ${r.cpCoins === 1 ? 'moneta' : r.cpCoins > 1 && r.cpCoins < 5 ? 'monety' : 'monet'} (po ${r.cpTier} ŻK)
+      const pct = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v * 50).toFixed(1).replace('.', ',')}%`;
+      return `Moneta (${r.cpTier} ŻK) spada w miejsce celu z odchyleniem <b>${pct(r.cpJx)}</b> szerokości stołu
         · jackpot: <b class="${r.cpJackpot ? 'pos' : ''}">${r.cpJackpot ? 'TAK!' : 'nie'}</b>
-        · nowa nagroda na stole: <b>${r.cpSpawn ? N[r.cpSpawn] : 'brak'}</b>${r.cpSpawn ? ` (miejsce ${r.cpX}/1000, pojawia się tylko, gdy na stole są mniej niż 3 nagrody)` : ''}
-        <div class="dim" style="font-size:12px;margin-top:6px">Nagrody leżące na stole przesuwają się o ${r.cpSteps.join(', ')} (w kolejności pojawienia się; spadają na 100).</div>`;
+        · nowa nagroda na stole: <b>${r.cpSpawn ? N[r.cpSpawn] : 'brak'}</b>${r.cpSpawn ? ` (spada ${pct(r.cpX)} od środka; tylko gdy na stole są mniej niż 3 nagrody)` : ''}
+        <div class="dim" style="font-size:12px;margin-top:6px">Dalej działa już tylko fizyka stołu: spychacz pcha wrzuconą monetę, a ona popycha monety, w które trafi.
+        Co wypadnie za przednią krawędź – wygrywasz, za boczną – wpada do rynny.</div>`;
     }
     if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
     return '';

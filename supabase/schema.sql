@@ -284,7 +284,7 @@ create table if not exists kasyno.cp_tables (
   user_id     bigint not null references kasyno.users(id) on delete cascade,
   tier        int not null,                        -- nominał monety w ŻK
   coins       int not null default 40,             -- monety na stole (do pokazania)
-  items       jsonb not null default '[]',         -- nagrody na stole: [{id, t, x, p}], p = 0 (tył) … 100 (spada)
+  items       jsonb not null default '[]',         -- (stary zapis nagród – przenoszony do px/py przez cp_init)
   next_id     int not null default 1,
   drops       bigint not null default 0,
   spent       bigint not null default 0,
@@ -300,6 +300,10 @@ create table if not exists kasyno.cp_jackpot (     -- wspólny jackpot wszystkic
   last_at     timestamptz
 );
 insert into kasyno.cp_jackpot(id, pool) values (1, 50000) on conflict do nothing;
+alter table kasyno.cp_tables add column if not exists px double precision[];   -- położenia ciał na stole (x: −1…1)
+alter table kasyno.cp_tables add column if not exists py double precision[];   -- (y: 0 spychacz … 1,7 krawędź)
+alter table kasyno.cp_tables add column if not exists pk int[];                -- 0 moneta, 1 płomień, 2 diament, 3 puchar, 4 czaszka
+alter table kasyno.cp_tables add column if not exists pid int[];
 
 create table if not exists kasyno.mbj_table (
   id          int primary key,
@@ -2935,11 +2939,12 @@ create or replace function kasyno.gx_markets() returns text[]
 language sql immutable set search_path = '' as $$ select array['tech', 'energy', 'finance', 'consumer'] $$;
 
 /** Odcinek kursów z ziarna (odtwarzalny na stronie Uczciwość).
-    Najpierw plotka: los(100) < 60 → jest; tick plotki los(150), opóźnienie wyniku 50 + los(101) ticków (20–60 s),
+    Najpierw plotka: los(100) < 30 → jest; tick plotki los(150), opóźnienie wyniku 50 + los(101) ticków (20–60 s),
     rodzaj los(10): 0–5 spółka (los(8), szablon los(6), skok 4 + los(9)%), 6–8 rynek (los(4), szablon los(2), skok 3 + los(6)%),
     9 cała giełda (szablon los(3), skok 2 + los(5)%); kierunek los(2) = 1 → w górę. Skok ×(1 ± skok%) – średnio 1, bez przewagi.
-    Potem 150 ticków: dla 4 rynków i 8 spółek po jednej liczbie v = los(20010): s = v mod 2001 − 1000, gdy v div 2001 = 0, to s×3;
-    kurs = kurs·(1 + zm_rynku·s_rynku/10⁶), potem kurs·(1 + zm_spółki·s/10⁶) (×1e8, zaokrąglenie w dół). */
+    Potem 150 ticków po 0,4 s, ale kurs zmienia się tylko co ~15 s – w tickach 38, 75, 113 i 150: dla 4 rynków i 8 spółek po jednej
+    liczbie s = los(2001) − 1000; kurs = kurs·(1 + zm_rynku·s_rynku/10⁶), potem kurs·(1 + zm_spółki·s/10⁶) (×1e8, zaokrąglenie w dół),
+    czyli ruchy o dziesiąte części procenta. Między zmianami kurs stoi; duże skoki tylko po wynikach plotek. */
 create or replace function kasyno.gx_gen(p_seed text, p_nonce bigint, out ev jsonb, out paths bigint[])
 language plpgsql volatile set search_path = '' as $$
 declare vm int[] := array[3, 3, 3, 3, 2, 2, 2, 2]; vc int[] := array[4, 4, 3, 3, 3, 3, 2, 2];
@@ -2948,7 +2953,7 @@ declare vm int[] := array[3, 3, 3, 3, 2, 2, 2, 2]; vc int[] := array[4, 4, 3, 3,
 begin
   perform kasyno.fair_start(p_seed, 'stock24', p_nonce);
   ev := null;
-  if kasyno.rand_int(100) < 60 then
+  if kasyno.rand_int(100) < 30 then
     r := kasyno.rand_int(150);
     d := 50 + kasyno.rand_int(101);
     k := kasyno.rand_int(10);
@@ -2963,18 +2968,15 @@ begin
   end if;
   paths := array_fill(100000000::bigint, array[8, 151]);
   for i in 2..151 loop
-    for m in 1..4 loop
-      v := kasyno.rand_int(20010); s := v % 2001 - 1000;
-      if v / 2001 = 0 then s := s * 3; end if;
-      ms[m] := s;
-    end loop;
-    for c in 1..8 loop
-      v := kasyno.rand_int(20010); s := v % 2001 - 1000;
-      if v / 2001 = 0 then s := s * 3; end if;
-      cur[c] := div(cur[c] * (1000000 + vm[c] * ms[(c + 1) / 2]), 1000000)::bigint;
-      cur[c] := div(cur[c] * (1000000 + vc[c] * s), 1000000)::bigint;
-      paths[c][i] := cur[c];
-    end loop;
+    if i in (39, 76, 114, 151) then                     -- zmiana kursu co ~15 s
+      for m in 1..4 loop ms[m] := kasyno.rand_int(2001) - 1000; end loop;
+      for c in 1..8 loop
+        s := kasyno.rand_int(2001) - 1000;
+        cur[c] := div(cur[c] * (1000000 + vm[c] * ms[(c + 1) / 2]), 1000000)::bigint;
+        cur[c] := div(cur[c] * (1000000 + vc[c] * s), 1000000)::bigint;
+      end loop;
+    end if;
+    for c in 1..8 loop paths[c][i] := cur[c]; end loop;
   end loop;
   perform kasyno.fair_stop();
 end $$;
@@ -3317,10 +3319,11 @@ begin
 end $$;
 
 -- ─────────────── Coin Pusher ───────────────
--- Wynik każdej monety losuje baza (ziarno gracza – strona Uczciwość); przeglądarka tylko pokazuje animację.
--- Losowania na monetę: c = los(10000) – ile monet spada z krawędzi; j = los(1000000) – jackpot, gdy j < nominał·5;
--- s = los(1000) – nowa nagroda na stole, gdy s < 21 (najwyżej 3 naraz); t = los(100) – rodzaj nagrody; x = los(1000) – miejsce;
--- potem 3 × (1 + los(4)) – o ile przesuwają się nagrody leżące na stole (w kolejności pojawienia się). Nagroda spada przy p ≥ 100.
+-- Stół gracza to prawdziwe położenia monet i nagród (px, py; szerokość −1…1, głębokość 0…1,7 od spychacza do krawędzi).
+-- Wrzucona moneta spada tam, gdzie gracz celował (± drobne odchylenie z los(1000)), spychacz robi jeden ruch do przodu
+-- (8 kroków po 0,0375) i pcha ją; ona popycha monety, w które trafi, te kolejne itd. Co wypadnie za przednią krawędź
+-- (y > 1,7) – wygrana; za boczną (|x| > 1) – rynna kasyna. Losowania na monetę: odchylenie los(1000); jackpot los(1000000)
+-- (gdy < nominał·5); nowa nagroda los(1000) (gdy < 18, najwyżej 3 na stole); rodzaj los(100); miejsce nagrody los(1000).
 create or replace function kasyno.cp_tiers() returns int[]
 language sql immutable set search_path = '' as $$ select array[10, 100, 1000] $$;
 
@@ -3328,23 +3331,106 @@ create or replace function kasyno.cp_item_mult(p_t text) returns int
 language sql immutable set search_path = '' as $$
   select case p_t when 'fire' then 3 when 'gem' then 5 when 'cup' then 10 when 'skull' then 25 else 0 end
 $$;
+create or replace function kasyno.cp_kind(p_k int) returns text
+language sql immutable set search_path = '' as $$
+  select case p_k when 1 then 'fire' when 2 then 'gem' when 3 then 'cup' when 4 then 'skull' end
+$$;
+
+create or replace function kasyno.cp_start(out px double precision[], out py double precision[])
+language sql immutable set search_path = '' as $$ select
+  array[-0.8191461976242065,0.03716205749988556,0.5248176475524902,-0.4575615937805176,-0.237575186076773,0.3049285995696555,0.8676940664488046,0.6919339682476786,0.1639673320368694,-0.06098042067036948,-0.546728771407891,0.4013704216431849,-0.7665729112670426,-0.27787767628179705,0.9994358246828715,-0.9595510902645473,0.5800314185358197,0.8091257773099316,0.08880435776771425,-0.5052946786240569,-0.12834380962487876,0.36568826874108906,-0.7271892807636683,0.9580634491354763,-0.31450293672115287,0.6027731308694114,-0.9574159316877198,0.2873016322786499,-0.7386465384717934,0.06825487830567939,-0.46117674311098344,0.9705294810941375,-0.12160485372734384,0.6807553495218239,0.45738141054882986,0.2055349487858586,-0.9454525439198032,-0.3153266273194722,-0.5554351754979686,0.8111574471449533,-0.010143039523100255,0.47022553156029534,-0.753197327623344,0.25394869203259773,-0.37376525326560184,0.6561001382426402,-0.1419540389603978,-0.9551248153234297,-0.5765890144959122,0.07657928556236318,0.8601742510828584,0.38339923719660257,-0.7668781700782509]::double precision[],
+  array[0.41,0.41,0.41,0.41,0.4124454908713533,0.4169861704246774,0.4280128415543037,0.5603321065172354,0.5897788150745247,0.6068960486617265,0.6111199006413051,0.6190038775628579,0.6236259571344448,0.643714257583822,0.6705342733016734,0.7292641246252104,0.7497465182392186,0.7809067602216906,0.7965408214949846,0.8271828913527655,0.8314724467885176,0.8360909199312855,0.8400720928088284,0.9428251653249597,0.948710577952202,0.968567939768593,0.9969635691986426,1.041652431951667,1.0597735521708673,1.0610485111512753,1.1126825100598603,1.1624716951113545,1.172193831126291,1.1742832128380647,1.1822407238145338,1.252091603186874,1.2754176090250462,1.2773875303950122,1.3114671873464865,1.3514703820560638,1.3618679305028234,1.4018494683498142,1.407852513961796,1.4666984750825307,1.4894840343679168,1.5195381704018105,1.5380095224887615,1.5716949376838838,1.5747044654885705,1.5968525900708657,1.6021726497848732,1.6445820222608516,1.6855509895824798]::double precision[] $$;
+
+/** Jeden ruch spychacza: rozsuwa ciała (monety r = 0,11, nagrody r = 0,13). Zwraca nowe położenia i klatki animacji. */
+create or replace function kasyno.cp_sim(inout px double precision[], inout py double precision[], pr double precision[], pid int[], out frames jsonb)
+language plpgsql immutable set search_path = '' as $$
+declare n int := coalesce(array_length(px, 1), 0); s int; i int; j int; ai int; head int; ops int := 0;
+  face double precision; dx double precision; dy double precision; m double precision; d2 double precision; d double precision;
+  ov double precision; nx double precision; ny double precision; q int[]; inq boolean[]; moved boolean[]; fr jsonb;
+begin
+  frames := '[]';
+  for s in 1..8 loop
+    face := 0.3::double precision * s / 8;
+    q := '{}'; head := 1; inq := array_fill(false, array[greatest(n, 1)]); moved := array_fill(false, array[greatest(n, 1)]);
+    for i in 1..n loop
+      if py[i] - pr[i] < face then py[i] := face + pr[i]; q := q || i; inq[i] := true; moved[i] := true; end if;
+    end loop;
+    while head <= coalesce(array_length(q, 1), 0) and ops < 20000 loop
+      ai := q[head]; head := head + 1; inq[ai] := false;
+      for j in 1..n loop
+        continue when j = ai;
+        dx := px[j] - px[ai]; dy := py[j] - py[ai]; m := pr[ai] + pr[j]; d2 := dx * dx + dy * dy;
+        ops := ops + 1;
+        continue when d2 >= (m - 1e-4) * (m - 1e-4);
+        if dy < 0 then                                   -- ciało za nami zostaje, my jedziemy do przodu
+          py[ai] := py[j] + sqrt(greatest(0, m * m - dx * dx)); moved[ai] := true;
+          if not inq[ai] then q := q || ai; inq[ai] := true; end if;
+          continue;
+        end if;
+        d := sqrt(d2); ov := m - d;
+        if d < 1e-9 then nx := 0; ny := 1; else nx := dx / d; ny := dy / d; end if;
+        px[j] := px[j] + nx * ov; py[j] := py[j] + ny * ov; moved[j] := true;
+        if not inq[j] then q := q || j; inq[j] := true; end if;
+      end loop;
+    end loop;
+    select coalesce(jsonb_agg(jsonb_build_array(pid[k], round(px[k]::numeric, 4), round(py[k]::numeric, 4)) order by k), '[]')
+      into fr from generate_series(1, n) k where moved[k];
+    frames := frames || jsonb_build_array(fr);
+  end loop;
+end $$;
+
+/** Pierwsze ustawienie stołu (albo przejście ze starego zapisu): gotowy stół z monetami, stare nagrody zostają. */
+create or replace function kasyno.cp_init(p_uid bigint, p_tier int) returns kasyno.cp_tables
+language plpgsql set search_path = '' as $$
+declare t kasyno.cp_tables; st record; it jsonb; ix double precision; iy double precision; k int; keep int[] := '{}'; i int;
+begin
+  select * into t from kasyno.cp_tables where user_id = p_uid and tier = p_tier for update;
+  if t.px is not null then return t; end if;
+  st := kasyno.cp_start();
+  t.px := st.px; t.py := st.py; t.pk := array_fill(0, array[array_length(st.px, 1)]);
+  t.pid := array(select generate_series(1, array_length(st.px, 1)));
+  t.next_id := array_length(st.px, 1) + 1;
+  for it in select * from jsonb_array_elements(t.items) loop       -- nagrody z poprzedniej wersji automatu
+    ix := ((it->>'x')::int - 500)::double precision / 500 * 0.35;
+    iy := 0.45 + least(100, (it->>'p')::int)::double precision / 100 * 1.1;
+    k := case it->>'t' when 'fire' then 1 when 'gem' then 2 when 'cup' then 3 else 4 end;
+    keep := '{}';
+    for i in 1..array_length(t.px, 1) loop
+      if (t.px[i] - ix) ^ 2 + (t.py[i] - iy) ^ 2 >= (case when t.pk[i] = 0 then 0.11 else 0.13 end + 0.13) ^ 2 then keep := keep || i; end if;
+    end loop;
+    t.px := array(select t.px[x] from unnest(keep) x); t.py := array(select t.py[x] from unnest(keep) x);
+    t.pk := array(select t.pk[x] from unnest(keep) x); t.pid := array(select t.pid[x] from unnest(keep) x);
+    t.px := t.px || ix; t.py := t.py || iy; t.pk := t.pk || k; t.pid := t.pid || t.next_id; t.next_id := t.next_id + 1;
+  end loop;
+  update kasyno.cp_tables set px = t.px, py = t.py, pk = t.pk, pid = t.pid, next_id = t.next_id, items = '[]',
+    coins = (select count(*) from unnest(t.pk) x where x = 0)
+  where user_id = p_uid and tier = p_tier returning * into t;
+  return t;
+end $$;
 
 create or replace function kasyno.cp_table_json(t kasyno.cp_tables) returns jsonb
 language sql stable set search_path = '' as $$
-  select jsonb_build_object('tier', t.tier, 'coins', t.coins, 'items', t.items, 'drops', t.drops, 'spent', t.spent, 'won', t.won)
+  select jsonb_build_object('tier', t.tier, 'drops', t.drops, 'spent', t.spent, 'won', t.won,
+    'coins', (select count(*) from unnest(t.pk) x where x = 0),
+    'bodies', coalesce((select jsonb_agg(jsonb_build_array(t.pid[i], t.pk[i], round(t.px[i]::numeric, 4), round(t.py[i]::numeric, 4)) order by i)
+                        from generate_subscripts(t.px, 1) i), '[]'),
+    'items', coalesce((select jsonb_agg(jsonb_build_object('id', t.pid[i], 't', kasyno.cp_kind(t.pk[i]), 'p', least(100, round(t.py[i] / 1.7 * 100))) order by t.py[i] desc)
+                        from generate_subscripts(t.px, 1) i where t.pk[i] > 0), '[]'))
 $$;
 
 /** Stan automatów gracza (wszystkie nominały), jackpot i ostatnie duże wygrane. */
 create or replace function public.dk_cp_state(p_token text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid bigint := kasyno.session_uid(p_token); j kasyno.cp_jackpot; lim record;
+declare uid bigint := kasyno.session_uid(p_token); j kasyno.cp_jackpot; lim record; st record;
 begin
   select * into j from kasyno.cp_jackpot where id = 1;
   select * into lim from kasyno.game_limits('coinpush');
+  st := kasyno.cp_start();
   return jsonb_build_object(
     'tiers', to_jsonb(kasyno.cp_tiers()),
     'limits', jsonb_build_object('min', lim.min_bet, 'max', lim.max_bet),
-    'tables', coalesce((select jsonb_object_agg(t.tier::text, kasyno.cp_table_json(t)) from kasyno.cp_tables t where t.user_id = uid), '{}'::jsonb),
+    'tables', coalesce((select jsonb_object_agg(t.tier::text, kasyno.cp_table_json(t)) from kasyno.cp_tables t where t.user_id = uid and t.px is not null), '{}'::jsonb),
+    'start', (select jsonb_agg(jsonb_build_array(i, 0, round(st.px[i]::numeric, 4), round(st.py[i]::numeric, 4)) order by i) from generate_subscripts(st.px, 1) i),
     'jackpot', jsonb_build_object('pool', j.pool, 'hits', j.hits, 'lastAmount', j.last_amount, 'lastAt', kasyno.ms(j.last_at),
       'lastUser', (select kasyno.nick(uid, u.username) from kasyno.users u where u.id = j.last_user)),
     'big', coalesce((select jsonb_agg(x order by x.id desc) from (
@@ -3355,48 +3441,58 @@ begin
     'user', case when uid is not null then kasyno.user_json(uid) end);
 end $$;
 
-/** Wrzucenie jednej monety o nominale p_tier ŻK. p_x – miejsce wrzutu (tylko do animacji). */
+/** Wrzucenie jednej monety o nominale p_tier ŻK w miejsce p_x (0 = lewy brzeg, 1 = prawy). */
 create or replace function public.dk_cp_drop(p_token text default null, p_tier int default 10, p_x numeric default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u kasyno.users := kasyno.auth(p_token); t kasyno.cp_tables; val bigint; c int; jr int; sp int; ty int; tx int; st int[];
-  ks int[] := array[0, 1, 2, 3, 4, 6, 10, 20]; ws int[] := array[5550, 2650, 1000, 450, 200, 100, 40, 10];
-  k int := 0; acc int := 0; i int; it jsonb; kept jsonb := '[]'; fallen jsonb := '[]'; moved jsonb := '[]'; spawn jsonb; typ text;
-  mult int := 0; jp bigint := 0; jpool bigint; pay bigint; n int; side int; p int; fair jsonb;
+declare u kasyno.users := kasyno.auth(p_token); t kasyno.cp_tables; val bigint; jx int; jr int; sp int; ty int; tx int;
+  aim double precision; cx double precision; cid int; spawn jsonb; sk int; sim record; pr double precision[]; i int;
+  k int := 0; fallen jsonb := '[]'; lost jsonb := '[]'; outb jsonb := '[]'; mult int := 0; nside int := 0;
+  nx double precision[] := '{}'; ny double precision[] := '{}'; nk int[] := '{}'; nid int[] := '{}';
+  jp bigint := 0; jpool bigint; pay bigint; fair jsonb;
 begin
   if p_tier is null or not (p_tier = any(kasyno.cp_tiers())) then perform kasyno.fail('Wybierz monetę: 10, 100 albo 1000 ŻK'); end if;
   val := p_tier * 100;
   perform kasyno.validate_stake(val, 'coinpush');
   perform kasyno.take_bet(u.id, val, 'coinpush');
   insert into kasyno.cp_tables(user_id, tier) values (u.id, p_tier) on conflict do nothing;
-  select * into t from kasyno.cp_tables where user_id = u.id and tier = p_tier for update;
+  t := kasyno.cp_init(u.id, p_tier);
   fair := kasyno.fair_user(u.id);
-  c := kasyno.rand_int(10000);
+  jx := kasyno.rand_int(1000);
   jr := kasyno.rand_int(1000000);
   sp := kasyno.rand_int(1000);
   ty := kasyno.rand_int(100);
   tx := kasyno.rand_int(1000);
-  st := array[1 + kasyno.rand_int(4), 1 + kasyno.rand_int(4), 1 + kasyno.rand_int(4)];
-  -- monety z krawędzi
-  for i in 1..array_length(ks, 1) loop
-    acc := acc + ws[i];
-    if c < acc then k := ks[i]; exit; end if;
-  end loop;
-  -- nagrody przesuwają się do krawędzi
-  for i in 0..jsonb_array_length(t.items) - 1 loop
-    it := t.items->i;
-    p := (it->>'p')::int + st[i + 1];
-    if p >= 100 then
-      fallen := fallen || jsonb_build_object('id', it->'id', 't', it->'t', 'mult', kasyno.cp_item_mult(it->>'t'), 'win', kasyno.cp_item_mult(it->>'t') * val);
-      mult := mult + kasyno.cp_item_mult(it->>'t');
+  -- moneta spada tam, gdzie gracz celował
+  aim := (greatest(0, least(1, coalesce(p_x, 0.5)))::double precision * 2 - 1) * 0.85;
+  cx := greatest(-0.85, least(0.85, aim + (jx - 500)::double precision / 500 * 0.04));
+  cid := t.next_id;
+  t.px := t.px || cx; t.py := t.py || 0.16::double precision; t.pk := t.pk || 0; t.pid := t.pid || cid;
+  t.next_id := t.next_id + 1;
+  if sp < 18 and (select count(*) from unnest(t.pk) x where x > 0) < 3 then
+    sk := case when ty < 40 then 1 when ty < 70 then 2 when ty < 90 then 3 else 4 end;
+    spawn := jsonb_build_object('id', t.next_id, 'k', sk, 't', kasyno.cp_kind(sk), 'x', round(((tx - 500)::double precision / 500 * 0.35)::numeric, 4), 'y', 0.15);
+    t.px := t.px || ((tx - 500)::double precision / 500 * 0.35); t.py := t.py || 0.15::double precision; t.pk := t.pk || sk; t.pid := t.pid || t.next_id;
+    t.next_id := t.next_id + 1;
+  end if;
+  pr := array(select case when x = 0 then 0.11::double precision else 0.13::double precision end from unnest(t.pk) x);
+  sim := kasyno.cp_sim(t.px, t.py, pr, t.pid);
+  for i in 1..array_length(t.pid, 1) loop
+    if sim.py[i] > 1.7 or abs(sim.px[i]) > 1 then
+      outb := outb || jsonb_build_array(jsonb_build_array(t.pid[i], t.pk[i], round(sim.px[i]::numeric, 4), round(sim.py[i]::numeric, 4), case when sim.py[i] > 1.7 then 'f' else 's' end));
+      if sim.py[i] > 1.7 then
+        if t.pk[i] = 0 then k := k + 1;
+        else
+          fallen := fallen || jsonb_build_object('id', t.pid[i], 't', kasyno.cp_kind(t.pk[i]), 'mult', kasyno.cp_item_mult(kasyno.cp_kind(t.pk[i])),
+            'win', kasyno.cp_item_mult(kasyno.cp_kind(t.pk[i])) * val);
+          mult := mult + kasyno.cp_item_mult(kasyno.cp_kind(t.pk[i]));
+        end if;
+      else
+        if t.pk[i] = 0 then nside := nside + 1; else lost := lost || jsonb_build_object('id', t.pid[i], 't', kasyno.cp_kind(t.pk[i])); end if;
+      end if;
     else
-      kept := kept || jsonb_set(it, '{p}', to_jsonb(p));
+      nx := nx || sim.px[i]; ny := ny || sim.py[i]; nk := nk || t.pk[i]; nid := nid || t.pid[i];
     end if;
   end loop;
-  if jsonb_array_length(kept) < 3 and sp < 21 then
-    typ := case when ty < 40 then 'fire' when ty < 70 then 'gem' when ty < 90 then 'cup' else 'skull' end;
-    spawn := jsonb_build_object('id', t.next_id, 't', typ, 'x', tx, 'p', 0);
-    kept := kept || spawn;
-  end if;
   -- wspólny jackpot: 1% każdej monety do puli
   update kasyno.cp_jackpot set pool = pool + val / 100 where id = 1 returning cp_jackpot.pool into jpool;
   if jr < p_tier * 5 then
@@ -3405,19 +3501,16 @@ begin
     perform kasyno.notify(u.id, 'coinpush', 'JACKPOT w Coin Pusherze!', 'Wygrałeś wspólny jackpot: ' || trim_scale(round(jp / 100.0, 2)) || ' ŻK.', '#/coinpush');
   end if;
   pay := k * val + mult * val + jp;
-  -- monety na stole (tylko wygląd): nadmiar spada po bokach
-  n := t.coins + 1 - k;
-  side := greatest(0, n - 46);
-  n := greatest(14, n - side);
-  update kasyno.cp_tables set coins = n, items = kept, next_id = next_id + case when spawn is null then 0 else 1 end,
-    drops = drops + 1, spent = spent + val, won = won + pay
+  update kasyno.cp_tables set px = nx, py = ny, pk = nk, pid = nid, next_id = t.next_id,
+    coins = (select count(*) from unnest(nk) x where x = 0), drops = drops + 1, spent = spent + val, won = won + pay
   where user_id = u.id and tier = p_tier returning * into t;
   perform kasyno.pay_win(u.id, pay, 'coinpush');
-  perform kasyno.record_bet(u.id, 'coinpush', val, pay, jsonb_build_object('tier', p_tier, 'coins', k,
+  perform kasyno.record_bet(u.id, 'coinpush', val, pay, jsonb_build_object('tier', p_tier, 'coins', k, 'side', nside,
     'items', (select coalesce(jsonb_agg(f->'t'), '[]'::jsonb) from jsonb_array_elements(fallen) f), 'jackpot', case when jp > 0 then jp end));
   return jsonb_build_object(
-    'drop', jsonb_build_object('coins', k, 'side', side, 'fallen', fallen, 'spawn', spawn, 'jackpot', jp, 'payout', pay, 'bet', val,
-      'x', greatest(0, least(1, coalesce(p_x, 0.5))), 'fair', fair),
+    'drop', jsonb_build_object('id', cid, 'x', round(cx::numeric, 4), 'y', 0.16, 'aim', greatest(0, least(1, coalesce(p_x, 0.5))),
+      'spawn', spawn, 'frames', sim.frames, 'out', outb, 'coins', k, 'side', nside, 'fallen', fallen, 'lost', lost,
+      'jackpot', jp, 'payout', pay, 'bet', val, 'fair', fair),
     'table', kasyno.cp_table_json(t),
     'jackpot', jsonb_build_object('pool', (select j.pool from kasyno.cp_jackpot j where j.id = 1)),
     'user', kasyno.user_json(u.id));

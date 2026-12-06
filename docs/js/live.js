@@ -894,7 +894,7 @@
   });
 
   // ═════════════════════════ GIEŁDA 24/7 ═════════════════════════
-  // 8 spółek na 4 rynkach, kursy co 0,4 s. Plotki: najpierw wiadomość bez kierunku, po 20–60 s wynik – skok kursu w górę albo w dół.
+  // 8 spółek na 4 rynkach, kursy zmieniają się co ~15 s o ułamki procenta. Plotki: najpierw wiadomość bez kierunku, po 20–60 s wynik – skok kursu w górę albo w dół.
   // Portfel wielu spółek, gra na wzrost i na spadek. Przyszłych kursów strona nie zna – baza wysyła notowania tylko do bieżącego ticku.
   const GX_MARKETS = { tech: 'Technologia', energy: 'Energia', finance: 'Finanse', consumer: 'Konsumpcja', idx: 'Indeks' };
   // [plotka, wynik w górę, wynik w dół]; {n} = nazwa spółki
@@ -957,7 +957,7 @@
           <button class="btn btn-green btn-lg btn-block" id="gx-btn" disabled>Łączenie…</button>
           <div class="gx-note" id="gx-note" hidden></div>
           <div id="gx-port" class="gx-port" hidden></div>
-          <p class="dim" style="font-size:13px;margin:0">Giełda czynna 24/7: 8 spółek z 4 rynków, kursy zmieniają się co 0,4 s.
+          <p class="dim" style="font-size:13px;margin:0">Giełda czynna 24/7: 8 spółek z 4 rynków, kursy zmieniają się spokojnie – co ok. 15 s o dziesiąte części procenta; duże skoki przynoszą tylko plotki.
             <b>Na wzrost</b> – kupujesz akcje i zarabiasz, gdy kurs rośnie. <b>Na spadek</b> – zarabiasz, gdy kurs spada; gdy kurs urośnie prawie 2×, pozycja jest likwidowana (tracisz wkład).
             Możesz mieć kilka spółek naraz, dokupować i sprzedawać połowę albo całość. <b>Plotki</b> w wiadomościach zapowiadają ruch kursu – po 20–60 s okazuje się, czy w górę, czy w dół (tak samo prawdopodobne).
             Kupno jest o 0,5% droższe, a sprzedaż o 0,5% tańsza od kursu na wykresie – to jedyna przewaga kasyna.</p>
