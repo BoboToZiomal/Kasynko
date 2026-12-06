@@ -80,16 +80,28 @@ const Fair = (() => {
         }
         return { stockPath: path, stockCrash: crash };
       }
-      case 'stock24': {                                    // jak kasyno.s24_gen: 150 ticków odcinka (60 s)
-        let pr = 100000000n;
-        const path = [Number(pr)];
-        for (let k = 1; k <= 150; k++) {
-          const a = await rng(2001), j = await rng(10);
-          const s = (a - 1000) * (j === 0 ? 3 : 1);
-          pr = pr * BigInt(1000000 + 8 * s) / 1000000n;
-          path.push(Number(pr));
+      case 'stock24': {                                    // jak kasyno.gx_gen: plotka + 150 ticków odcinka (60 s) dla 8 spółek
+        let ev = null;
+        if ((await rng(100)) < 60) {
+          const rumor = await rng(150), result = rumor + 50 + (await rng(101)), k = await rng(10);
+          if (k < 6) { const target = await rng(8), tpl = await rng(6), size = 4 + (await rng(9)); ev = { kind: 'company', target, tpl, size }; }
+          else if (k < 9) { const target = await rng(4), tpl = await rng(2), size = 3 + (await rng(6)); ev = { kind: 'market', target, tpl, size }; }
+          else { const tpl = await rng(3), size = 2 + (await rng(5)); ev = { kind: 'all', target: null, tpl, size }; }
+          ev.up = (await rng(2)) === 1; ev.rumor = rumor; ev.result = result;
         }
-        return { segPath: path };
+        const VM = [3, 3, 3, 3, 2, 2, 2, 2], VC = [4, 4, 3, 3, 3, 3, 2, 2];
+        const cur = Array(8).fill(100000000n), paths = cur.map((v) => [Number(v)]), ms = [0, 0, 0, 0];
+        const step = async () => { const v = await rng(20010); const s = (v % 2001) - 1000; return Math.floor(v / 2001) === 0 ? s * 3 : s; };
+        for (let i = 1; i <= 150; i++) {
+          for (let m = 0; m < 4; m++) ms[m] = await step();
+          for (let c = 0; c < 8; c++) {
+            const s = await step();
+            cur[c] = cur[c] * BigInt(1000000 + VM[c] * ms[c >> 1]) / 1000000n;
+            cur[c] = cur[c] * BigInt(1000000 + VC[c] * s) / 1000000n;
+            paths[c].push(Number(cur[c]));
+          }
+        }
+        return { gxEvent: ev, gxPaths: paths };
       }
       case 'blackjack': case 'live_blackjack': {
         const s = await shoe(rng);
@@ -123,10 +135,17 @@ if (typeof App !== 'undefined') (() => {
       return `Krach po <b>${(r.stockCrash * 0.4).toFixed(1).replace('.', ',')} s</b> (tick ${r.stockCrash}) – ostatni kurs przed krachem <b>${pr(P[P.length - 1])}</b>, najwyżej <b>${pr(Math.max(...P))}</b>, najniżej <b>${pr(Math.min(...P))}</b> (start = 100)
         <div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word">Kurs w kolejnych tickach co 0,4 s: ${P.map(pr).join(' ')} · potem KRACH</div>`;
     }
-    if ('segPath' in r) {
-      const P = r.segPath, rel = (v) => (v / 1e8).toFixed(4).replace('.', ','), ch = (P[150] / P[0] - 1) * 100;
-      return `Kurs w tym odcinku (60 s) zmienił się o <b>${ch >= 0 ? '+' : '−'}${Math.abs(ch).toFixed(2).replace('.', ',')}%</b> · najniżej <b>${rel(Math.min(...P))}</b>, najwyżej <b>${rel(Math.max(...P))}</b> (kurs na początku odcinka = 1)
-        <div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word">Kurs względny w kolejnych tickach co 0,4 s: ${P.slice(0, 150).map(rel).join(' ')} · następny odcinek startuje od ${rel(P[150])}</div>`;
+    if ('gxPaths' in r) {
+      const SYMS = ['SMOK', 'LUCY', 'PIEK', 'SIAR', 'CZAR', 'DIAB', 'KOCI', 'OGNI'], MK = ['tech', 'energia', 'finanse', 'konsumpcja'];
+      const pc = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2).replace('.', ',')}%`, e = r.gxEvent;
+      const who = !e ? '' : e.kind === 'company' ? `spółka <b>${SYMS[e.target]}</b>` : e.kind === 'market' ? `rynek <b>${MK[e.target]}</b>` : '<b>cała giełda</b>';
+      const ev = !e ? 'W tym odcinku nie było plotki.'
+        : `Plotka: ${who} (wiadomość nr ${e.tpl + 1}) – ukazała się po <b>${(e.rumor * 0.4).toFixed(1).replace('.', ',')} s</b> odcinka, wynik po kolejnych
+           <b>${((e.result - e.rumor) * 0.4).toFixed(1).replace('.', ',')} s</b>: kurs <b class="${e.up ? 'pos' : 'neg'}">${e.up ? 'w górę' : 'w dół'} o ${e.size}%</b>.`;
+      return `${ev}
+        <div style="margin-top:8px">Zmiana kursów w odcinku (60 s), bez skoków po plotkach: ${r.gxPaths.map((P, i) => `${SYMS[i]} <b class="${P[150] >= P[0] ? 'pos' : 'neg'}">${pc((P[150] / P[0] - 1) * 100)}</b>`).join(' · ')}</div>
+        <details style="margin-top:6px"><summary class="dim">Kursy względne w kolejnych tickach co 0,4 s</summary>
+        ${r.gxPaths.map((P, i) => `<div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word"><b>${SYMS[i]}</b>: ${P.map((v) => (v / 1e8).toFixed(4).replace('.', ',')).join(' ')}</div>`).join('')}</details>`;
     }
     if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
     return '';

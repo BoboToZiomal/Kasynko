@@ -177,10 +177,11 @@ const App = (() => {
     [/^\/live\/stock\/buy$/, (m, b) => ['dk_sx_buy', { p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
     [/^\/live\/stock\/sell$/, (m, b) => ['dk_sx_sell', { p_part: b?.part ?? 1, p_since: b?.since ?? 0 }]],
     [/^\/live\/stock\/auto$/, (m, b) => ['dk_sx_auto', { p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
-    [/^\/live\/stock24$/, (m, b) => ['dk_s24_state', { p_since: b?.since ?? 0 }]],
-    [/^\/live\/stock24\/buy$/, (m, b) => ['dk_s24_buy', { p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
-    [/^\/live\/stock24\/sell$/, (m, b) => ['dk_s24_sell', { p_since: b?.since ?? 0 }]],
-    [/^\/live\/stock24\/auto$/, (m, b) => ['dk_s24_auto', { p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
+    [/^\/live\/stock24$/, (m, b) => ['dk_gx_state', { p_view: b?.view ?? 'WIG', p_since: b?.since ?? 0 }]],
+    [/^\/live\/stock24\/open$/, (m, b) => ['dk_gx_open', { p_sym: b.sym, p_side: b.side, p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_view: b.view ?? 'WIG', p_since: b.since ?? 0 }]],
+    [/^\/live\/stock24\/close$/, (m, b) => ['dk_gx_close', { p_sym: b.sym, p_side: b.side, p_part: b.part ?? 1, p_view: b.view ?? 'WIG', p_since: b.since ?? 0 }]],
+    [/^\/live\/stock24\/auto$/, (m, b) => ['dk_gx_auto', { p_sym: b.sym, p_side: b.side, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_view: b.view ?? 'WIG', p_since: b.since ?? 0 }]],
+    [/^\/live\/stock24\/rank$/, () => ['dk_gx_rank', {}]],
     [/^\/live\/crash$/, () => ['dk_cr_state', {}]],
     [/^\/live\/crash\/bet$/, (m, b) => ['dk_cr_bet', { p_amount: b.amount, p_auto: b.auto ?? null }]],
     [/^\/live\/crash\/cashout$/, () => ['dk_cr_cashout', {}]],
@@ -222,7 +223,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
-    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games', 'dk_hidden_codes']);
+    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -634,7 +635,7 @@ const App = (() => {
   const GAMES = [
     { id: 'crash', name: 'Crash', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
     { id: 'stock', name: 'Giełda', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#22c55e 0%,#0f766e 50%,#0b2a3a 100%)', art: stockArt, icon: 'chart' },
-    { id: 'stock24', name: 'Giełda 24/7', sub: 'Na żywo · bez krachu', cat: 'random', bg: 'linear-gradient(165deg,#38bdf8 0%,#1d4ed8 50%,#0b1a3a 100%)', art: stockArt, icon: 'chart' },
+    { id: 'stock24', name: 'Giełda 24/7', sub: '8 spółek · plotki · short', cat: 'random', bg: 'linear-gradient(165deg,#38bdf8 0%,#1d4ed8 50%,#0b1a3a 100%)', art: stockArt, icon: 'chart' },
     { id: 'mines', name: 'Miny', sub: 'Kryształy i bomby', cat: 'random', bg: 'linear-gradient(165deg,#2ec4b6 0%,#13808a 55%,#0b3f4e 100%)', art: minesArt, icon: 'bomb' },
     { id: 'tower', name: 'Wieża', sub: 'Diabelska wspinaczka', cat: 'random', bg: 'linear-gradient(165deg,#a78bfa 0%,#6d28d9 55%,#2e1065 100%)', art: towerArt, icon: 'tower' },
     { id: 'live_roulette', name: 'Ruletka Live', sub: 'Na żywo · z innymi', cat: 'table', bg: 'linear-gradient(165deg,#ff8a3d 0%,#e0234e 50%,#6b0d3a 100%)', art: wheelArt, icon: 'roulette' },
@@ -1157,8 +1158,14 @@ const App = (() => {
         if (d.crash !== undefined) return `Runda #${d.round} · kupno ${n(d.buy)} · <b class="neg">krach</b> po ${t(d.sec)} przy ${n(d.crash)}`;
         return `Runda #${d.round} · kupno ${n(d.buy)} → sprzedaż ${n(d.sell)}${Number(d.part) < 1 ? ' (połowa)' : ''} po ${t(d.sec)}${d.auto === 'tp' ? ' · auto-sprzedaż (zysk)' : d.auto === 'sl' ? ' · auto-sprzedaż (strata)' : ''}`;
       }
-      const held = Number(d.held) < 60 ? `${d.held} s` : `${Math.floor(d.held / 60)} min ${d.held % 60} s`;
-      return `Kupno ${n(d.buy)} → sprzedaż ${n(d.sell)} · trzymane ${held}${d.auto === 'tp' ? ' · auto-sprzedaż (zysk)' : d.auto === 'sl' ? ' · auto-sprzedaż (strata)' : ''}`;
+      const held = Number(d.held) < 60 ? `${d.held} s` : d.held < 3600 ? `${Math.floor(d.held / 60)} min ${d.held % 60} s` : `${Math.floor(d.held / 3600)} h ${Math.floor((d.held % 3600) / 60)} min`;
+      const auto = d.auto === 'tp' ? ' · auto-sprzedaż (zysk)' : d.auto === 'sl' ? ' · auto-sprzedaż (strata)' : d.auto === 'liq' ? ' · <b class="neg">likwidacja</b>' : '';
+      if (d.sym) {
+        const part = Number(d.part) < 1 ? ` (${Math.round(d.part * 100)}%)` : '';
+        return d.side === 'short' ? `<b>${esc(d.sym)}</b> na spadek · sprzedaż ${n(d.buy)} → odkupienie ${n(d.sell)}${part} · ${held}${auto}`
+          : `<b>${esc(d.sym)}</b> · kupno ${n(d.buy)} → sprzedaż ${n(d.sell)}${part} · ${held}${auto}`;
+      }
+      return `Kupno ${n(d.buy)} → sprzedaż ${n(d.sell)} · trzymane ${held}${auto}`;
     }
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
