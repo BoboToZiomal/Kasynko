@@ -103,6 +103,15 @@ const Fair = (() => {
         }
         return { gxEvent: ev, gxPaths: paths };
       }
+      case 'coinpush': {                                   // jak public.dk_cp_drop: jedna wrzucona moneta
+        const tier = [10, 100, 1000].includes(Number(p.tier)) ? Number(p.tier) : 10;
+        const c = await rng(10000), j = await rng(1000000), sp = await rng(1000), ty = await rng(100), x = await rng(1000);
+        const steps = [1 + (await rng(4)), 1 + (await rng(4)), 1 + (await rng(4))];
+        const KS = [0, 1, 2, 3, 4, 6, 10, 20], WS = [5550, 2650, 1000, 450, 200, 100, 40, 10];
+        let acc = 0, coins = 0;
+        for (let i = 0; i < KS.length; i++) { acc += WS[i]; if (c < acc) { coins = KS[i]; break; } }
+        return { cpCoins: coins, cpJackpot: j < tier * 5, cpSpawn: sp < 21 ? (ty < 40 ? 'fire' : ty < 70 ? 'gem' : ty < 90 ? 'cup' : 'skull') : null, cpX: x, cpSteps: steps, cpTier: tier };
+      }
       case 'blackjack': case 'live_blackjack': {
         const s = await shoe(rng);
         return { next: s.slice(-8).reverse() };            // karty dobierane od końca buta
@@ -118,9 +127,9 @@ if (typeof App !== 'undefined') (() => {
   const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
   const GAMES = {
     roulette: 'Ruletka', live_roulette: 'Ruletka Live', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
-    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7',
+    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher',
   };
-  const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty' };
+  const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier' };
 
   function describe(game, r, p) {
     if (!r) return 'Tej gry nie da się jeszcze powtórzyć w przeglądarce – sprawdź zgodność hasha.';
@@ -146,6 +155,13 @@ if (typeof App !== 'undefined') (() => {
         <div style="margin-top:8px">Zmiana kursów w odcinku (60 s), bez skoków po plotkach: ${r.gxPaths.map((P, i) => `${SYMS[i]} <b class="${P[150] >= P[0] ? 'pos' : 'neg'}">${pc((P[150] / P[0] - 1) * 100)}</b>`).join(' · ')}</div>
         <details style="margin-top:6px"><summary class="dim">Kursy względne w kolejnych tickach co 0,4 s</summary>
         ${r.gxPaths.map((P, i) => `<div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word"><b>${SYMS[i]}</b>: ${P.map((v) => (v / 1e8).toFixed(4).replace('.', ',')).join(' ')}</div>`).join('')}</details>`;
+    }
+    if ('cpCoins' in r) {
+      const N = { fire: 'Płomień ×3', gem: 'Diament ×5', cup: 'Diabelski Puchar ×10', skull: 'Złota Czaszka ×25' };
+      return `Z krawędzi spada <b>${r.cpCoins}</b> ${r.cpCoins === 1 ? 'moneta' : r.cpCoins > 1 && r.cpCoins < 5 ? 'monety' : 'monet'} (po ${r.cpTier} ŻK)
+        · jackpot: <b class="${r.cpJackpot ? 'pos' : ''}">${r.cpJackpot ? 'TAK!' : 'nie'}</b>
+        · nowa nagroda na stole: <b>${r.cpSpawn ? N[r.cpSpawn] : 'brak'}</b>${r.cpSpawn ? ` (miejsce ${r.cpX}/1000, pojawia się tylko, gdy na stole są mniej niż 3 nagrody)` : ''}
+        <div class="dim" style="font-size:12px;margin-top:6px">Nagrody leżące na stole przesuwają się o ${r.cpSteps.join(', ')} (w kolejności pojawienia się; spadają na 100).</div>`;
     }
     if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
     return '';
@@ -175,8 +191,8 @@ if (typeof App !== 'undefined') (() => {
     const setParam = () => {
       const k = PARAMS[game.value];
       pw.classList.toggle('hidden', !k);
-      $('#fc-plabel').textContent = { rows: 'Liczba rzędów (8–16)', mines: 'Liczba min (1–24)', difficulty: 'Poziom: easy, medium, hard, expert, master' }[k] || '';
-      if (k && !$('#fc-param').value) $('#fc-param').value = { rows: 16, mines: 3, difficulty: 'medium' }[k];
+      $('#fc-plabel').textContent = { rows: 'Liczba rzędów (8–16)', mines: 'Liczba min (1–24)', difficulty: 'Poziom: easy, medium, hard, expert, master', tier: 'Nominał monety (10, 100 albo 1000 ŻK)' }[k] || '';
+      if (k && !$('#fc-param').value) $('#fc-param').value = { rows: 16, mines: 3, difficulty: 'medium', tier: 10 }[k];
       if (game.value === 'live_roulette') $('#fc-client').value = 'live_roulette';
       if (game.value === 'crash') $('#fc-client').value = 'crash';
       if (game.value === 'live_blackjack') $('#fc-client').value = 'live_blackjack';
@@ -243,7 +259,7 @@ if (typeof App !== 'undefined') (() => {
     const f = b.details?.fair;
     if (!f || !GAMES[b.game]) return '';
     const d = b.details, p = PARAMS[b.game];
-    const pv = p === 'rows' ? d.rows : p === 'mines' ? d.mines : p === 'difficulty' ? d.difficulty : '';
+    const pv = p === 'rows' ? d.rows : p === 'mines' ? d.mines : p === 'difficulty' ? d.difficulty : p === 'tier' ? d.tier : '';
     const qs = new URLSearchParams({ game: b.game, client: f.client, nonce: f.nonce, hash: f.hash, ...(f.seed ? { seed: f.seed } : {}), ...(pv ? { p: pv } : {}) });
     return ` <a class="fair-link" href="#/fair?${qs}" title="Sprawdź uczciwość losowania">${I.shield}</a>`;
   };

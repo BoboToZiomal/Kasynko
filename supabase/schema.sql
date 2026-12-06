@@ -279,6 +279,28 @@ create table if not exists kasyno.gx_pos (          -- portfel: najwyżej jedna 
   primary key (user_id, sym, side)
 );
 
+-- Coin Pusher: własny automat gracza dla każdego nominału monety (10 / 100 / 1000 ŻK). Stół pamięta monety i nagrody między wizytami.
+create table if not exists kasyno.cp_tables (
+  user_id     bigint not null references kasyno.users(id) on delete cascade,
+  tier        int not null,                        -- nominał monety w ŻK
+  coins       int not null default 40,             -- monety na stole (do pokazania)
+  items       jsonb not null default '[]',         -- nagrody na stole: [{id, t, x, p}], p = 0 (tył) … 100 (spada)
+  next_id     int not null default 1,
+  drops       bigint not null default 0,
+  spent       bigint not null default 0,
+  won         bigint not null default 0,
+  primary key (user_id, tier)
+);
+create table if not exists kasyno.cp_jackpot (     -- wspólny jackpot wszystkich automatów
+  id          int primary key,
+  pool        bigint not null,
+  hits        int not null default 0,
+  last_user   bigint,
+  last_amount bigint,
+  last_at     timestamptz
+);
+insert into kasyno.cp_jackpot(id, pool) values (1, 50000) on conflict do nothing;
+
 create table if not exists kasyno.mbj_table (
   id          int primary key,
   phase       text not null default 'waiting',   -- waiting | betting | playing | results
@@ -523,6 +545,8 @@ alter table kasyno.gx_segs enable row level security;
 alter table kasyno.gx_paths enable row level security;
 alter table kasyno.gx_events enable row level security;
 alter table kasyno.gx_pos enable row level security;
+alter table kasyno.cp_tables enable row level security;
+alter table kasyno.cp_jackpot enable row level security;
 alter table kasyno.mbj_table enable row level security;
 alter table kasyno.mbj_seats enable row level security;
 alter table kasyno.mines_games enable row level security;
@@ -629,7 +653,7 @@ end $$;
 -- Gry z osobnymi limitami stawek (klucz → nazwa do komunikatów).
 create or replace function kasyno.game_names() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7"}'::jsonb
+  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher"}'::jsonb
 $$;
 
 /** Obowiązujące limity stawki w grze: własne ustawienie gry albo limit globalny. */
@@ -3290,6 +3314,113 @@ begin
     from kasyno.bets b join kasyno.users u on u.id = b.user_id
     where b.game = 'stock24' and b.created_at >= ws
     group by u.id, u.username, u.avatar_v order by sum(b.payout - b.bet) desc limit 15) x), '[]'::jsonb));
+end $$;
+
+-- ─────────────── Coin Pusher ───────────────
+-- Wynik każdej monety losuje baza (ziarno gracza – strona Uczciwość); przeglądarka tylko pokazuje animację.
+-- Losowania na monetę: c = los(10000) – ile monet spada z krawędzi; j = los(1000000) – jackpot, gdy j < nominał·5;
+-- s = los(1000) – nowa nagroda na stole, gdy s < 21 (najwyżej 3 naraz); t = los(100) – rodzaj nagrody; x = los(1000) – miejsce;
+-- potem 3 × (1 + los(4)) – o ile przesuwają się nagrody leżące na stole (w kolejności pojawienia się). Nagroda spada przy p ≥ 100.
+create or replace function kasyno.cp_tiers() returns int[]
+language sql immutable set search_path = '' as $$ select array[10, 100, 1000] $$;
+
+create or replace function kasyno.cp_item_mult(p_t text) returns int
+language sql immutable set search_path = '' as $$
+  select case p_t when 'fire' then 3 when 'gem' then 5 when 'cup' then 10 when 'skull' then 25 else 0 end
+$$;
+
+create or replace function kasyno.cp_table_json(t kasyno.cp_tables) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object('tier', t.tier, 'coins', t.coins, 'items', t.items, 'drops', t.drops, 'spent', t.spent, 'won', t.won)
+$$;
+
+/** Stan automatów gracza (wszystkie nominały), jackpot i ostatnie duże wygrane. */
+create or replace function public.dk_cp_state(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare uid bigint := kasyno.session_uid(p_token); j kasyno.cp_jackpot; lim record;
+begin
+  select * into j from kasyno.cp_jackpot where id = 1;
+  select * into lim from kasyno.game_limits('coinpush');
+  return jsonb_build_object(
+    'tiers', to_jsonb(kasyno.cp_tiers()),
+    'limits', jsonb_build_object('min', lim.min_bet, 'max', lim.max_bet),
+    'tables', coalesce((select jsonb_object_agg(t.tier::text, kasyno.cp_table_json(t)) from kasyno.cp_tables t where t.user_id = uid), '{}'::jsonb),
+    'jackpot', jsonb_build_object('pool', j.pool, 'hits', j.hits, 'lastAmount', j.last_amount, 'lastAt', kasyno.ms(j.last_at),
+      'lastUser', (select kasyno.nick(uid, u.username) from kasyno.users u where u.id = j.last_user)),
+    'big', coalesce((select jsonb_agg(x order by x.id desc) from (
+        select b.id, kasyno.nick(uid, u.username) username, b.user_id = uid mine, b.bet, b.payout, b.details->'items' items,
+               b.details->'jackpot' jackpot, kasyno.ms(b.created_at) at
+        from kasyno.bets b join kasyno.users u on u.id = b.user_id
+        where b.game = 'coinpush' and (b.payout >= b.bet * 10 or b.details->>'jackpot' is not null) order by b.id desc limit 8) x), '[]'::jsonb),
+    'user', case when uid is not null then kasyno.user_json(uid) end);
+end $$;
+
+/** Wrzucenie jednej monety o nominale p_tier ŻK. p_x – miejsce wrzutu (tylko do animacji). */
+create or replace function public.dk_cp_drop(p_token text default null, p_tier int default 10, p_x numeric default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); t kasyno.cp_tables; val bigint; c int; jr int; sp int; ty int; tx int; st int[];
+  ks int[] := array[0, 1, 2, 3, 4, 6, 10, 20]; ws int[] := array[5550, 2650, 1000, 450, 200, 100, 40, 10];
+  k int := 0; acc int := 0; i int; it jsonb; kept jsonb := '[]'; fallen jsonb := '[]'; moved jsonb := '[]'; spawn jsonb; typ text;
+  mult int := 0; jp bigint := 0; jpool bigint; pay bigint; n int; side int; p int; fair jsonb;
+begin
+  if p_tier is null or not (p_tier = any(kasyno.cp_tiers())) then perform kasyno.fail('Wybierz monetę: 10, 100 albo 1000 ŻK'); end if;
+  val := p_tier * 100;
+  perform kasyno.validate_stake(val, 'coinpush');
+  perform kasyno.take_bet(u.id, val, 'coinpush');
+  insert into kasyno.cp_tables(user_id, tier) values (u.id, p_tier) on conflict do nothing;
+  select * into t from kasyno.cp_tables where user_id = u.id and tier = p_tier for update;
+  fair := kasyno.fair_user(u.id);
+  c := kasyno.rand_int(10000);
+  jr := kasyno.rand_int(1000000);
+  sp := kasyno.rand_int(1000);
+  ty := kasyno.rand_int(100);
+  tx := kasyno.rand_int(1000);
+  st := array[1 + kasyno.rand_int(4), 1 + kasyno.rand_int(4), 1 + kasyno.rand_int(4)];
+  -- monety z krawędzi
+  for i in 1..array_length(ks, 1) loop
+    acc := acc + ws[i];
+    if c < acc then k := ks[i]; exit; end if;
+  end loop;
+  -- nagrody przesuwają się do krawędzi
+  for i in 0..jsonb_array_length(t.items) - 1 loop
+    it := t.items->i;
+    p := (it->>'p')::int + st[i + 1];
+    if p >= 100 then
+      fallen := fallen || jsonb_build_object('id', it->'id', 't', it->'t', 'mult', kasyno.cp_item_mult(it->>'t'), 'win', kasyno.cp_item_mult(it->>'t') * val);
+      mult := mult + kasyno.cp_item_mult(it->>'t');
+    else
+      kept := kept || jsonb_set(it, '{p}', to_jsonb(p));
+    end if;
+  end loop;
+  if jsonb_array_length(kept) < 3 and sp < 21 then
+    typ := case when ty < 40 then 'fire' when ty < 70 then 'gem' when ty < 90 then 'cup' else 'skull' end;
+    spawn := jsonb_build_object('id', t.next_id, 't', typ, 'x', tx, 'p', 0);
+    kept := kept || spawn;
+  end if;
+  -- wspólny jackpot: 1% każdej monety do puli
+  update kasyno.cp_jackpot set pool = pool + val / 100 where id = 1 returning cp_jackpot.pool into jpool;
+  if jr < p_tier * 5 then
+    jp := jpool;
+    update kasyno.cp_jackpot set pool = 50000, hits = hits + 1, last_user = u.id, last_amount = jp, last_at = now() where id = 1;
+    perform kasyno.notify(u.id, 'coinpush', 'JACKPOT w Coin Pusherze!', 'Wygrałeś wspólny jackpot: ' || trim_scale(round(jp / 100.0, 2)) || ' ŻK.', '#/coinpush');
+  end if;
+  pay := k * val + mult * val + jp;
+  -- monety na stole (tylko wygląd): nadmiar spada po bokach
+  n := t.coins + 1 - k;
+  side := greatest(0, n - 46);
+  n := greatest(14, n - side);
+  update kasyno.cp_tables set coins = n, items = kept, next_id = next_id + case when spawn is null then 0 else 1 end,
+    drops = drops + 1, spent = spent + val, won = won + pay
+  where user_id = u.id and tier = p_tier returning * into t;
+  perform kasyno.pay_win(u.id, pay, 'coinpush');
+  perform kasyno.record_bet(u.id, 'coinpush', val, pay, jsonb_build_object('tier', p_tier, 'coins', k,
+    'items', (select coalesce(jsonb_agg(f->'t'), '[]'::jsonb) from jsonb_array_elements(fallen) f), 'jackpot', case when jp > 0 then jp end));
+  return jsonb_build_object(
+    'drop', jsonb_build_object('coins', k, 'side', side, 'fallen', fallen, 'spawn', spawn, 'jackpot', jp, 'payout', pay, 'bet', val,
+      'x', greatest(0, least(1, coalesce(p_x, 0.5))), 'fair', fair),
+    'table', kasyno.cp_table_json(t),
+    'jackpot', jsonb_build_object('pool', (select j.pool from kasyno.cp_jackpot j where j.id = 1)),
+    'user', kasyno.user_json(u.id));
 end $$;
 
 -- ─────────────── Blackjack przy stole ───────────────
