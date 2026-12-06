@@ -175,7 +175,7 @@ const App = (() => {
     [/^\/live\/roulette\/clear$/, () => ['dk_lr_clear', {}]],
     [/^\/live\/stock$/, (m, b) => ['dk_sx_state', { p_since: b?.since ?? 0 }]],
     [/^\/live\/stock\/buy$/, (m, b) => ['dk_sx_buy', { p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
-    [/^\/live\/stock\/sell$/, (m, b) => ['dk_sx_sell', { p_since: b?.since ?? 0 }]],
+    [/^\/live\/stock\/sell$/, (m, b) => ['dk_sx_sell', { p_part: b?.part ?? 1, p_since: b?.since ?? 0 }]],
     [/^\/live\/stock\/auto$/, (m, b) => ['dk_sx_auto', { p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
     [/^\/live\/crash$/, () => ['dk_cr_state', {}]],
     [/^\/live\/crash\/bet$/, (m, b) => ['dk_cr_bet', { p_amount: b.amount, p_auto: b.auto ?? null }]],
@@ -855,7 +855,7 @@ const App = (() => {
       big: '1 ŻK<br>= 0,50 zł', bg: 'radial-gradient(circle at 75% 40%, #d1153a 0%, #7a1050 32%, #2a0b3a 62%, #0e0818 100%)' },
     { tag: '#NOWOŚĆ', title: 'Crash — wypłać, zanim diabeł wysadzi mnożnik!', cta: 'Zagraj w Crash', href: '#/crash',
       big: '×100?', bg: 'radial-gradient(circle at 70% 45%, #ff7a1a 0%, #b5179e 38%, #3a0b4e 66%, #0e0818 100%)' },
-    { tag: '#NOWOŚĆ', title: 'Diabelska Giełda — kup akcje, patrz jak kurs skacze, sprzedaj w dowolnej chwili!', cta: 'Graj na giełdzie', href: '#/stock',
+    { tag: '#NOWOŚĆ', title: 'Diabelska Giełda — kup po 100, sprzedaj, zanim przyjdzie krach!', cta: 'Graj na giełdzie', href: '#/stock',
       big: '📈 📉', bg: 'radial-gradient(circle at 72% 45%, #22c55e 0%, #0f766e 34%, #12324a 64%, #0e0818 100%)' },
     { tag: '#BONUS', title: 'Odbieraj darmowe żetony codziennie!', cta: 'Sprawdź', href: '#/promotions',
       big: 'BONUS<br>CO 24H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #0e0830 100%)' },
@@ -1147,6 +1147,11 @@ const App = (() => {
     if (b.game === 'stock') {
       if (d.crashTick !== undefined) return d.cashout ? 'Sprzedaż przy ' + Number(d.cashout).toFixed(2) + '×' : 'Krach przed sprzedażą';
       const n = (v) => Number(v).toFixed(2).replace('.', ',');
+      if (d.round !== undefined) {
+        const t = (x) => (Number(x) >= 60 ? `${Math.floor(x / 60)} min ${Math.round(x % 60)} s` : `${String(x).replace('.', ',')} s`);
+        if (d.crash !== undefined) return `Runda #${d.round} · kupno ${n(d.buy)} · <b class="neg">krach</b> po ${t(d.sec)} przy ${n(d.crash)}`;
+        return `Runda #${d.round} · kupno ${n(d.buy)} → sprzedaż ${n(d.sell)}${Number(d.part) < 1 ? ' (połowa)' : ''} po ${t(d.sec)}${d.auto === 'tp' ? ' · auto-sprzedaż (zysk)' : d.auto === 'sl' ? ' · auto-sprzedaż (strata)' : ''}`;
+      }
       const held = Number(d.held) < 60 ? `${d.held} s` : `${Math.floor(d.held / 60)} min ${d.held % 60} s`;
       return `Kupno ${n(d.buy)} → sprzedaż ${n(d.sell)} · trzymane ${held}${d.auto === 'tp' ? ' · auto-sprzedaż (zysk)' : d.auto === 'sl' ? ' · auto-sprzedaż (strata)' : ''}`;
     }

@@ -1465,15 +1465,11 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .st-chg.down { color: #ff5a78; }
 .recent-results span.l { background: rgba(255,90,120,.18); color: #ff8aa2; }
 @media (max-width: 640px) { .st-head { left: 14px; right: 14px; } }
-.sx-range { position: absolute; right: 12px; top: 12px; z-index: 3; display: flex; gap: 2px; background: rgba(0,0,0,.35); border-radius: 8px; padding: 2px; }
-.sx-range button { border: 0; background: none; color: var(--muted); font: 700 12px Rubik, Arial, sans-serif; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
-.sx-range button.on { background: var(--panel-2, #2a3346); color: var(--text); }
-.stock-stage .cr-live { top: 46px; }
+.stock-stage .cr-live { top: 12px; }
 @media (max-width: 640px) {
   .stock-stage { min-height: 420px; }
   .stock-stage .st-head { top: 50px; }
   .stock-stage .cr-live { top: 12px; }
-  .sx-range { right: auto; left: 12px; }
   .sx-col { display: none; }
 }
 .sx-auto { display: flex; flex-direction: column; gap: 6px; }
@@ -1525,3 +1521,19 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 }
 .ph-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
 .ph-desc { min-width: 220px; font-size: 13px; }
+
+/* Giełda v3: odliczanie przed startem, krach, przyciski */
+.sx-center { position: absolute; left: 50%; top: 56%; transform: translate(-50%, -50%); text-align: center; z-index: 2; pointer-events: none; width: min(90%, 360px); }
+.sx-count { font-size: clamp(22px, 3vw, 30px); font-weight: 800; }
+.sx-count b { color: var(--gold); }
+.sx-boom { font-size: clamp(44px, 7vw, 76px); font-weight: 900; color: #ff3b55; letter-spacing: 2px; text-shadow: 0 0 30px rgba(255,59,85,.55); animation: sxBoom .5s cubic-bezier(.2,1.6,.4,1) both; }
+@keyframes sxBoom { from { transform: scale(.3); opacity: 0; } }
+.sx-bar { height: 6px; border-radius: 4px; background: rgba(255,255,255,.08); margin-top: 12px; overflow: hidden; }
+.sx-bar i { display: block; height: 100%; background: var(--gold); border-radius: 4px; transition: width .25s linear; }
+.sx-btns { display: flex; gap: 8px; }
+.sx-btns > .btn { flex: 1 1 0; min-width: 0; padding-left: 8px; padding-right: 8px; }
+.sx-btns:has(#sx-half:not([style*="none"])) > .btn { font-size: 15px; }
+.sx-btns:has(#sx-half:not([style*="none"])) > .btn svg { display: none; }
+.sx-btns #sx-half { order: -1; }
+.sx-lost { margin-top: 10px; font-weight: 800; color: #ff8aa2; background: rgba(255,59,85,.12); border-radius: 10px; padding: 8px 12px; }
+.sx-done td { opacity: .75; }

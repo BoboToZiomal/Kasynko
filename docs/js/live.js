@@ -577,14 +577,15 @@
   });
 
   // ═════════════════════════ DIABELSKA GIEŁDA ═════════════════════════
-  // Jeden ciągły kurs dla wszystkich: co 0,4 s w górę lub w dół. Kupno i sprzedaż w dowolnej chwili.
+  // Rundy jak w Crashu: 10 s zakupów po kursie startowym 100, potem kurs skacze w górę i w dół,
+  // aż w losowej chwili (najpóźniej po 3 min) przychodzi krach. W trakcie można dokupić albo sprzedać.
   // Przyszłych kursów strona nie zna – baza wysyła notowania tylko do bieżącego ticku.
   route('stock', (view) => {
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
           <div id="sx-pos-card" class="sx-card" hidden></div>
-          <div id="sx-buy-box">${G.betField('sx-bet', G.store.get('bet.stock', 1))}</div>
+          ${G.betField('sx-bet', G.store.get('bet.stock', 1))}
           <div class="sx-auto">
             <div class="label">Auto-sprzedaż <span class="dim">(puste = wyłączona)</span></div>
             <div class="sx-auto-row">
@@ -593,13 +594,17 @@
             </div>
             <button class="btn btn-ghost btn-sm btn-block" id="sx-auto-save" style="display:none">Zmień auto-sprzedaż</button>
           </div>
-          <button class="btn btn-green btn-lg btn-block" id="sx-btn" disabled>${I.chart}Kup akcje</button>
-          <p class="dim" style="font-size:13px;margin:0">Jeden wspólny kurs dla wszystkich – co 0,4 s skacze w górę albo w dół, bez rund i bez krachu.
-            Kupujesz za wybraną kwotę po aktualnym kursie i sprzedajesz, kiedy chcesz: dostajesz <b>kwota × kurs sprzedaży / kurs zakupu</b>.
-            Kupno jest o 0,5% droższe, a sprzedaż o 0,5% tańsza od kursu na wykresie – to jedyna przewaga kasyna. Kierunek kursu jest losowy: w górę i w dół jest tak samo prawdopodobne.</p>
+          <button class="btn btn-orange btn-lg btn-block" id="sx-sell" style="display:none"></button>
+          <div class="sx-btns">
+            <button class="btn btn-green btn-lg btn-block" id="sx-buy" disabled>${I.chart}Kup akcje</button>
+            <button class="btn btn-lg" id="sx-half" style="display:none">Sprzedaj połowę</button>
+          </div>
+          <p class="dim" style="font-size:13px;margin:0">Każda runda zaczyna się od kursu <b>100</b> – przez 10 s przed startem kupujesz akcje po tej cenie.
+            Potem kurs co 0,4 s skacze w górę i w dół, a w losowej chwili przychodzi <b>krach</b> (najpóźniej po 3 minutach) – niesprzedane akcje przepadają i startuje następna runda.
+            W trakcie rundy możesz w każdej chwili <b>dokupić</b> akcji po aktualnym kursie albo <b>sprzedać</b> wszystkie lub połowę. Przy sprzedaży giełda pobiera 1% prowizji – to jedyna przewaga kasyna.</p>
         </div>
         <div class="game-stage" id="sx-stage">
-          <div class="recent-results" id="sx-recent" title="Ostatnie transakcje graczy"></div>
+          <div class="recent-results" id="sx-recent" title="Kurs w chwili ostatnich krachów"></div>
           <div class="crash-stage stock-stage">
             <canvas id="sx-canvas"></canvas>
             <div class="st-head">
@@ -607,47 +612,45 @@
               <div class="cr-mult" id="sx-price">–</div>
               <div class="cr-sub" id="sx-sub">Łączenie…</div>
             </div>
-            <div class="sx-range" id="sx-range">${[[60, '1 min'], [120, '2 min'], [300, '5 min']].map(([s, t]) => `<button type="button" data-s="${s}">${t}</button>`).join('')}</div>
+            <div class="sx-center" id="sx-center" hidden></div>
             <div class="cr-live">${liveBadge}</div>
           </div>
-          <div class="live-results crash-players"><div class="label" id="sx-pl-title">Inwestorzy</div><div id="sx-players"></div></div>
+          <div class="live-results crash-players"><div class="label" id="sx-pl-title">Inwestorzy w tej rundzie</div><div id="sx-players"></div></div>
         </div>
       </div>
       ${G.gameFooter('Diabelska Giełda', 'stock')}`;
 
     const getBet = G.wireBet(view, 'sx-bet', 'stock');
-    const btn = $('#sx-btn'), priceEl = $('#sx-price'), subEl = $('#sx-sub'), chgEl = $('#sx-chg');
-    const tpIn = $('#sx-tp'), slIn = $('#sx-sl'), autoSave = $('#sx-auto-save'), posCard = $('#sx-pos-card'), buyBox = $('#sx-buy-box');
+    const buyBtn = $('#sx-buy'), sellBtn = $('#sx-sell'), halfBtn = $('#sx-half');
+    const priceEl = $('#sx-price'), subEl = $('#sx-sub'), chgEl = $('#sx-chg'), centerEl = $('#sx-center');
+    const tpIn = $('#sx-tp'), slIn = $('#sx-sl'), autoSave = $('#sx-auto-save'), posCard = $('#sx-pos-card');
     const canvas = $('#sx-canvas'), ctx = canvas.getContext('2d'), stage = $('#sx-stage');
-    let st = null, ticks = [], split = null, busy = false, raf = 0, shown = 0, tradesKey = '';
-    let range = Number(G.store.get('stock.range', 120)) || 120;
+    let st = null, ticks = [], round = null, busy = false, raf = 0, shown = 0, histKey = '';
+    let crashView = null;          // { ticks, price, at } – ostatnia runda do pokazania krachu
+    let myCost = null;             // ile miałem w akcjach w poprzednim stanie (do komunikatu o krachu)
 
     const pctVal = (el, max) => {
       const v = parseFloat(String(el.value).replace(',', '.'));
       return v >= 1 ? Math.min(max, Math.round(v * 100) / 100) : null;
     };
-    tpIn.oninput = () => { G.store.set('stock.tp', tpIn.value); setBtn(); };
-    slIn.oninput = () => { G.store.set('stock.sl', slIn.value); setBtn(); };
+    tpIn.oninput = () => { G.store.set('stock.tp', tpIn.value); setBtns(); };
+    slIn.oninput = () => { G.store.set('stock.sl', slIn.value); setBtns(); };
     const fmtP = (v) => Number(v).toFixed(2).replace('.', ',');
     const pct = (v, d = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(d).replace('.', ',')}%`;
     const me = () => st?.positions.find((p) => p.mine);
-    const cur = () => (ticks.length ? ticks[ticks.length - 1][1] : st?.price ?? 0);
+    const betting = () => st && srvNow() < st.startAt;
+    const cur = () => (ticks.length ? ticks[ticks.length - 1][1] : 100);
+    const secs = (ms) => Math.max(0, Math.ceil(ms / 1000));
 
-    $$('#sx-range button').forEach((b) => {
-      b.classList.toggle('on', Number(b.dataset.s) === range);
-      b.onclick = () => { range = Number(b.dataset.s); G.store.set('stock.range', range); $$('#sx-range button').forEach((x) => x.classList.toggle('on', x === b)); };
-    });
-
-    /** Dokleja nowe notowania; po „splicie” (zmianie skali kursu) wykres jest pobierany od nowa. */
+    /** Dokleja nowe notowania; nowa runda = wykres od zera (stara zostaje do pokazania krachu). */
     function merge(r) {
-      if (split !== null && r.split !== split) { ticks = []; split = r.split; return false; }
-      split = r.split;
+      if (round !== null && r.round !== round) {
+        if (r.prev && r.prev.round === round) crashView = { ticks, price: r.prev.crash, at: r.prev.at, lost: 0 };
+        ticks = []; shown = 0;
+      }
+      round = r.round;
       const last = ticks.length ? ticks[ticks.length - 1][0] : 0;
       for (const t of r.ticks) if (t[0] > last) ticks.push(t);
-      const from = r.now - 5 * 60000 - 5000;
-      let k = 0; while (k < ticks.length && ticks[k][0] < from) k++;
-      if (k) ticks.splice(0, k);
-      return true;
     }
 
     function draw() {
@@ -657,65 +660,63 @@
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      if (!ticks.length) return;
-      const now = srvNow(), t0 = now - range * 1000;
-      const vis = [];
-      for (let i = 0; i < ticks.length; i++) if (ticks[i][0] >= t0 || (i + 1 < ticks.length && ticks[i + 1][0] >= t0)) vis.push(ticks[i]);
-      const mine = me();
-      let lo = Infinity, hi = -Infinity;
-      for (const [, v] of vis) { if (v < lo) lo = v; if (v > hi) hi = v; }
+      const now = srvNow();
+      // przez 3,5 s po krachu pokazujemy zakończoną rundę
+      const showCrash = crashView && now - crashView.at < 3500 && crashView.ticks.length > 0;
+      const T = showCrash ? crashView.ticks : ticks;
+      const t0 = showCrash ? T[0][0] : st?.startAt ?? now;
+      const tEnd = showCrash ? crashView.at : Math.max(now, t0);
+      const mine = showCrash ? null : me();
+      let lo = 100, hi = 100;
+      for (const [, v] of T) { if (v < lo) lo = v; if (v > hi) hi = v; }
       if (mine) { lo = Math.min(lo, mine.buy); hi = Math.max(hi, mine.buy); }
-      const span = Math.max(hi * 0.004, hi - lo);
-      hi += span * 0.18; lo -= span * 0.12;
+      if (showCrash) lo = 0;
+      const span = Math.max(hi * 0.06, hi - lo);
+      hi += span * 0.2; lo = Math.max(0, lo - span * 0.12);
       const head = $('.st-head', view);
       const padL = w < 500 ? 44 : 58, padR = w < 500 ? 66 : 78, padB = 34;
       const padT = Math.min(h * 0.45, head ? head.offsetTop + head.offsetHeight + 14 : 140);
-      const X = (t) => padL + ((t - t0) / (range * 1000)) * (w - padL - padR);
+      const dur = Math.max(30000, (tEnd - t0) * 1.12);
+      const X = (t) => padL + ((t - t0) / dur) * (w - padL - padR);
       const Y = (v) => h - padB - ((v - lo) / (hi - lo)) * (h - padT - padB);
-      // siatka
       ctx.font = '600 12px Rubik, Arial, sans-serif'; ctx.lineWidth = 1;
       const ys = niceStep((hi - lo) / 4);
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       for (let v = Math.ceil(lo / ys) * ys; v <= hi + 1e-9; v += ys) {
         ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke();
-        ctx.fillStyle = '#7f8ea3'; ctx.fillText(v.toFixed(ys < 0.1 ? 2 : ys < 1 ? 1 : 0).replace('.', ','), padL - 8, Y(v));
+        ctx.fillStyle = '#7f8ea3'; ctx.fillText(v.toFixed(ys < 1 ? 1 : 0).replace('.', ','), padL - 8, Y(v));
       }
-      const xs = range <= 60 ? 15 : range <= 120 ? 30 : 60;
+      const xs = niceStep(dur / 1000 / 5);
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      for (let s = 0; s <= range; s += xs) {
-        const x = X(now - s * 1000);
-        ctx.fillText(s ? `−${s >= 60 && s % 60 === 0 ? s / 60 + ' min' : s + 's'}` : 'teraz', x, h - padB + 10);
-      }
-      const last = vis[vis.length - 1][1];
-      const ref = mine ? mine.value >= mine.amount : last >= vis[0][1];
-      const col = ref ? '#3dff8a' : '#ff5a78';
-      // linia notowań + wypełnienie (schodki – kurs zmienia się co tick)
+      for (let s = 0; s * 1000 <= dur; s += xs) ctx.fillText(s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s}s`, X(t0 + s * 1000), h - padB + 10);
+      // kurs startowy 100
+      ctx.setLineDash([3, 5]); ctx.strokeStyle = 'rgba(255,255,255,.22)';
+      ctx.beginPath(); ctx.moveTo(padL, Y(100)); ctx.lineTo(w - padR, Y(100)); ctx.stroke(); ctx.setLineDash([]);
+      if (!T.length) return;
+      const last = T[T.length - 1][1];
+      const up = mine ? mine.value >= mine.cost : last >= 100;
+      const col = showCrash ? '#ff3b55' : up ? '#3dff8a' : '#ff5a78';
       ctx.save();
       ctx.beginPath(); ctx.rect(padL, 0, w - padL - padR, h); ctx.clip();
       ctx.beginPath();
-      vis.forEach(([t, v], i) => { if (i === 0) ctx.moveTo(X(t), Y(v)); else ctx.lineTo(X(t), Y(v)); });
-      ctx.lineTo(X(now), Y(last));
+      T.forEach(([t, v], i) => { if (i === 0) ctx.moveTo(X(t), Y(v)); else ctx.lineTo(X(t), Y(v)); });
+      ctx.lineTo(X(tEnd), Y(last));
+      if (showCrash) ctx.lineTo(X(tEnd) + 4, Y(0));
       ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
-      ctx.lineTo(X(now), h - padB); ctx.lineTo(X(vis[0][0]), h - padB); ctx.closePath();
+      ctx.lineTo(X(tEnd), h - padB); ctx.lineTo(X(T[0][0]), h - padB); ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, h - padB);
-      g.addColorStop(0, ref ? 'rgba(61,255,138,.22)' : 'rgba(255,90,120,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      g.addColorStop(0, showCrash ? 'rgba(255,59,85,.2)' : up ? 'rgba(61,255,138,.22)' : 'rgba(255,90,120,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g; ctx.fill();
       ctx.restore();
-      // mój zakup
       if (mine) {
         const by = Y(mine.buy);
         ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,213,74,.75)'; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(padL, by); ctx.lineTo(w - padR, by); ctx.stroke(); ctx.setLineDash([]);
         ctx.fillStyle = '#ffd54a'; ctx.font = '700 12px Rubik, Arial, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-        ctx.fillText(`Twój zakup ${fmtP(mine.buy)}`, padL + 6, by - 4);
-        if (mine.at >= t0) {
-          const bx = X(mine.at);
-          ctx.beginPath(); ctx.arc(bx, by, 5.5, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = '#04140a'; ctx.lineWidth = 2; ctx.stroke();
-        }
+        ctx.fillText(`${mine.buys > 1 ? 'Średni kurs zakupu' : 'Twój zakup'} ${fmtP(mine.buy)}`, padL + 6, by - 4);
       }
-      // głowica + etykieta kursu po prawej
-      const hx = X(now), hy = Y(last);
+      if (showCrash) return;
+      const hx = X(tEnd), hy = Y(last);
       ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.fillStyle = col;
       ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
       ctx.fillRect(w - padR + 4, hy - 11, padR - 8, 22);
@@ -723,11 +724,34 @@
       ctx.fillText(fmtP(last), w - padR / 2 + 2, hy + 1);
     }
 
-    let lastTickT = 0;
+    let lastTickT = 0, lastCount = null, wasBetting = null, centerHtml = '';
+    const setCenter = (html) => { if (html !== centerHtml) { centerHtml = html; centerEl.innerHTML = html; } centerEl.hidden = !html; };
     function frame() {
       raf = requestAnimationFrame(frame);
       if (!st) return;
       draw();
+      const now = srvNow();
+      const crashing = crashView && now - crashView.at < 3500;
+      const bet = betting();
+      if (wasBetting === true && !bet) Sound.play('launch');
+      wasBetting = bet;
+      if (crashing) {
+        priceEl.textContent = fmtP(crashView.price); priceEl.className = 'cr-mult crashed';
+        chgEl.textContent = '';
+        setCenter(`<div class="sx-boom">KRACH!</div><div class="dim">przy kursie ${fmtP(crashView.price)}</div>${crashView.lost ? `<div class="sx-lost">Twoje akcje za ${fmt(crashView.lost)} ŻK przepadły</div>` : ''}`);
+        return;
+      }
+      if (bet) {
+        const left = st.startAt - now, c = secs(left);
+        if (c !== lastCount && c <= 3 && c > 0) Sound.play('countdown');
+        lastCount = c;
+        priceEl.textContent = '100,00'; priceEl.className = 'cr-mult wait'; chgEl.textContent = '';
+        setCenter(`<div class="sx-count">Start za <b>${c} s</b></div><div class="dim">Kupuj teraz po kursie startowym 100,00</div><div class="sx-bar"><i></i></div>`);
+        const bar = centerEl.querySelector('.sx-bar i');
+        if (bar) bar.style.width = Math.max(0, Math.min(100, (left / 10000) * 100)) + '%';
+        return;
+      }
+      setCenter('');
       const c = cur();
       shown = shown ? shown + (c - shown) * 0.35 : c;
       if (Math.abs(c - shown) < 0.005) shown = c;
@@ -744,133 +768,129 @@
     raf = requestAnimationFrame(frame);
     onLeave(() => cancelAnimationFrame(raf));
 
-    // Napis „Sprzedaj za X” zmieniamy bez podmiany elementów (inaczej przeglądarka gubi kliknięcia).
-    let sellShown = null;
-    function sellLabel(v) {
-      let el = btn.querySelector('.cb-v');
-      if (!el) { btn.innerHTML = 'Sprzedaj za <b class="cb-v"></b>&nbsp;ŻK'; el = btn.querySelector('.cb-v'); sellShown = null; }
-      if (v !== sellShown) { sellShown = v; el.textContent = fmt(v); }
-    }
-    function setBtn() {
-      const mine = me();
-      btn.disabled = busy || !st;
-      btn.classList.remove('btn-green', 'btn-orange');
+    // Napisy na przyciskach zmieniamy bez podmiany elementów (inaczej przeglądarka gubi kliknięcia).
+    const label = (b, key, html) => { if (b.dataset.k !== key) { b.dataset.k = key; b.innerHTML = html; } };
+    const setTxt = (b, sel, v) => { const el = b.querySelector(sel); if (el && el.textContent !== v) el.textContent = v; };
+    function setBtns() {
+      const mine = me(), bet = betting();
+      const p = bet ? 100 : cur();
+      buyBtn.disabled = busy || !st;
+      label(buyBtn, mine ? 'more' : 'buy', `${I.chart}${mine ? 'Dokup' : 'Kup akcje'} po <b class="v"></b>`);
+      setTxt(buyBtn, '.v', fmtP(p));
+      sellBtn.style.display = mine ? '' : 'none';
+      sellBtn.disabled = busy;
+      halfBtn.style.display = !mine || bet ? 'none' : '';
+      halfBtn.disabled = busy;
       if (mine) {
-        btn.classList.add('btn-orange');
-        if (btn.dataset.act !== 'sell') { btn.dataset.act = 'sell'; btn.innerHTML = ''; }
-        sellLabel(mine.value);
-      } else {
-        btn.classList.add('btn-green');
-        if (btn.dataset.act !== 'buy' || !btn.querySelector('.cb-p')) { btn.dataset.act = 'buy'; btn.innerHTML = `${I.chart}Kup akcje po <b class="cb-p"></b>`; }
-        if (st) btn.querySelector('.cb-p').textContent = fmtP(cur() * 1.005);
+        if (bet) { label(sellBtn, 'undo', 'Wycofaj zakup (zwrot <b class="v"></b>&nbsp;ŻK)'); setTxt(sellBtn, '.v', fmt(mine.cost)); }
+        else { label(sellBtn, 'sell', 'Sprzedaj wszystko za <b class="v"></b>&nbsp;ŻK'); setTxt(sellBtn, '.v', fmt(mine.value)); }
       }
-      buyBox.hidden = !!mine;
       const changed = mine && (pctVal(tpIn, 100000) !== (mine.tp == null ? null : Number(mine.tp)) || pctVal(slIn, 99) !== (mine.sl == null ? null : Number(mine.sl)));
       autoSave.style.display = changed ? '' : 'none';
       autoSave.disabled = busy;
     }
 
     function renderPos() {
-      const mine = me();
+      const mine = me(), bet = betting();
       posCard.hidden = !mine;
-      if (!mine) {
-        subEl.innerHTML = `5 min: <b class="${(st.change5 ?? 0) >= 0 ? 'pos' : 'neg'}">${pct(st.change5 ?? 0)}</b> · kup po ${fmtP(cur() * 1.005)} · sprzedaż po ${fmtP(cur() * 0.995)}`;
+      if (bet) {
+        const ps = st.positions.length;
+        subEl.innerHTML = mine ? `Masz akcje za <b>${fmt(mine.cost)} ŻK</b> – start za ${secs(st.startAt - srvNow())} s` : `Runda #${st.round} · ${ps ? `${ps} ${ps === 1 ? 'inwestor kupił' : 'inwestorów kupiło'} akcje` : 'kup akcje po 100,00'}`;
         subEl.className = 'cr-sub';
-        return;
+      } else if (!mine) {
+        const t = Math.max(0, (srvNow() - st.startAt) / 1000);
+        subEl.innerHTML = `Runda #${st.round} · ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')} · od startu <b class="${cur() >= 100 ? 'pos' : 'neg'}">${pct(cur() - 100)}</b>`;
+        subEl.className = 'cr-sub';
       }
-      const d = mine.value - mine.amount, p = (mine.value / mine.amount - 1) * 100;
-      const cls = d >= 0 ? 'pos' : 'neg';
-      subEl.innerHTML = `Twoje akcje: ${fmt(mine.amount)} ŻK → <b class="${cls}">${fmt(mine.value)} ŻK</b> (${pct(p)})`;
-      subEl.className = 'cr-sub';
+      if (!mine) return;
+      const d = mine.value - mine.cost, p = (mine.value / mine.cost - 1) * 100, cls = d >= 0 ? 'pos' : 'neg';
+      if (!bet) { subEl.innerHTML = `Twoje akcje: ${fmt(mine.cost)} ŻK → <b class="${cls}">${fmt(mine.value)} ŻK</b> (${pct(p)})`; subEl.className = 'cr-sub'; }
       const n0 = (v) => String(Number(v)).replace('.', ',');
       const auto = [mine.tp != null ? `+${n0(mine.tp)}%` : '', mine.sl != null ? `−${n0(mine.sl)}%` : ''].filter(Boolean).join(' / ');
-      posCard.innerHTML = `<div class="sx-card-top"><span class="label">Twoje akcje</span><span class="dim">od ${secsAgo(mine.at)}</span></div>
-        <div class="sx-val ${cls}">${fmt(mine.value)} ŻK</div>
-        <div class="sx-pl ${cls}">${d >= 0 ? '+' : '−'}${fmt(Math.abs(d))} ŻK · ${pct(p)}</div>
-        <div class="sx-rows"><span>Wkład</span><b>${fmt(mine.amount)} ŻK</b><span>Kurs zakupu</span><b>${fmtP(mine.buy)}</b>
-          <span>Kurs sprzedaży</span><b>${fmtP(cur() * 0.995)}</b>${auto ? `<span>Auto-sprzedaż</span><b>${auto}</b>` : ''}</div>`;
-    }
-    function secsAgo(t) {
-      const s = Math.max(0, Math.round((srvNow() - t) / 1000));
-      return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+      posCard.innerHTML = `<div class="sx-card-top"><span class="label">Twoje akcje</span><span class="dim">${mine.buys > 1 ? `${mine.buys} zakupy` : bet ? 'przed startem' : ''}</span></div>
+        <div class="sx-val ${bet ? '' : cls}">${fmt(mine.value)} ŻK</div>
+        <div class="sx-pl ${bet ? 'dim' : cls}">${bet ? 'kurs ruszy po starcie rundy' : `${d >= 0 ? '+' : '−'}${fmt(Math.abs(d))} ŻK · ${pct(p)}`}</div>
+        <div class="sx-rows"><span>Wkład</span><b>${fmt(mine.cost)} ŻK</b><span>${mine.buys > 1 ? 'Średni kurs zakupu' : 'Kurs zakupu'}</span><b>${fmtP(mine.buy)}</b>
+          ${bet ? '' : `<span>Kurs teraz</span><b>${fmtP(cur())}</b>`}${auto ? `<span>Auto-sprzedaż</span><b>${auto}</b>` : ''}</div>`;
     }
 
     function renderPlayers() {
-      const ps = st.positions;
-      $('#sx-pl-title').textContent = `Inwestorzy z otwartymi akcjami (${ps.length})`;
-      $('#sx-players').innerHTML = !ps.length ? '<div class="empty" style="padding:14px">Nikt teraz nie ma akcji – kup jako pierwszy!</div>'
-        : `<table class="tbl live-tbl"><thead><tr><th>Gracz</th><th class="num">Wkład</th><th class="num sx-col">Kurs zakupu</th><th class="num">Teraz</th><th class="num">Zysk</th></tr></thead><tbody>
-        ${ps.map((p) => { const d = p.value - p.amount; return `<tr class="${p.mine ? 'me' : ''}"><td><b>${esc(p.username)}</b>${p.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
-          <td class="num">${fmt(p.amount)}</td><td class="num sx-col">${fmtP(p.buy)}</td><td class="num">${fmt(p.value)}</td>
-          <td class="num ${d >= 0 ? 'pos' : 'neg'}">${pct((p.value / p.amount - 1) * 100, 1)}</td></tr>`; }).join('')}
-        </tbody></table>`;
+      const ps = st.positions, done = st.done;
+      $('#sx-pl-title').textContent = `Inwestorzy w rundzie #${st.round} (${ps.length} z akcjami${done.length ? `, ${done.length} ${done.length === 1 ? 'sprzedaż' : 'sprzedaży'}` : ''})`;
+      const rows = ps.map((p) => { const d = p.value - p.cost; return `<tr class="${p.mine ? 'me' : ''}"><td><b>${esc(p.username)}</b>${p.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
+          <td class="num">${fmt(p.cost)}</td><td class="num sx-col">${fmtP(p.buy)}</td><td class="num">${fmt(p.value)}</td>
+          <td class="num ${betting() ? 'dim' : d >= 0 ? 'pos' : 'neg'}">${betting() ? 'czeka' : pct((p.value / p.cost - 1) * 100, 1)}</td></tr>`; })
+        .concat(done.map((x) => `<tr class="${x.mine ? 'me' : ''} sx-done"><td><b>${esc(x.username)}</b>${x.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
+          <td class="num">${fmt(x.bet)}</td><td class="num sx-col dim">sprzedaż ${fmtP(x.sell)}${Number(x.part) < 1 ? ' (½)' : ''}${x.auto ? ' · auto' : ''}</td><td class="num">${fmt(x.payout)}</td>
+          <td class="num ${x.payout >= x.bet ? 'pos' : 'neg'}">${pct((x.payout / x.bet - 1) * 100, 1)}</td></tr>`));
+      $('#sx-players').innerHTML = !rows.length ? `<div class="empty" style="padding:14px">${betting() ? 'Nikt jeszcze nie kupił akcji – bądź pierwszy!' : 'W tej rundzie nikt nie ma akcji – możesz dokupić w każdej chwili.'}</div>`
+        : `<table class="tbl live-tbl"><thead><tr><th>Gracz</th><th class="num">Wkład</th><th class="num sx-col">Kurs zakupu</th><th class="num">Wartość</th><th class="num">Zysk</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
     }
 
-    let setFair = null, hadPos = null, firstApply = true;
+    let setFair = null, firstApply = true, lastRoundSeen = null;
     function apply(r) {
-      if (!merge(r)) { refresh(); return; }
+      const prevRound = round;
+      merge(r);
       st = r;
       (setFair ||= liveExtras(view, 'stock'))(r.fair);
       syncUser(r.user);
       const mine = me();
-      // auto-sprzedaż zamknęła moją pozycję
-      if (hadPos && !mine && !r.sold) {
-        const t = r.trades.find((x) => x.username === state.user?.username && x.auto);
-        if (t) { G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, kind: t.payout >= t.bet ? 'win' : 'push', note: t.auto === 'tp' ? 'Auto-sprzedaż: zysk' : 'Auto-sprzedaż: strata' }); }
+      // krach zabrał moje akcje albo auto-sprzedaż je sprzedała
+      if (myCost && !mine && !r.sold && !r.refunded) {
+        const t = r.done.find((x) => x.mine && x.auto);
+        if (t) G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, kind: t.payout >= t.bet ? 'win' : 'push', note: t.auto === 'tp' ? 'Auto-sprzedaż: zysk' : 'Auto-sprzedaż: strata' });
+        else if (prevRound !== null && r.round !== prevRound && crashView) { crashView.lost = myCost; Sound.later(250, 'lose'); }
       }
-      if (mine && (firstApply || !hadPos)) { tpIn.value = mine.tp ?? ''; slIn.value = mine.sl ?? ''; }
-      hadPos = mine ? mine.at : null; firstApply = false;
-      const key = JSON.stringify(r.trades.map((x) => x.id));
-      if (key !== tradesKey) {
-        const animate = tradesKey !== '';
-        tradesKey = key;
-        const list = r.trades.slice().reverse();
-        $('#sx-recent').innerHTML = list.map((x, i) => `<span class="${Number(x.pct) >= 0 ? 'w' : 'l'}${animate && i === list.length - 1 ? ' new' : ''}" title="${esc(x.username)}: ${fmt(x.bet)} → ${fmt(x.payout)} ŻK">${pct(Number(x.pct), 1)}</span>`).join('')
-          || '<span class="dim" style="background:none">Jeszcze nikt nie sprzedał akcji</span>';
+      if (prevRound !== null && r.round !== prevRound && lastRoundSeen !== r.round) Sound.play('bomb');
+      lastRoundSeen = r.round;
+      if (mine && (firstApply || !myCost)) { tpIn.value = mine.tp ?? ''; slIn.value = mine.sl ?? ''; }
+      myCost = mine ? mine.cost : null; firstApply = false;
+      const key = JSON.stringify(r.history.map((x) => x.round));
+      if (key !== histKey) {
+        const animate = histKey !== '';
+        histKey = key;
+        const list = r.history.slice().reverse();
+        $('#sx-recent').innerHTML = list.map((x, i) => `<span class="${x.crash >= 100 ? 'w' : 'l'}${animate && i === list.length - 1 ? ' new' : ''}" title="Runda #${x.round}: krach po ${String(x.sec).replace('.', ',')} s, najwyżej ${fmtP(x.peak)}">${fmtP(x.crash)}</span>`).join('')
+          || '<span class="dim" style="background:none">Pierwsza runda</span>';
       }
-      renderPos(); renderPlayers(); setBtn();
+      renderPos(); renderPlayers(); setBtns();
     }
 
-    // numerujemy zapytania: odpowiedź starsza niż już pokazana jest pomijana
     let reqNo = 0, appliedNo = 0;
     const since = () => (ticks.length ? ticks[ticks.length - 1][0] : 0);
     const load = async (p, body) => { const n = ++reqNo; const r = await fetchState(p, { since: since(), ...body }); if (n > appliedNo) { appliedNo = n; apply(r); } return r; };
     const refresh = poller(async () => { if (!busy) await load('/live/stock'); }, 500, (e) => {
       subEl.innerHTML = `<b>Brak połączenia z giełdą.</b> ${esc(e.message)}`; subEl.className = 'cr-sub bad';
     });
-    const timer = setInterval(() => { if (st && !busy) { renderPos(); setBtn(); } }, 1000);
+    const timer = setInterval(() => { if (st && !busy) { renderPos(); setBtns(); } }, 250);
     onLeave(() => clearInterval(timer));
 
     async function act(a) {
       if (busy || !requireLogin() || !st) return;
-      busy = true; setBtn();
+      busy = true; setBtns();
       try {
         if (a === 'buy') {
           await load('/live/stock/buy', { amount: getBet() / 100, tp: pctVal(tpIn, 100000), sl: pctVal(slIn, 99) });
           Sound.play('chip');
-        } else if (a === 'sell') {
-          const r = await load('/live/stock/sell', {});
+        } else if (a === 'sell' || a === 'half') {
+          const r = await load('/live/stock/sell', { part: a === 'half' ? 0.5 : 1 });
+          if (r.refunded) toast(`Zakup wycofany – ${fmt(r.refunded)} ŻK wróciło na saldo`, 'ok');
           const s = r.sold;
-          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, kind: s.payout >= s.amount ? 'win' : 'push', note: 'Sprzedane' });
+          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, kind: s.payout >= s.amount ? 'win' : 'push', note: s.full ? 'Sprzedane' : 'Sprzedana połowa' });
         } else if (a === 'auto') {
           await load('/live/stock/auto', { tp: pctVal(tpIn, 100000), sl: pctVal(slIn, 99) });
           toast('Auto-sprzedaż zmieniona', 'ok');
         }
-      } catch (e) { toast(e.message, 'err'); refresh(); } finally { busy = false; setBtn(); }
+      } catch (e) { toast(e.message, 'err'); refresh(); } finally { busy = false; setBtns(); }
     }
     autoSave.onclick = () => act('auto');
+    buyBtn.onclick = () => act('buy');
     // sprzedaż już w chwili wciśnięcia – liczy się każdy ułamek sekundy
-    let skipClickUntil = 0;
-    btn.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || btn.dataset.act !== 'sell') return;
-      e.preventDefault();
-      skipClickUntil = Date.now() + 1500;
-      act('sell');
-    });
-    btn.onclick = () => {
-      if (Date.now() < skipClickUntil) { skipClickUntil = 0; return; }
-      act(btn.dataset.act);
-    };
+    for (const [b, a] of [[sellBtn, 'sell'], [halfBtn, 'half']]) {
+      let skipUntil = 0;
+      b.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); skipUntil = Date.now() + 1500; act(a); });
+      b.onclick = () => { if (Date.now() < skipUntil) { skipUntil = 0; return; } act(a); };
+    }
   });
 
   // ═════════════════════════ BLACKJACK PRZY STOLE ═════════════════════════

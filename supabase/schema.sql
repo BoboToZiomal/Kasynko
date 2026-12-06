@@ -193,30 +193,28 @@ create table if not exists kasyno.cr_queue (       -- zakłady na następną run
   created_at  timestamptz not null default now()
 );
 
--- Diabelska Giełda: jeden wspólny, ciągły kurs akcji. Kurs liczony w odcinkach po 60 s (150 ticków co 0,4 s),
--- każdy odcinek z własnym ziarnem (hash znany od początku odcinka, ziarno ujawniane po jego końcu).
-create table if not exists kasyno.sx_segs (
+-- Diabelska Giełda: rundy jak w Crashu. 10 s zakupów po kursie startowym 100, potem kurs co 0,4 s skacze w górę
+-- i w dół, aż w losowej chwili (najpóźniej po 3 min) następuje krach. Akcje, których nikt nie sprzedał, przepadają.
+create table if not exists kasyno.sx_rounds (
   id          bigint primary key,
   seed        text not null,
-  start_at    timestamptz not null,
-  l_start     double precision not null,      -- ln kursu na początku odcinka
-  path        bigint[] not null                -- kurs względny ×1e8: ticki 0..149 + [151] = początek następnego odcinka
+  created_at  timestamptz not null,               -- początek zakupów po kursie startowym
+  start_at    timestamptz not null,               -- tick 0 = kurs 100
+  crash_at    timestamptz not null,               -- krach (tick crash_tick)
+  crash_tick  int not null,
+  path        bigint[] not null                   -- kurs względny ×1e8 w tickach 0..crash_tick−1
 );
-create table if not exists kasyno.sx_market (
-  id          int primary key,
-  base        double precision not null default 0,   -- poziom odniesienia wyświetlanego kursu (kurs = 100 · e^(ln kursu − base))
-  split       int not null default 0
-);
-insert into kasyno.sx_market(id) values (1) on conflict do nothing;
-create table if not exists kasyno.sx_pos (          -- otwarte pozycje (jedna na gracza)
+create table if not exists kasyno.sx_hold (       -- akcje gracza w bieżącej rundzie
   user_id     bigint primary key references kasyno.users(id) on delete cascade,
-  amount      bigint not null,
-  tok         bigint not null default 0,
-  l_buy       double precision not null,
-  buy_at      timestamptz not null,
-  tp          numeric(8,2),                          -- auto-sprzedaż przy zysku ≥ tp %
-  sl          numeric(8,2),                          -- auto-sprzedaż przy stracie ≥ sl %
-  chk_at      timestamptz not null                   -- do którego ticku sprawdzono auto-sprzedaż
+  round_id    bigint not null,
+  units       double precision not null,          -- wartość w groszach = units · kurs względny / 1e8
+  cost        bigint not null,                    -- ile gracz za nie zapłacił
+  tok         bigint not null default 0,          -- w tym żetony specjalne
+  buys        int not null default 1,
+  first_at    timestamptz not null,
+  tp          numeric(8,2),                       -- auto-sprzedaż przy zysku ≥ tp %
+  sl          numeric(8,2),                       -- auto-sprzedaż przy stracie ≥ sl %
+  chk_tick    int not null default 0              -- do którego ticku sprawdzono auto-sprzedaż
 );
 
 create table if not exists kasyno.mbj_table (
@@ -456,9 +454,8 @@ alter table kasyno.lr_bets enable row level security;
 alter table kasyno.cr_rounds enable row level security;
 alter table kasyno.cr_bets enable row level security;
 alter table kasyno.cr_queue enable row level security;
-alter table kasyno.sx_segs enable row level security;
-alter table kasyno.sx_market enable row level security;
-alter table kasyno.sx_pos enable row level security;
+alter table kasyno.sx_rounds enable row level security;
+alter table kasyno.sx_hold enable row level security;
 alter table kasyno.mbj_table enable row level security;
 alter table kasyno.mbj_seats enable row level security;
 alter table kasyno.mines_games enable row level security;
@@ -2583,190 +2580,224 @@ drop table if exists kasyno.st_bets;
 drop table if exists kasyno.st_queue;
 drop table if exists kasyno.st_rounds;
 
-/** Kurs względny ×1e8 w odcinku (151 wartości) z ziarna – odtwarzalny na stronie Uczciwość. */
-create or replace function kasyno.sx_gen(p_seed text, p_nonce bigint) returns bigint[]
+-- Giełda v2 (ciągły kurs) → v3 (rundy z krachem): otwarte pozycje wracają do graczy po cenie zakupu.
+do $$ begin
+  if to_regclass('kasyno.sx_pos') is not null then
+    execute 'select kasyno.refund(user_id, amount, ''stock'', tok) from kasyno.sx_pos';
+    execute 'drop function if exists kasyno.sx_close(kasyno.sx_pos, double precision, timestamptz, text)';
+    execute 'drop table kasyno.sx_pos';
+  end if;
+end $$;
+drop function if exists kasyno.sx_auto();
+drop function if exists kasyno.sx_now();
+drop function if exists kasyno.sx_value(bigint, double precision, double precision);
+drop function if exists kasyno.sx_ticks(timestamptz, timestamptz);
+drop function if exists kasyno.sx_cur();
+drop function if exists kasyno.sx_gen(text, bigint);
+drop table if exists kasyno.sx_segs;
+drop table if exists kasyno.sx_market;
+
+/** Runda giełdy z ziarna (odtwarzalna na stronie Uczciwość).
+    Najpierw liczba r (0…10⁹−1), potem dla każdego ticku i = 1, 2, …: trend h = 0,002 + 0,00001827·(2i−1),
+    G = G·(1+h) (G – „mnożnik trendu”, ×1e8). Krach w pierwszym ticku, w którym G·(r+1) > 10¹⁷ (najpóźniej tick 450 = 3 min),
+    więc szansa dotrwania do ticku i to dokładnie 1/G – a kurs rośnie średnio o tyle samo: kurs = kurs·(1+h)·(1 + 15·s/10⁶),
+    s = los(2001) − 1000, a co 10. raz (los(10) = 0) ×3. Kupno i sprzedaż w dowolnej chwili są więc tak samo opłacalne. */
+create or replace function kasyno.sx_gen(p_seed text, p_nonce bigint, out path bigint[], out crash_tick int)
 language plpgsql volatile set search_path = '' as $$
-declare r bigint := 100000000; p bigint[] := array[100000000::bigint]; i int; a int; j int; s int;
+declare r numeric; g numeric := 100000000; p numeric := 100000000; i int; a int; j int; sd int; h numeric;
 begin
   perform kasyno.fair_start(p_seed, 'stock', p_nonce);
-  for i in 2..151 loop
+  r := kasyno.rand_int(1000000000);
+  path := array[p::bigint];
+  for i in 1..450 loop
+    h := 200000 + 1827 * (2 * i - 1);
+    g := div(g * (100000000 + h), 100000000);
+    if i = 450 or g * (r + 1) > 100000000000000000 then crash_tick := i; exit; end if;
     a := kasyno.rand_int(2001);
     j := kasyno.rand_int(10);
-    s := a - 1000;
-    if j = 0 then s := s * 3; end if;
-    r := div(r * (1000000 + 8 * s), 1000000)::bigint;
-    p := p || r;
+    sd := a - 1000;
+    if j = 0 then sd := sd * 3; end if;
+    p := div(div(p * (100000000 + h), 100000000) * (1000000 + 15 * sd), 1000000);
+    path := path || p::bigint;
   end loop;
   perform kasyno.fair_stop();
-  return p;
 end $$;
 
-/** Bieżący odcinek kursu (tworzy kolejne, gdy minął czas). */
-create or replace function kasyno.sx_cur() returns kasyno.sx_segs
-language plpgsql set search_path = '' as $$
-declare g kasyno.sx_segs; has boolean; t timestamptz := date_trunc('milliseconds', now()); st timestamptz; l double precision; sd text; nid bigint;
-begin
-  select * into g from kasyno.sx_segs order by id desc limit 1;
-  has := found;
-  while not has or t >= g.start_at + interval '60 seconds' loop
-    nid := case when has then g.id + 1 else 1 end;
-    l := case when has then g.l_start + ln(g.path[151]::double precision / 100000000) else 0 end;
-    -- ciągłość: następny odcinek zaczyna się równo po poprzednim; po dłuższej przerwie – od teraz, z tym samym kursem
-    st := case when has and t < g.start_at + interval '120 seconds' then g.start_at + interval '60 seconds' else t end;
-    sd := kasyno.new_seed();
-    insert into kasyno.sx_segs(id, seed, start_at, l_start, path) values (nid, sd, st, l, kasyno.sx_gen(sd, nid)) returning * into g;
-    has := true;
-  end loop;
-  delete from kasyno.sx_segs where start_at < t - interval '2 days';
-  return g;
-end $$;
+/** Ile gracz dostanie za akcje przy danym kursie (prowizja 1% przy sprzedaży). */
+create or replace function kasyno.sx_val(p_units double precision, p_price bigint) returns bigint
+language sql immutable set search_path = '' as $$ select floor(p_units * p_price / 100000000 * 0.99)::bigint $$;
 
-/** Ticki od chwili p_from (wyłącznie) do teraz: czas, ln kursu. */
-create or replace function kasyno.sx_ticks(p_from timestamptz, p_to timestamptz)
-returns table(ts timestamptz, l double precision, seg bigint)
+/** Numer bieżącego ticku rundy (−1 = jeszcze zakupy przed startem). */
+create or replace function kasyno.sx_tick(r kasyno.sx_rounds) returns int
 language sql stable set search_path = '' as $$
-  select g.start_at + (o.i - 1) * interval '400 milliseconds', g.l_start + ln(o.r::double precision / 100000000), g.id
-  from kasyno.sx_segs g, unnest(g.path[1:150]) with ordinality o(r, i)
-  where g.start_at > p_from - interval '61 seconds' and g.start_at <= p_to
-    and g.start_at + (o.i - 1) * interval '400 milliseconds' > p_from
-    and g.start_at + (o.i - 1) * interval '400 milliseconds' <= p_to
-  order by 1
+  select case when now() < r.start_at then -1
+              else least(r.crash_tick - 1, floor(extract(epoch from now() - r.start_at) * 1000 / 400)::int) end
 $$;
 
-/** Ln kursu i czas bieżącego ticku. */
-create or replace function kasyno.sx_now(out l double precision, out ts timestamptz, out seg bigint)
+/** Sprzedaż części (0 < p_part ≤ 1) akcji po kursie z ticku p_tick. */
+create or replace function kasyno.sx_sell_at(h kasyno.sx_hold, r kasyno.sx_rounds, p_tick int, p_part numeric, p_auto text) returns jsonb
 language plpgsql set search_path = '' as $$
-declare g kasyno.sx_segs := kasyno.sx_cur(); i int;
+declare pr bigint := r.path[p_tick + 1]; full_ boolean := p_part >= 1 or round(h.cost * p_part) >= h.cost or round(h.cost * p_part) < 1;
+        u double precision; c bigint; pay bigint;
 begin
-  i := least(149, floor(extract(epoch from now() - g.start_at) * 1000 / 400)::int);
-  l := g.l_start + ln(g.path[i + 1]::double precision / 100000000);
-  ts := g.start_at + i * interval '400 milliseconds';
-  seg := g.id;
+  u := case when full_ then h.units else h.units * p_part end;
+  c := case when full_ then h.cost else round(h.cost * p_part)::bigint end;
+  pay := kasyno.sx_val(u, pr);
+  if full_ then delete from kasyno.sx_hold where user_id = h.user_id;
+  else update kasyno.sx_hold set units = units - u, cost = cost - c, tok = greatest(0, tok - c) where user_id = h.user_id; end if;
+  perform kasyno.pay_win(h.user_id, pay, 'stock');
+  perform kasyno.record_bet(h.user_id, 'stock', c, pay, jsonb_build_object('round', r.id,
+    'buy', round((100 * h.cost / h.units)::numeric, 2), 'sell', round(pr / 1000000.0, 2), 'sec', round(p_tick * 0.4, 1),
+    'part', case when full_ then 1 else round(p_part, 2) end, 'auto', p_auto,
+    'fair', jsonb_build_object('round', r.id, 'hash', kasyno.sha256hex(r.seed))));
+  return jsonb_build_object('amount', c, 'payout', pay, 'full', full_);
 end $$;
 
-/** Ile warta jest pozycja przy danym ln kursu (sprzedaż po kursie −0,5%, kupno było po +0,5%). */
-create or replace function kasyno.sx_value(p_amount bigint, p_lbuy double precision, p_l double precision) returns bigint
-language sql immutable set search_path = '' as $$
-  select floor(p_amount * exp(p_l - p_lbuy) * 0.995 / 1.005)::bigint
-$$;
-
-create or replace function kasyno.sx_close(p kasyno.sx_pos, p_l double precision, p_ts timestamptz, p_auto text) returns bigint
+/** Porządki przed każdą akcją: auto-sprzedaże w tickach, które już minęły, rozliczenie rund po krachu,
+    w razie potrzeby nowa runda. Zwraca bieżącą rundę. */
+create or replace function kasyno.sx_sync() returns kasyno.sx_rounds
 language plpgsql set search_path = '' as $$
-declare pay bigint := kasyno.sx_value(p.amount, p.l_buy, p_l); base double precision := (select base from kasyno.sx_market where id = 1);
+declare h kasyno.sx_hold; r kasyno.sx_rounds; k int; last int; v bigint; hit boolean; t timestamptz := date_trunc('milliseconds', now());
+        c timestamptz; sd text; g record; nid bigint;
 begin
-  delete from kasyno.sx_pos where user_id = p.user_id;
-  perform kasyno.pay_win(p.user_id, pay, 'stock');
-  perform kasyno.record_bet(p.user_id, 'stock', p.amount, pay, jsonb_build_object(
-    'buy', round((100 * exp(p.l_buy - base) * 1.005)::numeric, 2), 'sell', round((100 * exp(p_l - base) * 0.995)::numeric, 2),
-    'change', round(((exp(p_l - p.l_buy) - 1) * 100)::numeric, 2), 'pct', round((pay::numeric / p.amount - 1) * 100, 2),
-    'held', round(extract(epoch from p_ts - p.buy_at)::numeric), 'auto', p_auto));
-  return pay;
-end $$;
-
-/** Auto-sprzedaże (zysk / strata) w tickach, które już minęły. */
-create or replace function kasyno.sx_auto() returns void
-language plpgsql set search_path = '' as $$
-declare p kasyno.sx_pos; t record; nowt timestamptz := (select ts from kasyno.sx_now()); hit boolean;
-begin
-  for p in select * from kasyno.sx_pos where (tp is not null or sl is not null) and chk_at < nowt order by user_id loop
+  for h in select * from kasyno.sx_hold where tp is not null or sl is not null order by user_id loop
+    select * into r from kasyno.sx_rounds where id = h.round_id;
+    last := kasyno.sx_tick(r);
     hit := false;
-    for t in select * from kasyno.sx_ticks(p.chk_at, nowt) loop
-      if (p.tp is not null and kasyno.sx_value(p.amount, p.l_buy, t.l) >= p.amount * (1 + p.tp / 100))
-         or (p.sl is not null and kasyno.sx_value(p.amount, p.l_buy, t.l) <= p.amount * (1 - p.sl / 100)) then
-        perform kasyno.sx_close(p, t.l, t.ts, case when kasyno.sx_value(p.amount, p.l_buy, t.l) >= p.amount then 'tp' else 'sl' end);
-        perform kasyno.notify(p.user_id, 'stock', 'Giełda: auto-sprzedaż', 'Twoje akcje zostały sprzedane automatycznie.', '#/stock');
+    for k in h.chk_tick + 1 .. last loop
+      v := kasyno.sx_val(h.units, r.path[k + 1]);
+      if (h.tp is not null and v >= h.cost * (1 + h.tp / 100)) or (h.sl is not null and v <= h.cost * (1 - h.sl / 100)) then
+        perform kasyno.sx_sell_at(h, r, k, 1, case when v >= h.cost then 'tp' else 'sl' end);
+        perform kasyno.notify(h.user_id, 'stock', 'Giełda: auto-sprzedaż',
+          'Sprzedaliśmy Twoje akcje za ' || trim_scale(round(v / 100.0, 2)) || ' ŻK (kurs ' || trim_scale(round(r.path[k + 1] / 1000000.0, 2)) || ').', '#/stock');
         hit := true;
         exit;
       end if;
     end loop;
-    if not hit then update kasyno.sx_pos set chk_at = nowt where user_id = p.user_id; end if;
+    if not hit and last > h.chk_tick then update kasyno.sx_hold set chk_tick = last where user_id = h.user_id; end if;
   end loop;
+  -- krach: niesprzedane akcje przepadają
+  for h in select x.* from kasyno.sx_hold x join kasyno.sx_rounds y on y.id = x.round_id where y.crash_at <= t order by x.user_id loop
+    select * into r from kasyno.sx_rounds where id = h.round_id;
+    delete from kasyno.sx_hold where user_id = h.user_id;
+    perform kasyno.record_bet(h.user_id, 'stock', h.cost, 0, jsonb_build_object('round', r.id,
+      'buy', round((100 * h.cost / h.units)::numeric, 2), 'crash', round(r.path[r.crash_tick] / 1000000.0, 2), 'sec', round(r.crash_tick * 0.4, 1),
+      'fair', jsonb_build_object('round', r.id, 'hash', kasyno.sha256hex(r.seed))));
+  end loop;
+  select * into r from kasyno.sx_rounds order by id desc limit 1;
+  if r.id is not null and t < r.crash_at then return r; end if;
+  nid := coalesce(r.id, 0) + 1;
+  c := case when r.id is not null and t < r.crash_at + interval '10 seconds' then r.crash_at else t end;
+  sd := kasyno.new_seed();
+  select * into g from kasyno.sx_gen(sd, nid);
+  insert into kasyno.sx_rounds(id, seed, created_at, start_at, crash_at, crash_tick, path)
+  values (nid, sd, c, c + interval '10 seconds', c + interval '10 seconds' + g.crash_tick * interval '400 milliseconds', g.crash_tick, g.path)
+  returning * into r;
+  delete from kasyno.sx_rounds where crash_at < t - interval '2 days';
+  return r;
 end $$;
 
-/** Stan giełdy. p_since – czas (ms) ostatniego znanego ticku; 0 = ostatnie 5 minut. */
+/** Stan giełdy. p_since – czas (ms) ostatniego znanego ticku. */
 create or replace function public.dk_sx_state(p_token text default null, p_since bigint default 0)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid bigint; n record; m kasyno.sx_market; d double precision; g kasyno.sx_segs; prev kasyno.sx_segs; since timestamptz;
+declare uid bigint; r kasyno.sx_rounds; prev kasyno.sx_rounds; k int; pr bigint; since timestamptz;
 begin
   perform kasyno.mp_lock();
-  select * into n from kasyno.sx_now();
-  perform kasyno.sx_auto();
+  r := kasyno.sx_sync();
   uid := kasyno.session_uid(p_token);
-  select * into m from kasyno.sx_market where id = 1;
-  d := 100 * exp(n.l - m.base);
-  if d < 20 or d > 500 then                -- split: kurs wraca do 100 (zmienia się tylko sposób wyświetlania)
-    update kasyno.sx_market set base = n.l, split = split + 1 where id = 1 returning * into m;
-  end if;
-  since := case when coalesce(p_since, 0) > 0 then to_timestamp((p_since + 1) / 1000.0) else now() - interval '5 minutes' end;
-  since := greatest(since, now() - interval '5 minutes');
-  select * into g from kasyno.sx_segs where id = n.seg;
-  select * into prev from kasyno.sx_segs where id < n.seg order by id desc limit 1;
+  k := kasyno.sx_tick(r);
+  pr := r.path[greatest(k, 0) + 1];
+  since := case when coalesce(p_since, 0) > 0 then to_timestamp((p_since + 1) / 1000.0) else '-infinity'::timestamptz end;
+  select * into prev from kasyno.sx_rounds where id = r.id - 1;
   return jsonb_build_object(
-    'now', kasyno.now_ms(), 'split', m.split,
-    'price', round((100 * exp(n.l - m.base))::numeric, 4), 'at', kasyno.ms(n.ts),
-    'ticks', coalesce((select jsonb_agg(jsonb_build_array(kasyno.ms(t.ts), round((100 * exp(t.l - m.base))::numeric, 4)) order by t.ts)
-                       from kasyno.sx_ticks(since, n.ts) t), '[]'::jsonb),
-    'change5', (select round(((exp(n.l - t.l) - 1) * 100)::numeric, 2) from kasyno.sx_ticks(now() - interval '5 minutes', n.ts) t order by t.ts limit 1),
-    'positions', coalesce((select jsonb_agg(x order by x.value desc) from (
-        select kasyno.nick(uid, u.username) username, u.avatar_v av, p.user_id = uid mine, p.amount, kasyno.ms(p.buy_at) at,
-               round((100 * exp(p.l_buy - m.base) * 1.005)::numeric, 4) buy,
-               kasyno.sx_value(p.amount, p.l_buy, n.l) value,
-               case when p.user_id = uid then p.tp end tp, case when p.user_id = uid then p.sl end sl
-        from kasyno.sx_pos p join kasyno.users u on u.id = p.user_id) x), '[]'::jsonb),
-    'trades', coalesce((select jsonb_agg(x order by x.id desc) from (
-        select b.id, kasyno.nick(uid, u.username) username, b.bet, b.payout, b.details->'pct' pct, b.details->'auto' auto, kasyno.ms(b.created_at) at
-        from kasyno.bets b join kasyno.users u on u.id = b.user_id where b.game = 'stock' order by b.id desc limit 12) x), '[]'::jsonb),
-    'fair', jsonb_build_object('round', g.id, 'hash', kasyno.sha256hex(g.seed),
+    'now', kasyno.now_ms(), 'round', r.id, 'phase', case when k < 0 then 'betting' else 'running' end,
+    'createdAt', kasyno.ms(r.created_at), 'startAt', kasyno.ms(r.start_at), 'tick', k,
+    'price', round(pr / 1000000.0, 2),
+    'ticks', case when k < 0 then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_array(kasyno.ms(r.start_at + (o.i - 1) * interval '400 milliseconds'), round(o.p / 1000000.0, 2)) order by o.i)
+        from unnest(r.path[1:k + 1]) with ordinality o(p, i) where r.start_at + (o.i - 1) * interval '400 milliseconds' > since), '[]'::jsonb) end,
+    'prev', case when prev.id is not null then jsonb_build_object('round', prev.id, 'crash', round(prev.path[prev.crash_tick] / 1000000.0, 2),
+        'peak', round((select max(x) from unnest(prev.path) x) / 1000000.0, 2), 'at', kasyno.ms(prev.crash_at), 'sec', round(prev.crash_tick * 0.4, 1)) end,
+    'history', coalesce((select jsonb_agg(jsonb_build_object('round', x.id, 'crash', round(x.path[x.crash_tick] / 1000000.0, 2),
+        'peak', round((select max(y) from unnest(x.path) y) / 1000000.0, 2), 'sec', round(x.crash_tick * 0.4, 1)) order by x.id desc)
+        from (select * from kasyno.sx_rounds where id < r.id order by id desc limit 15) x), '[]'::jsonb),
+    'positions', coalesce((select jsonb_agg(x order by x.cost desc) from (
+        select kasyno.nick(uid, u.username) username, u.avatar_v av, h.user_id = uid mine, h.cost, h.buys, kasyno.ms(h.first_at) at,
+               round((100 * h.cost / h.units)::numeric, 2) buy,
+               case when k < 0 then h.cost else kasyno.sx_val(h.units, pr) end value,
+               case when h.user_id = uid then h.tp end tp, case when h.user_id = uid then h.sl end sl
+        from kasyno.sx_hold h join kasyno.users u on u.id = h.user_id where h.round_id = r.id) x), '[]'::jsonb),
+    'done', coalesce((select jsonb_agg(x order by x.id desc) from (
+        select b.id, kasyno.nick(uid, u.username) username, b.user_id = uid mine, b.bet, b.payout, b.details->'sell' sell, b.details->'auto' auto, b.details->'part' part
+        from kasyno.bets b join kasyno.users u on u.id = b.user_id
+        where b.game = 'stock' and b.created_at >= r.created_at and b.details->>'round' = r.id::text order by b.id desc limit 40) x), '[]'::jsonb),
+    'fair', jsonb_build_object('round', r.id, 'hash', kasyno.sha256hex(r.seed),
       'prev', case when prev.id is not null then jsonb_build_object('round', prev.id, 'seed', prev.seed, 'hash', kasyno.sha256hex(prev.seed)) end),
     'user', case when uid is not null then kasyno.user_json(uid) end);
 end $$;
 
-/** Kupno akcji za p_amount ŻK po bieżącym kursie (+0,5%). p_tp / p_sl – auto-sprzedaż przy zysku / stracie w %. */
+/** Kupno (lub dokupienie) akcji za p_amount ŻK: przed startem po 100, w trakcie po bieżącym kursie. */
 create or replace function public.dk_sx_buy(p_token text default null, p_amount numeric default null, p_tp numeric default null, p_sl numeric default null, p_since bigint default 0)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u kasyno.users; amt bigint := kasyno.cents(p_amount); n record; used bigint;
+declare u kasyno.users; amt bigint := kasyno.cents(p_amount); r kasyno.sx_rounds; k int; pr bigint; h kasyno.sx_hold; used bigint; lim record;
 begin
   perform kasyno.mp_lock();
-  select * into n from kasyno.sx_now();
-  perform kasyno.sx_auto();
+  r := kasyno.sx_sync();
   u := kasyno.auth(p_token);
   perform kasyno.validate_stake(amt, 'stock');
   if p_tp is not null and (p_tp < 1 or p_tp > 100000) then perform kasyno.fail('Auto-sprzedaż przy zysku: od 1% do 100 000%'); end if;
   if p_sl is not null and (p_sl < 1 or p_sl > 99) then perform kasyno.fail('Auto-sprzedaż przy stracie: od 1% do 99%'); end if;
-  if exists (select 1 from kasyno.sx_pos where user_id = u.id) then perform kasyno.fail('Masz już akcje – najpierw je sprzedaj'); end if;
+  k := kasyno.sx_tick(r);
+  pr := r.path[greatest(k, 0) + 1];
+  select * into h from kasyno.sx_hold where user_id = u.id;
+  select * into lim from kasyno.game_limits('stock');
+  if h.user_id is not null and h.cost + amt > round(lim.max_bet * 100) then
+    perform kasyno.fail('W jednej rundzie możesz mieć akcje za maks. ' || replace(trim_scale(lim.max_bet)::text, '.', ',') || ' ŻK (masz już za '
+      || replace(trim_scale(round(h.cost / 100.0, 2))::text, '.', ',') || ' ŻK)');
+  end if;
   used := kasyno.take_bet(u.id, amt, 'stock');
-  insert into kasyno.sx_pos(user_id, amount, tok, l_buy, buy_at, tp, sl, chk_at)
-  values (u.id, amt, used, n.l, n.ts, round(p_tp, 2), round(p_sl, 2), n.ts);
+  if h.user_id is not null then
+    update kasyno.sx_hold set units = units + amt * 100000000.0 / pr, cost = cost + amt, tok = tok + used, buys = buys + 1,
+      tp = round(p_tp, 2), sl = round(p_sl, 2), chk_tick = greatest(chk_tick, k, 0) where user_id = u.id;
+  else
+    insert into kasyno.sx_hold(user_id, round_id, units, cost, tok, first_at, tp, sl, chk_tick)
+    values (u.id, r.id, amt * 100000000.0 / pr, amt, used, now(), round(p_tp, 2), round(p_sl, 2), greatest(k, 0));
+  end if;
   return public.dk_sx_state(p_token, p_since);
 end $$;
 
-/** Sprzedaż wszystkich akcji po kursie z chwili, gdy zapytanie dotarło do bazy (−0,5%). */
-create or replace function public.dk_sx_sell(p_token text default null, p_since bigint default 0)
+/** Sprzedaż akcji (p_part = 1 wszystkie, 0,5 połowa) po kursie z chwili, gdy zapytanie dotarło do bazy.
+    Przed startem rundy – wycofanie zakupu (pełny zwrot). */
+create or replace function public.dk_sx_sell(p_token text default null, p_part numeric default 1, p_since bigint default 0)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u kasyno.users; n record; p kasyno.sx_pos; pay bigint;
+declare u kasyno.users; r kasyno.sx_rounds; h kasyno.sx_hold; k int; res jsonb;
 begin
   perform kasyno.mp_lock();
-  select * into n from kasyno.sx_now();
-  perform kasyno.sx_auto();
+  r := kasyno.sx_sync();
   u := kasyno.auth(p_token);
-  select * into p from kasyno.sx_pos where user_id = u.id;
-  if not found then perform kasyno.fail('Nie masz akcji (mogła je już sprzedać auto-sprzedaż)'); end if;
-  pay := kasyno.sx_close(p, n.l, n.ts, null);
-  return public.dk_sx_state(p_token, p_since) || jsonb_build_object('sold', jsonb_build_object('amount', p.amount, 'payout', pay));
+  select * into h from kasyno.sx_hold where user_id = u.id;
+  if h.user_id is null then perform kasyno.fail('Nie masz już akcji – był krach albo sprzedała je auto-sprzedaż'); end if;
+  if coalesce(p_part, 1) <= 0 or coalesce(p_part, 1) > 1 then perform kasyno.fail('Nieprawidłowa część akcji'); end if;
+  k := kasyno.sx_tick(r);
+  if k < 0 then
+    delete from kasyno.sx_hold where user_id = u.id;
+    perform kasyno.refund(u.id, h.cost, 'stock', h.tok);
+    return public.dk_sx_state(p_token, p_since) || jsonb_build_object('refunded', h.cost);
+  end if;
+  res := kasyno.sx_sell_at(h, r, k, coalesce(p_part, 1), null);
+  return public.dk_sx_state(p_token, p_since) || jsonb_build_object('sold', res);
 end $$;
 
-/** Zmiana progów auto-sprzedaży otwartej pozycji. */
+/** Zmiana progów auto-sprzedaży. */
 create or replace function public.dk_sx_auto(p_token text default null, p_tp numeric default null, p_sl numeric default null, p_since bigint default 0)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u kasyno.users;
 begin
   perform kasyno.mp_lock();
-  perform kasyno.sx_now();
-  perform kasyno.sx_auto();
+  perform kasyno.sx_sync();
   u := kasyno.auth(p_token);
   if p_tp is not null and (p_tp < 1 or p_tp > 100000) then perform kasyno.fail('Auto-sprzedaż przy zysku: od 1% do 100 000%'); end if;
   if p_sl is not null and (p_sl < 1 or p_sl > 99) then perform kasyno.fail('Auto-sprzedaż przy stracie: od 1% do 99%'); end if;
-  update kasyno.sx_pos set tp = round(p_tp, 2), sl = round(p_sl, 2) where user_id = u.id;
+  update kasyno.sx_hold set tp = round(p_tp, 2), sl = round(p_sl, 2) where user_id = u.id;
   if not found then perform kasyno.fail('Nie masz akcji'); end if;
   return public.dk_sx_state(p_token, p_since);
 end $$;
