@@ -715,6 +715,16 @@
         <div class="onoff-list">${GAMES.map((g) => `<div class="onoff-row"><b>${esc(g.name)}</b>
           <button type="button" class="onoff" data-game="${g.id}" role="switch"></button></div>`).join('')}</div>
       </div>
+      <form id="cpj" class="card" style="max-width:560px;margin-bottom:16px">
+        <h3 style="margin-top:0">Coin Pusher – wspólny jackpot</h3>
+        <div id="cpj-info" class="muted" style="font-size:13px;margin:-4px 0 12px">Ładowanie…</div>
+        <div class="field"><label>Pula teraz<span class="dim">ŻK · tyle wygra najbliższy zwycięzca (plus 1% jego monety)</span></label>
+          <input class="input" type="number" name="pool" min="0" max="10000000" step="0.01"></div>
+        <div class="field"><label>Pula startowa po wygranej<span class="dim">ŻK · od tej kwoty pula rośnie na nowo</span></label>
+          <input class="input" type="number" name="start" min="0" max="10000000" step="0.01"></div>
+        <p class="muted" style="font-size:13px;margin:-4px 0 14px">Pula rośnie sama o 1% każdej wrzuconej monety. Podniesienie puli to dodatkowe żetony od kasyna – gracze widzą nową kwotę od razu.</p>
+        <button class="btn btn-blue" type="submit">Zapisz jackpot</button>
+      </form>
       <form id="st" class="card" style="max-width:560px">
         ${num('startBalance', 'Żetony na start dla nowego konta', 'ŻK')}
         ${num('hourlyBonus', 'Bonus godzinny (stały, bez mnożnika VIP)', 'ŻK · 0 = wyłączony')}
@@ -781,6 +791,22 @@
         toast(`${name}: ${on ? 'wyłączona' : 'włączona'}`, 'ok');
       } catch (ex) { toast(ex.message, 'err'); } finally { b.disabled = false; paint(); }
     }));
+    const cpj = $('#cpj');
+    const cpjPaint = (j) => {
+      cpj.pool.value = (j.pool / 100).toFixed(2); cpj.start.value = (j.start / 100).toFixed(2);
+      $('#cpj-info').innerHTML = `Trafiony ${j.hits} ${j.hits === 1 ? 'raz' : 'razy'}${j.lastAmount ? ` · ostatnio <b>${esc(j.lastUser || '—')}</b> – ${fmt(j.lastAmount)} ŻK, ${ago(j.lastAt)}` : ''}
+        · wpłaty graczy do puli ${fmt(j.fed)} ŻK · wypłacone ${fmt(j.paid)} ŻK`;
+    };
+    api('/admin/coinpush/jackpot', {}).then(cpjPaint).catch((ex) => { $('#cpj-info').textContent = ex.message; });
+    cpj.onsubmit = async (e) => {
+      e.preventDefault();
+      const pool = Number(cpj.pool.value), start = Number(cpj.start.value);
+      if (!(pool >= 0) || !(start >= 0)) { toast('Podaj kwoty w ŻK (0 lub więcej)', 'err'); return; }
+      try {
+        cpjPaint(await api('/admin/coinpush/jackpot', { pool, start }));
+        toast(`Jackpot ustawiony: ${fmt(Math.round(pool * 100))} ŻK`, 'ok');
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
     $('#st').onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target;
