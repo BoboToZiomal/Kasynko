@@ -16,6 +16,7 @@
       <div class="tabs" id="ad-tabs" style="margin-bottom:18px;width:max-content;max-width:100%">
         <button data-t="overview">${I.casino}Przegląd</button>
         <button data-t="users">${I.users}Gracze</button>
+        <button data-t="history">${I.history}Historia</button>
         <button data-t="tx">${I.list}Transakcje</button>
         <button data-t="codes">${I.gift}Kody</button>
         <button data-t="loans">${I.bank}Kredyty</button>
@@ -26,7 +27,7 @@
       tab = t;
       $$('#ad-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.t === t));
       $('#ad-body').innerHTML = '<div class="empty">Ładowanie…</div>';
-      ({ overview, users, tx: transactions, codes, loans, settings })[t]().catch((e) => toast(e.message, 'err'));
+      ({ overview, users, history, tx: transactions, codes, loans, settings })[t]().catch((e) => toast(e.message, 'err'));
     };
     $$('#ad-tabs button').forEach((b) => (b.onclick = () => show(b.dataset.t)));
     show(tab);
@@ -68,6 +69,164 @@
 
   const body = () => $('#ad-body');
   const signed = (c) => `<span class="${c >= 0 ? 'pos' : 'neg'}">${c >= 0 ? '+' : ''}${fmt(c)}</span>`;
+
+  const statBox = (k, v, sub = '') => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
+
+  // ───────── historia graczy ─────────
+  const MONEY = [['adminIn', 'Dał admin'], ['adminOut', 'Zabrał admin', -1], ['tokens', 'Żetony specjalne od admina'], ['start', 'Żetony powitalne'],
+    ['bonus', 'Bonusy (godzinny, dzienny…)'], ['challenge', 'Nagrody za wyzwania'], ['code', 'Kody promocyjne i ukryte kody'],
+    ['loan', 'Kredyty wzięte'], ['repay', 'Kredyty spłacone', -1]];
+  const gifts = (m) => m.start + m.bonus + m.challenge + m.code;
+  const fromAdmin = (m) => m.adminIn - m.adminOut + m.tokens;
+  function sumGames(p, game) {
+    const o = { rounds: 0, bet: 0, payout: 0 };
+    for (const [g, v] of Object.entries(p.games)) if (!game || g === game) { o.rounds += v.rounds; o.bet += v.bet; o.payout += v.payout; }
+    return o;
+  }
+  let ledgerGame = '', ledgerSort = ['result', -1];
+
+  async function history() {
+    const { players } = await api('/admin/ledger');
+    const cols = [['name', 'Gracz'], ['balance', 'Saldo', 1], ['admin', 'Od admina', 1], ['gifts', 'Bonusy, kody, powitalne', 1],
+      ['rounds', 'Rundy', 1], ['bet', 'Postawione', 1], ['payout', 'Wypłacone', 1], ['result', 'Wygrał / przegrał', 1]];
+    body().innerHTML = `
+      <div class="filters" style="margin-bottom:14px">
+        <label class="search">${I.search}<input id="lg-search" placeholder="Szukaj gracza…" autocomplete="off"></label>
+        <select class="select" id="lg-game" style="max-width:260px"><option value="">Wszystkie gry</option>${GAMES.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
+      </div>
+      <div class="stats-grid" id="lg-stats" style="margin-bottom:16px"></div>
+      <div class="table-wrap"><table class="tbl lg-tbl"><thead><tr>
+        ${cols.map(([k, n, num]) => `<th class="${num ? 'num ' : ''}sortable" data-s="${k}">${n}<i></i></th>`).join('')}<th></th>
+      </tr></thead><tbody id="lg-rows"></tbody></table></div>
+      <p class="dim" style="font-size:13px;margin-top:10px"><b>Wygrał / przegrał</b> = wypłaty minus stawki (na plusie = gracz wygrał od kasyna). <b>Od admina</b> = żetony dodane minus zabrane ręcznie przez admina, razem z żetonami specjalnymi.
+        Wybierz grę, żeby zobaczyć wyniki tylko w niej. Kliknij gracza, żeby zobaczyć całą jego historię.</p>`;
+    $('#lg-game').value = ledgerGame;
+    const draw = () => {
+      const q = $('#lg-search').value.trim().toLowerCase();
+      const rows = players.filter((p) => !q || p.username.toLowerCase().includes(q)).map((p) => {
+        const g = sumGames(p, ledgerGame);
+        return { p, name: p.username.toLowerCase(), balance: p.balance, admin: fromAdmin(p.money), gifts: gifts(p.money), ...g, result: g.payout - g.bet };
+      }).filter((r) => !ledgerGame || r.rounds > 0);
+      const [k, dir] = ledgerSort;
+      rows.sort((a, b) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0) * dir);
+      $$('.lg-tbl th[data-s]').forEach((th) => { th.classList.toggle('on', th.dataset.s === k); th.querySelector('i').textContent = th.dataset.s === k ? (dir < 0 ? ' ▼' : ' ▲') : ''; });
+      const all = players.map((p) => p.money);
+      const sum = (f) => all.reduce((s, m) => s + f(m), 0);
+      const gsum = rows.reduce((s, r) => ({ rounds: s.rounds + r.rounds, bet: s.bet + r.bet, result: s.result + r.result }), { rounds: 0, bet: 0, result: 0 });
+      const plus = rows.filter((r) => r.result > 0).length, minus = rows.filter((r) => r.result < 0).length;
+      $('#lg-stats').innerHTML = `
+        ${statBox('Admin dał graczom', coin() + fmt(sum((m) => m.adminIn)), `zabrał ${fmt(sum((m) => m.adminOut))} ŻK${sum((m) => m.tokens) ? ` · żetony specjalne ${fmt(sum((m) => m.tokens))} ŻK` : ''}`)}
+        ${statBox('Bonusy, kody, powitalne', coin() + fmt(sum(gifts)), `w tym wyzwania ${fmt(sum((m) => m.challenge))} ŻK`)}
+        ${statBox(`Gracze razem${ledgerGame ? ' · ' + esc(gameName(ledgerGame)) : ''}`, signed(gsum.result), `${gsum.rounds} rund · postawione ${fmt(gsum.bet)} ŻK`)}
+        ${statBox('Na plusie / na minusie', `<span class="pos">${plus}</span> / <span class="neg">${minus}</span>`, 'graczy')}`;
+      $('#lg-rows').innerHTML = rows.map((r) => `<tr class="lg-row" data-id="${r.p.id}">
+          <td><b>${ava(r.p.username, r.p.av, 'ava-xs')} ${esc(r.p.username)}</b>${r.p.admin ? ' <span class="badge admin">admin</span>' : ''}${r.p.blocked ? ' <span class="badge blocked">zablokowany</span>' : ''}</td>
+          <td class="num">${amt(r.balance)}</td>
+          <td class="num">${r.admin ? signed(r.admin) : '<span class="dim">–</span>'}${r.p.money.adminOut ? `<div class="dim" style="font-size:12px">+${fmt(r.p.money.adminIn)} / −${fmt(r.p.money.adminOut)}</div>` : ''}</td>
+          <td class="num">${r.gifts ? fmt(r.gifts) : '<span class="dim">–</span>'}</td>
+          <td class="num">${r.rounds}</td><td class="num">${fmt(r.bet)}</td><td class="num">${fmt(r.payout)}</td>
+          <td class="num"><b>${signed(r.result)}</b></td>
+          <td><button class="btn btn-sm">${I.history}Historia</button></td></tr>`).join('')
+        || `<tr><td colspan="9" class="empty">${ledgerGame ? 'Nikt jeszcze nie grał w tę grę.' : 'Brak graczy.'}</td></tr>`;
+    };
+    draw();
+    $('#lg-search').oninput = draw;
+    $('#lg-game').onchange = (e) => { ledgerGame = e.target.value; draw(); };
+    $$('.lg-tbl th[data-s]').forEach((th) => (th.onclick = () => {
+      const k = th.dataset.s;
+      ledgerSort = [k, ledgerSort[0] === k ? -ledgerSort[1] : k === 'name' ? 1 : -1];
+      draw();
+    }));
+    $('#lg-rows').onclick = (e) => {
+      const tr = e.target.closest('[data-id]');
+      if (tr) playerHistory(players.find((p) => p.id === +tr.dataset.id), ledgerGame);
+    };
+  }
+
+  async function openHistory(id) {
+    try {
+      const { players } = await api('/admin/ledger');
+      const p = players.find((x) => x.id === id);
+      if (p) playerHistory(p, '');
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
+  function playerHistory(p, game0 = '') {
+    const m = p.money, tot = sumGames(p, '');
+    const games = Object.entries(p.games).map(([g, v]) => ({ g, ...v })).sort((a, b) => b.rounds - a.rounds);
+    const money = MONEY.filter(([k]) => m[k]);
+    openModal({
+      title: `${ava(p.username, p.av, 'ava-sm')} ${esc(p.username)} – pełna historia`, icon: '', wide: 'x',
+      body: `
+        <div class="stats-grid ph-stats" style="margin-bottom:18px">
+          ${statBox('Saldo teraz', coin() + fmt(p.balance), '≈ ' + pln(p.balance))}
+          ${statBox('Wygrał / przegrał w grach', signed(tot.payout - tot.bet), `${tot.rounds} rund · postawione ${fmt(tot.bet)} ŻK`)}
+          ${statBox('Od admina', fromAdmin(m) ? signed(fromAdmin(m)) : '0,00', `dał ${fmt(m.adminIn)} · zabrał ${fmt(m.adminOut)}${m.tokens ? ` · specjalne ${fmt(m.tokens)}` : ''}`)}
+          ${statBox('Bonusy, kody, powitalne', coin() + fmt(gifts(m)), m.loan ? `kredyty: wziął ${fmt(m.loan)} · spłacił ${fmt(m.repay)}` : '')}
+        </div>
+        <div class="label" style="margin-bottom:2px">Wynik w każdej grze</div><div class="dim" style="font-size:12px;margin-bottom:8px">Kliknij grę, żeby zobaczyć tylko jej rundy.</div>
+        <div class="table-wrap" style="background:var(--bg);margin-bottom:18px">${games.length ? `<table class="tbl ph-games"><thead><tr>
+          <th>Gra</th><th class="num">Rundy</th><th class="num">Postawione</th><th class="num">Wypłacone</th><th class="num">Wygrał / przegrał</th>
+          <th class="num">Najw. wygrana</th><th class="num">Najw. strata</th><th class="num">RTP</th><th>Ostatnio</th></tr></thead><tbody>
+          ${games.map((g) => `<tr class="lg-row" data-g="${g.g}"><td><b>${esc(gameName(g.g))}</b></td><td class="num">${g.rounds}</td><td class="num">${fmt(g.bet)}</td><td class="num">${fmt(g.payout)}</td>
+            <td class="num"><b>${signed(g.payout - g.bet)}</b></td><td class="num">${g.best > 0 ? signed(g.best) : '<span class="dim">–</span>'}</td>
+            <td class="num">${g.worst < 0 ? signed(g.worst) : '<span class="dim">–</span>'}</td>
+            <td class="num">${g.bet ? ((g.payout / g.bet) * 100).toFixed(1) + '%' : '–'}</td><td class="muted">${ago(g.last)}</td></tr>`).join('')}
+          <tr class="ph-total"><td><b>Razem</b></td><td class="num"><b>${tot.rounds}</b></td><td class="num"><b>${fmt(tot.bet)}</b></td><td class="num"><b>${fmt(tot.payout)}</b></td>
+            <td class="num"><b>${signed(tot.payout - tot.bet)}</b></td><td></td><td></td><td class="num">${tot.bet ? ((tot.payout / tot.bet) * 100).toFixed(1) + '%' : '–'}</td><td></td></tr>
+          </tbody></table>` : '<div class="empty">Ten gracz jeszcze nie grał.</div>'}</div>
+        <div class="label" style="margin-bottom:8px">Skąd ma żetony</div>
+        <div class="ph-money" style="margin-bottom:18px">${money.length ? money.map(([k, n, sg]) => `<div><span>${n}</span><b class="${sg ? 'neg' : 'pos'}">${sg ? '−' : '+'}${fmt(m[k])} ŻK</b></div>`).join('') : '<div class="dim">Brak wpłat – tylko to, co wygrał.</div>'}</div>
+        <div class="ph-head"><div class="label" style="margin:0">Wszystkie rundy</div>
+          <select class="select" id="ph-game" style="max-width:240px"><option value="">Wszystkie gry</option>${games.map((g) => `<option value="${g.g}">${esc(gameName(g.g))} (${g.rounds})</option>`).join('')}</select></div>
+        <div class="table-wrap" style="background:var(--bg)"><table class="tbl"><thead><tr><th>Kiedy</th><th>Gra</th><th>Wynik</th><th class="num">Stawka</th><th class="num">Wypłata</th><th class="num">Zysk</th></tr></thead>
+          <tbody id="ph-bets"><tr><td colspan="6" class="empty">Ładowanie…</td></tr></tbody></table></div>
+        <button class="btn btn-sm btn-block hidden" id="ph-more" style="margin-top:8px">Pokaż starsze rundy</button>
+        <div class="label" style="margin:18px 0 2px">Wpłaty i korekty salda</div><div class="dim" style="font-size:12px;margin-bottom:8px">Admin, bonusy, kody, kredyty, zwroty.</div>
+        <div class="table-wrap" style="background:var(--bg)"><table class="tbl"><thead><tr><th>Kiedy</th><th>Typ</th><th>Notatka</th><th class="num">Kwota</th><th class="num">Saldo po</th><th>Kto</th></tr></thead>
+          <tbody id="ph-tx"><tr><td colspan="6" class="empty">Ładowanie…</td></tr></tbody></table></div>
+        <button class="btn btn-sm btn-block hidden" id="ph-tx-more" style="margin-top:8px">Pokaż starsze wpisy</button>`,
+      onMount(modal) {
+        let game = game0 && p.games[game0] ? game0 : '', before = null, txBefore = null, busy = false;
+        const sel = $('#ph-game', modal);
+        sel.value = game;
+        const loadBets = async (reset) => {
+          if (busy) return;
+          busy = true;
+          if (reset) { before = null; $('#ph-bets', modal).innerHTML = '<tr><td colspan="6" class="empty">Ładowanie…</td></tr>'; }
+          try {
+            const r = await api('/admin/player-bets', { userId: p.id, game, before });
+            const html = r.bets.map((b) => `<tr><td class="muted" style="white-space:nowrap">${dateTime(b.created_at)}</td><td>${esc(gameName(b.game))}</td><td class="ph-desc">${betDesc(b)}</td>
+              <td class="num">${fmt(b.bet)}</td><td class="num">${fmt(b.payout)}</td><td class="num">${signed(b.payout - b.bet)}</td></tr>`).join('');
+            if (reset) $('#ph-bets', modal).innerHTML = html || '<tr><td colspan="6" class="empty">Brak rund.</td></tr>';
+            else $('#ph-bets', modal).insertAdjacentHTML('beforeend', html);
+            if (r.bets.length) before = r.bets[r.bets.length - 1].id;
+            $('#ph-more', modal).classList.toggle('hidden', !r.more);
+          } catch (e) { toast(e.message, 'err'); } finally { busy = false; }
+        };
+        const loadTx = async () => {
+          try {
+            const r = await api('/admin/player-tx', { userId: p.id, before: txBefore });
+            const html = r.transactions.map((t) => `<tr><td class="muted" style="white-space:nowrap">${dateTime(t.created_at)}</td><td><b>${TX_TYPES[t.type] ?? esc(t.type)}</b>${t.game ? ` <span class="dim">· ${esc(gameName(t.game))}</span>` : ''}</td>
+              <td class="muted">${esc(t.note ?? '')}</td><td class="num">${signed(t.amount)}</td><td class="num">${t.type === 'tokens' ? '<span class="dim">–</span>' : fmt(t.balance_after)}</td><td>${esc(t.admin_name ?? '–')}</td></tr>`).join('');
+            if (txBefore === null) $('#ph-tx', modal).innerHTML = html || '<tr><td colspan="6" class="empty">Brak wpisów.</td></tr>';
+            else $('#ph-tx', modal).insertAdjacentHTML('beforeend', html);
+            if (r.transactions.length) txBefore = r.transactions[r.transactions.length - 1].id;
+            $('#ph-tx-more', modal).classList.toggle('hidden', !r.more);
+          } catch (e) { toast(e.message, 'err'); }
+        };
+        sel.onchange = () => { game = sel.value; loadBets(true); };
+        $$('.ph-games [data-g]', modal).forEach((tr) => (tr.onclick = () => {
+          game = tr.dataset.g; sel.value = game; loadBets(true);
+          sel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }));
+        $('#ph-more', modal).onclick = () => loadBets(false);
+        $('#ph-tx-more', modal).onclick = loadTx;
+        loadBets(true);
+        loadTx();
+      },
+    });
+  }
 
   // ───────── przegląd ─────────
   async function overview() {
@@ -128,6 +287,7 @@
           <td><div class="row-actions">
             ${u.is_approved === false ? `<button class="btn btn-green btn-sm" data-a="approve" data-id="${u.id}">Akceptuj</button>` : ''}
             <button class="btn btn-green btn-sm" data-a="balance" data-id="${u.id}">${I.wallet}Żetony</button>
+            <button class="btn btn-sm" data-a="hist" data-id="${u.id}">${I.history}Historia</button>
             <button class="btn btn-sm" data-a="more" data-id="${u.id}">Więcej</button>
           </div></td></tr>`;
       }).join('') || '<tr><td colspan="7" class="empty">Brak graczy.</td></tr>';
@@ -145,6 +305,7 @@
       const u = list.find((x) => x.id === +b.dataset.id);
       if (b.dataset.a === 'balance') balanceModal(u);
       if (b.dataset.a === 'more') moreModal(u);
+      if (b.dataset.a === 'hist') openHistory(u.id);
       if (b.dataset.a === 'approve') approveUser(u, true).then((ok) => { if (ok) { users(); refreshPendingBadge(); } });
     };
   }
@@ -214,13 +375,14 @@
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">
           <button class="btn btn-sm" data-a="admin" ${self ? 'disabled' : ''}>${I.shield}${u.is_admin ? 'Odbierz admina' : 'Nadaj admina'}</button>
           <button class="btn btn-sm ${u.is_blocked ? '' : 'btn-red'}" data-a="block" ${self ? 'disabled' : ''}>${u.is_blocked ? 'Odblokuj konto' : 'Zablokuj konto'}</button>
+          <button class="btn btn-sm" data-a="hist">${I.history}Pełna historia</button>
           <button class="btn btn-sm" data-a="pass">${I.key}Ustaw nowe hasło</button>
           ${u.av ? '<button class="btn btn-sm" data-a="avatar">Usuń avatar</button>' : ''}
           ${u.is_approved === false ? '<button class="btn btn-green btn-sm" data-a="approve">Akceptuj konto</button>' : ''}
           <button class="btn btn-sm btn-ghost" data-a="delete" ${self || u.is_admin ? 'disabled title="Nie można usunąć administratora"' : ''} style="margin-left:auto;color:#ff8aa2">Usuń konto</button>
         </div>
         <form id="m-pass" class="hidden" style="display:flex;gap:8px;margin-bottom:16px">
-          <input class="input" name="p" type="text" minlength="4" placeholder="Nowe hasło (min. 4 znaki)" required>
+          <input class="input" name="p" type="text" minlength="6" placeholder="Nowe hasło (min. 6 znaków)" required>
           <button class="btn btn-blue" type="submit">Zapisz</button>
         </form>
         <div class="label" style="margin-bottom:8px">Żetony specjalne <span class="dim" style="text-transform:none;font-weight:600">– działają tylko w wybranej grze, wygrane idą na zwykłe saldo</span></div>
@@ -250,6 +412,7 @@
           try { await api(`/admin/users/${u.id}/flags`, { isBlocked: !u.is_blocked }); toast('Zapisano', 'ok'); close(); users(); } catch (e) { toast(e.message, 'err'); }
         };
         modal.querySelector('[data-a="pass"]').onclick = () => $('#m-pass', modal).classList.toggle('hidden');
+        modal.querySelector('[data-a="hist"]').onclick = () => { close(); openHistory(u.id); };
         const avb = modal.querySelector('[data-a="avatar"]');
         if (avb) avb.onclick = async () => {
           if (!confirm(`Usunąć avatar gracza ${u.username}? Dostanie o tym powiadomienie.`)) return;
@@ -319,7 +482,7 @@
       title: 'Dodaj gracza', icon: I.plus,
       body: `<form id="nu"><div class="form-error hidden"></div>
         <div class="field"><label>Nazwa użytkownika</label><input class="input" name="u" required minlength="3" maxlength="20"></div>
-        <div class="field"><label>Hasło</label><input class="input" name="p" type="text" required minlength="4"></div>
+        <div class="field"><label>Hasło <span class="dim">min. 6 znaków</span></label><input class="input" name="p" type="text" required minlength="6"></div>
         <label class="check" style="margin-bottom:14px"><input type="checkbox" name="a"> Administrator</label>
         <button class="btn btn-blue btn-block" type="submit">Utwórz konto</button></form>`,
       onMount(modal, close) {
@@ -544,7 +707,14 @@
     const { settings: s } = await api('/admin/settings');
     const num = (k, label, hint, step = 'any') => `<div class="field"><label>${label}<span class="dim">${hint}</span></label>
       <input class="input" type="number" name="${k}" step="${step}" min="0" value="${s[k]}"></div>`;
+    const offList = () => state.config?.disabledGames || [];
     body().innerHTML = `
+      <div class="card games-onoff" style="max-width:560px;margin-bottom:16px">
+        <h3 style="margin-top:0">Gry – włączanie i wyłączanie</h3>
+        <p class="muted" style="font-size:13px;margin:-4px 0 12px">Działa od razu, bez zapisywania. Wyłączona gra nie przyjmuje nowych stawek, a gracze widzą informację, że jest chwilowo wyłączona. Kto ma trwającą grę (np. odkryte pola w Minach), może ją dokończyć.</p>
+        <div class="onoff-list">${GAMES.map((g) => `<div class="onoff-row"><b>${esc(g.name)}</b>
+          <button type="button" class="onoff" data-game="${g.id}" role="switch"></button></div>`).join('')}</div>
+      </div>
       <form id="st" class="card" style="max-width:560px">
         ${num('startBalance', 'Żetony na start dla nowego konta', 'ŻK')}
         ${num('hourlyBonus', 'Bonus godzinny (stały, bez mnożnika VIP)', 'ŻK · 0 = wyłączony')}
@@ -594,6 +764,23 @@
           }).join('')}</tbody></table></div>
         <button class="btn btn-blue btn-lg" type="submit">Zapisz ustawienia</button>
       </form>`;
+    const paint = () => $$('.onoff').forEach((b) => {
+      const on = !offList().includes(b.dataset.game);
+      b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on));
+      b.textContent = on ? 'Włączona' : 'Wyłączona';
+    });
+    paint();
+    $$('.onoff').forEach((b) => (b.onclick = async () => {
+      const on = !offList().includes(b.dataset.game);
+      const name = GAMES.find((g) => g.id === b.dataset.game)?.name;
+      if (on && !confirm(`Wyłączyć grę „${name}”? Gracze nie będą mogli postawić nowych stawek.`)) return;
+      b.disabled = true;
+      try {
+        const r = await api('/admin/games/toggle', { game: b.dataset.game, enabled: !on });
+        state.config = { ...state.config, disabledGames: r.disabledGames };
+        toast(`${name}: ${on ? 'wyłączona' : 'włączona'}`, 'ok');
+      } catch (ex) { toast(ex.message, 'err'); } finally { b.disabled = false; paint(); }
+    }));
     $('#st').onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target;

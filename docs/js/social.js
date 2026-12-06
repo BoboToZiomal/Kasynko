@@ -78,7 +78,14 @@ const Social = (() => {
     const take = (arr) => { const fresh = arr.filter((m) => m.id > last); if (fresh.length) { last = fresh[fresh.length - 1].id; draw(fresh); if (msgs.length && fresh.some((m) => !m.mine)) Sound.play('click'); } };
     async function load() {
       if (!alive || document.hidden) return;
-      try { const d = await api('/chat/list', { room, after: last }); take(d.messages); } catch { /* ignoruj */ }
+      try {
+        const d = await api('/chat/list', { room, after: last });
+        if (d.locked) {
+          list.innerHTML = `<div class="empty">${state.user ? 'Czat będzie widoczny po akceptacji konta.' : 'Zaloguj się, aby czytać czat.'}</div>`;
+          return;
+        }
+        take(d.messages);
+      } catch { /* ignoruj */ }
     }
     const timer = setInterval(load, 2500);
     load();
@@ -114,7 +121,8 @@ const Social = (() => {
     view.innerHTML = `<h1 class="page-title">${I.trophy}Wyzwania tygodniowe</h1><div id="ch-body"><div class="empty">Ładowanie…</div></div>`;
     try {
       const d = await api('/challenges');
-      $('#ch-body').innerHTML = `
+      const wall = d.locked ? App.loginWall('Ranking wyzwań') : '';
+      $('#ch-body').innerHTML = `${wall}
         <div class="card ch-top"><div><b>Tydzień ${new Date(d.weekStart).toLocaleDateString('pl-PL')} – ${new Date(d.weekEnd - 1).toLocaleDateString('pl-PL')}</b>
           <div class="muted">Koniec za ${left(d.weekEnd - Date.now())}. Po zakończeniu tygodnia nagrody trafiają automatycznie do 3 najlepszych graczy w każdej kategorii. Remis = to samo miejsce i ta sama nagroda (ex aequo).</div></div></div>
         <div class="ch-grid">${d.kinds.map((k) => `<div class="card ch-card">
@@ -263,6 +271,8 @@ const Social = (() => {
     const u = new URLSearchParams(location.hash.split('?')[1] || '').get('u') || state.user?.username;
     view.innerHTML = `<h1 class="page-title">${I.user}Profil gracza</h1><div class="card" id="pl-body"><div class="empty">Ładowanie…</div></div>`;
     if (!u) { $('#pl-body').innerHTML = '<div class="empty">Podaj gracza.</div>'; return; }
+    const wall = App.loginWall('Profil gracza');
+    if (wall) { $('#pl-body').outerHTML = wall; return; }
     try { $('#pl-body').innerHTML = profileHtml(await api('/profile', { username: u })); } catch (e) { $('#pl-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   });
   // klik w nick (czat, ranking, wyzwania) otwiera profil

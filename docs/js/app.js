@@ -207,13 +207,17 @@ const App = (() => {
     [/^\/admin\/users\/(\d+)\/password$/, (m, b) => ['dk_admin_password', { p_user_id: +m[1], p_password: b.password }]],
     [/^\/admin\/transactions(?:\?user=(\d+))?$/, (m) => ['dk_admin_transactions', { p_user_id: m[1] ? +m[1] : null }]],
     [/^\/admin\/bets(?:\?user=(\d+))?$/, (m) => ['dk_admin_bets', { p_user_id: m[1] ? +m[1] : null }]],
+    [/^\/admin\/ledger$/, () => ['dk_admin_ledger', {}]],
+    [/^\/admin\/player-bets$/, (m, b) => ['dk_admin_player_bets', { p_user_id: b.userId, p_game: b.game || null, p_before: b.before ?? null }]],
+    [/^\/admin\/player-tx$/, (m, b) => ['dk_admin_player_tx', { p_user_id: b.userId, p_before: b.before ?? null }]],
     [/^\/admin\/settings$/, (m, b) => ['dk_admin_settings', { p_settings: b?.settings ?? null }]],
+    [/^\/admin\/games\/toggle$/, (m, b) => ['dk_admin_game_toggle', { p_game: b.game, p_enabled: !!b.enabled }]],
   ];
 
   // Odczyty można bezpiecznie powtórzyć po chwilowym błędzie sieci lub serwera.
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
-  const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state',
+  const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
     'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -279,7 +283,7 @@ const App = (() => {
     const root = $('#modal-root');
     const back = document.createElement('div');
     back.className = 'modal-back';
-    back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" style="${wide ? 'max-width:620px' : ''}">
+    back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" style="${wide === 'x' ? 'max-width:1060px' : wide ? 'max-width:620px' : ''}">
       <div class="modal-head">${icon}<span>${title}</span><button class="icon-btn close" aria-label="Zamknij">${I.close}</button></div>
       ${hero ? `<div class="modal-hero">${logo()}</div>` : ''}
       <div class="modal-body">${body}</div></div>`;
@@ -309,7 +313,7 @@ const App = (() => {
           <div class="field"><label for="a-user">Nazwa użytkownika</label>
             <input class="input" id="a-user" name="username" autocomplete="username" required minlength="3" maxlength="20"></div>
           <div class="field"><label for="a-pass">Hasło</label>
-            <input class="input" id="a-pass" name="password" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="4"></div>
+            <input class="input" id="a-pass" name="password" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="${mode === 'login' ? 1 : 6}"></div>
           <button class="btn btn-blue btn-block btn-lg" type="submit">${mode === 'login' ? 'Zaloguj się' : 'Załóż konto'}</button>
           <p class="form-note">${mode === 'login'
             ? 'Nie pamiętasz hasła? Administrator może je zresetować.'
@@ -452,7 +456,7 @@ const App = (() => {
       title: 'Zmień hasło', icon: I.key,
       body: `<form id="pw-form"><div class="form-error hidden"></div>
         <div class="field"><label>Obecne hasło</label><input class="input" type="password" name="old" autocomplete="current-password" required></div>
-        <div class="field"><label>Nowe hasło</label><input class="input" type="password" name="new" autocomplete="new-password" minlength="4" required></div>
+        <div class="field"><label>Nowe hasło</label><input class="input" type="password" name="new" autocomplete="new-password" minlength="6" required placeholder="min. 6 znaków"></div>
         <button class="btn btn-blue btn-block" type="submit">Zapisz</button></form>`,
       onMount(modal, close) {
         $('#pw-form', modal).onsubmit = async (e) => {
@@ -639,10 +643,26 @@ const App = (() => {
     { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
   ];
   const gameName = (id) => GAMES.find((g) => g.id === id)?.name ?? id;
+  const gameOff = (id) => (state.config?.disabledGames || []).includes(id);
+  /** Ranking, profile i czat widzą tylko zalogowani (i zaakceptowani) gracze. Zwraca HTML zasłony albo ''. */
+  function loginWall(what) {
+    const u = state.user;
+    if (u && u.approved !== false) return '';
+    return `<div class="card login-wall">${I.lock || I.shield}<h3>${u ? `${what} – dostępne po akceptacji konta` : `Zaloguj się, aby zobaczyć ${what.toLowerCase()}`}</h3>
+      <p class="muted">${u ? 'Administrator musi jeszcze zaakceptować Twoje konto.' : 'Kasyno jest tylko dla znajomych – nicki, salda i wyniki graczy widać po zalogowaniu.'}</p>
+      ${u ? '' : '<div class="lw-btns"><button class="btn btn-blue btn-lg" data-auth="login">Zaloguj się</button><button class="btn btn-ghost btn-lg" data-auth="register">Załóż konto</button></div>'}</div>`;
+  }
+  // przyciski logowania / odświeżania bez wbudowanych onclick (blokuje je zabezpieczenie CSP)
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-auth]');
+    if (a) { e.preventDefault(); authModal(a.dataset.auth); return; }
+    if (e.target.closest('[data-reload]')) location.reload();
+  });
 
   function gameTile(g) {
     const players = state.lobby?.perGame?.[g.id]?.players ?? 0;
-    return `<a class="tile" href="#/${g.id}" data-game="${g.id}">
+    const off = gameOff(g.id);
+    return `<a class="tile${off ? ' off' : ''}" href="#/${g.id}" data-game="${g.id}">${off ? '<span class="tile-off">Wyłączona</span>' : ''}
       <div class="tile-art" style="--tile-bg:${g.bg}">
         <div class="t-badge">${logoSvg()}</div>
         <div class="illu">${g.art()}</div>
@@ -810,7 +830,23 @@ const App = (() => {
     window.scrollTo(0, 0);
     view.classList.remove('view-in'); void view.offsetWidth; view.classList.add('view-in');   // płynne wejście podstrony
     (routes[state.route])(view);
+    if (gameOff(state.route)) {
+      view.insertAdjacentHTML('afterbegin', `<div class="notice game-off-note">${I.shield}<div><b>Ta gra jest chwilowo wyłączona przez administratora.</b>
+        Nie można postawić nowej stawki – jeśli masz trwającą grę, możesz ją dokończyć.</div></div>`);
+    }
     tokenPill();
+    refreshConfig();
+  }
+  // co minutę (przy zmianie strony) pobieramy ustawienia – np. włączone / wyłączone gry
+  let configAt = Date.now();
+  function refreshConfig() {
+    if (Date.now() - configAt < 60000 || !configured()) return;
+    configAt = Date.now();
+    api('/config').then((c) => {
+      const changed = JSON.stringify(c.disabledGames || []) !== JSON.stringify(state.config?.disabledGames || []);
+      state.config = c;
+      if (changed) render();
+    }).catch(() => {});
   }
 
   // ───────────────────────── strona główna ─────────────────────────
@@ -964,7 +1000,8 @@ const App = (() => {
       drawGames();
       drawRecent();
       const t = $('#wins-track');
-      if (t) {
+      if (loginWall('x')) $('.wins-strip', view)?.remove();
+      else if (t) {
         t.innerHTML = L.wins.length ? L.wins.map((w) => `
           <div class="win-card">${gameThumb(w.game)}
             <div style="min-width:0"><div class="who">${esc(w.username)} wygrał(a)</div>
@@ -1065,6 +1102,8 @@ const App = (() => {
         <button data-t="richest">Najbogatsi</button>
       </div>
       <div id="lb-body"><div class="empty">Ładowanie…</div></div>`;
+    const wall = loginWall('Ranking');
+    if (wall) { $('#lb-tabs').remove(); $('#lb-body').innerHTML = wall; return; }
     let data = null;
     let tab = 'biggestWins';
     const draw = () => {
@@ -1258,7 +1297,7 @@ const App = (() => {
       renderChrome();
       $('.top-actions')?.remove();
       $('#view').innerHTML = `<div class="card"><h3>Nie udało się połączyć z bazą danych</h3><p class="muted">${esc(e.message)}</p>
-        <button class="btn btn-blue" onclick="location.reload()">Spróbuj ponownie</button></div>`;
+        <button class="btn btn-blue" data-reload>Spróbuj ponownie</button></div>`;
       return;
     }
     window.addEventListener('hashchange', render);
@@ -1268,6 +1307,6 @@ const App = (() => {
   return {
     state, I, api, toast, openModal, authModal, walletModal, setUser, showBalance, requireLogin,
     route, onLeave, render, start, coin, logoSvg, fmt, amt, pln, esc, ago, dateTime, $, $$,
-    GAMES, gameName, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut,
+    GAMES, gameName, gameOff, loginWall, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut,
   };
 })();

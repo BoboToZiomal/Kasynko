@@ -2,6 +2,9 @@
 <html lang="pl">
 <head>
   <meta charset="utf-8">
+  <!-- Zabezpieczenie (CSP): strona wczytuje tylko własne skrypty i łączy się tylko ze swoją bazą Supabase -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Diabełskie Kasyno</title>
   <meta name="description" content="Diabełskie Kasyno – prywatne kasyno dla znajomych na żetony kalcyjne">
@@ -10,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=50">
+  <link rel="stylesheet" href="css/style.css?v=52">
 </head>
 <body>
   <div class="app">
@@ -35,28 +38,18 @@
   <div id="modal-root"></div>
 
   <!-- ?v= wymusza pobranie nowej wersji po aktualizacji (zwiększaj przy zmianach) -->
-  <script src="config.js?v=50"></script>
-  <script src="js/sound.js?v=50"></script>
-  <script src="js/app.js?v=50"></script>
-  <script src="js/games.js?v=50"></script>
-  <script src="js/live.js?v=50"></script>
-  <script src="js/zule.js?v=50"></script>
-  <script src="js/nvp.js?v=50"></script>
-  <script src="js/credit.js?v=50"></script>
-  <script src="js/admin.js?v=50"></script>
-  <script src="js/fair.js?v=50"></script>
-  <script src="js/social.js?v=50"></script>
-  <script src="js/hidden.js?v=50"></script>
-  <script>
-    // Gdyby skrypt się nie wczytał albo rzucił błędem – pokaż komunikat zamiast pustej strony.
-    function dkFail(msg) {
-      var v = document.getElementById('view');
-      if (v && !v.dataset.ok) v.innerHTML = '<div class="card"><h3>Strona nie uruchomiła się poprawnie</h3><p class="muted">' +
-        String(msg).replace(/</g, '&lt;') + '</p><button class="btn btn-blue" onclick="location.reload(true)">Odśwież stronę</button></div>';
-    }
-    window.addEventListener('error', function (e) { dkFail(e.message || 'Błąd wczytywania pliku'); });
-    try { App.start().then(function () { document.getElementById('view').dataset.ok = '1'; }, function (e) { dkFail(e && e.message); }); }
-    catch (e) { dkFail(e && e.message ? e.message : 'Nie wczytano skryptów strony. Odśwież stronę (⌘⇧R).'); }
-  </script>
+  <script src="config.js?v=52"></script>
+  <script src="js/sound.js?v=52"></script>
+  <script src="js/app.js?v=52"></script>
+  <script src="js/games.js?v=52"></script>
+  <script src="js/live.js?v=52"></script>
+  <script src="js/zule.js?v=52"></script>
+  <script src="js/nvp.js?v=52"></script>
+  <script src="js/credit.js?v=52"></script>
+  <script src="js/admin.js?v=52"></script>
+  <script src="js/fair.js?v=52"></script>
+  <script src="js/social.js?v=52"></script>
+  <script src="js/hidden.js?v=52"></script>
+  <script src="js/boot.js?v=52"></script>
 </body>
 </html>
