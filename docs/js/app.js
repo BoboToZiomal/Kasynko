@@ -177,6 +177,10 @@ const App = (() => {
     [/^\/live\/stock\/buy$/, (m, b) => ['dk_sx_buy', { p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
     [/^\/live\/stock\/sell$/, (m, b) => ['dk_sx_sell', { p_part: b?.part ?? 1, p_since: b?.since ?? 0 }]],
     [/^\/live\/stock\/auto$/, (m, b) => ['dk_sx_auto', { p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
+    [/^\/live\/stock24$/, (m, b) => ['dk_s24_state', { p_since: b?.since ?? 0 }]],
+    [/^\/live\/stock24\/buy$/, (m, b) => ['dk_s24_buy', { p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
+    [/^\/live\/stock24\/sell$/, (m, b) => ['dk_s24_sell', { p_since: b?.since ?? 0 }]],
+    [/^\/live\/stock24\/auto$/, (m, b) => ['dk_s24_auto', { p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
     [/^\/live\/crash$/, () => ['dk_cr_state', {}]],
     [/^\/live\/crash\/bet$/, (m, b) => ['dk_cr_bet', { p_amount: b.amount, p_auto: b.auto ?? null }]],
     [/^\/live\/crash\/cashout$/, () => ['dk_cr_cashout', {}]],
@@ -630,6 +634,7 @@ const App = (() => {
   const GAMES = [
     { id: 'crash', name: 'Crash', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
     { id: 'stock', name: 'Giełda', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#22c55e 0%,#0f766e 50%,#0b2a3a 100%)', art: stockArt, icon: 'chart' },
+    { id: 'stock24', name: 'Giełda 24/7', sub: 'Na żywo · bez krachu', cat: 'random', bg: 'linear-gradient(165deg,#38bdf8 0%,#1d4ed8 50%,#0b1a3a 100%)', art: stockArt, icon: 'chart' },
     { id: 'mines', name: 'Miny', sub: 'Kryształy i bomby', cat: 'random', bg: 'linear-gradient(165deg,#2ec4b6 0%,#13808a 55%,#0b3f4e 100%)', art: minesArt, icon: 'bomb' },
     { id: 'tower', name: 'Wieża', sub: 'Diabelska wspinaczka', cat: 'random', bg: 'linear-gradient(165deg,#a78bfa 0%,#6d28d9 55%,#2e1065 100%)', art: towerArt, icon: 'tower' },
     { id: 'live_roulette', name: 'Ruletka Live', sub: 'Na żywo · z innymi', cat: 'table', bg: 'linear-gradient(165deg,#ff8a3d 0%,#e0234e 50%,#6b0d3a 100%)', art: wheelArt, icon: 'roulette' },
@@ -1144,7 +1149,7 @@ const App = (() => {
     if (b.game === 'blackjack' || b.game === 'live_blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
     if (b.game === 'mines') return `${d.mines} ${d.mines === 1 ? 'mina' : d.mines < 5 ? 'miny' : 'min'} · ${d.safe} ${d.safe === 1 ? 'kryształ' : d.safe > 1 && d.safe < 5 ? 'kryształy' : 'kryształów'}${d.hit !== null && d.hit !== undefined ? ' · trafiona bomba' : ''}`;
     if (b.game === 'tower') return `${esc(Games.TOWER_DIFFS[d.difficulty]?.name ?? d.difficulty)} · piętro ${d.level}/9${b.payout === 0 ? ' · czaszka' : ''}`;
-    if (b.game === 'stock') {
+    if (b.game === 'stock' || b.game === 'stock24') {
       if (d.crashTick !== undefined) return d.cashout ? 'Sprzedaż przy ' + Number(d.cashout).toFixed(2) + '×' : 'Krach przed sprzedażą';
       const n = (v) => Number(v).toFixed(2).replace('.', ',');
       if (d.round !== undefined) {

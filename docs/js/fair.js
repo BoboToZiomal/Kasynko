@@ -75,10 +75,21 @@ const Fair = (() => {
           if (i === 450 || g * (r + 1n) > 100000000000000000n) { crash = i; break; }
           const a = await rng(2001), j = await rng(10);
           const s = (a - 1000) * (j === 0 ? 3 : 1);
-          pr = (pr * (100000000n + h) / 100000000n) * BigInt(1000000 + 15 * s) / 1000000n;
+          pr = pr * BigInt(1000000 + 25 * s) / 1000000n;
           path.push(Number(pr));
         }
         return { stockPath: path, stockCrash: crash };
+      }
+      case 'stock24': {                                    // jak kasyno.s24_gen: 150 ticków odcinka (60 s)
+        let pr = 100000000n;
+        const path = [Number(pr)];
+        for (let k = 1; k <= 150; k++) {
+          const a = await rng(2001), j = await rng(10);
+          const s = (a - 1000) * (j === 0 ? 3 : 1);
+          pr = pr * BigInt(1000000 + 8 * s) / 1000000n;
+          path.push(Number(pr));
+        }
+        return { segPath: path };
       }
       case 'blackjack': case 'live_blackjack': {
         const s = await shoe(rng);
@@ -95,7 +106,7 @@ if (typeof App !== 'undefined') (() => {
   const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
   const GAMES = {
     roulette: 'Ruletka', live_roulette: 'Ruletka Live', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
-    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda',
+    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7',
   };
   const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty' };
 
@@ -112,6 +123,11 @@ if (typeof App !== 'undefined') (() => {
       return `Krach po <b>${(r.stockCrash * 0.4).toFixed(1).replace('.', ',')} s</b> (tick ${r.stockCrash}) – ostatni kurs przed krachem <b>${pr(P[P.length - 1])}</b>, najwyżej <b>${pr(Math.max(...P))}</b>, najniżej <b>${pr(Math.min(...P))}</b> (start = 100)
         <div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word">Kurs w kolejnych tickach co 0,4 s: ${P.map(pr).join(' ')} · potem KRACH</div>`;
     }
+    if ('segPath' in r) {
+      const P = r.segPath, rel = (v) => (v / 1e8).toFixed(4).replace('.', ','), ch = (P[150] / P[0] - 1) * 100;
+      return `Kurs w tym odcinku (60 s) zmienił się o <b>${ch >= 0 ? '+' : '−'}${Math.abs(ch).toFixed(2).replace('.', ',')}%</b> · najniżej <b>${rel(Math.min(...P))}</b>, najwyżej <b>${rel(Math.max(...P))}</b> (kurs na początku odcinka = 1)
+        <div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word">Kurs względny w kolejnych tickach co 0,4 s: ${P.slice(0, 150).map(rel).join(' ')} · następny odcinek startuje od ${rel(P[150])}</div>`;
+    }
     if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
     return '';
   }
@@ -123,7 +139,7 @@ if (typeof App !== 'undefined') (() => {
         <p class="muted">Każdy wynik powstaje z <b>tajnego ziarna serwera</b>, Twojego <b>ziarna gracza</b> i <b>numeru zakładu (nonce)</b>.
         Zanim zagrasz, widzisz <b>hash</b> (odcisk SHA-256) ziarna serwera – serwer nie może go już zmienić, bo hash przestałby pasować.
         Gdy klikniesz „Zmień ziarno”, poprzednie ziarno zostaje ujawnione: sprawdzisz, że pasuje do hasha, i powtórzysz każdy wynik poniżej.
-        W grach na żywo (Ruletka Live, Crash, Blackjack Live, Diabelska Giełda) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.</p></div>
+        W grach na żywo (Ruletka Live, Crash, Blackjack Live, Diabelska Giełda, Giełda 24/7) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.</p></div>
       <div class="fair-grid">
         <div class="card" id="fair-mine">${state.user ? '<div class="empty">Ładowanie…</div>' : `<p class="muted">Zaloguj się, aby zobaczyć swoje ziarna.</p><button class="btn btn-green" id="fair-login">Zaloguj się</button>`}</div>
         <form class="card" id="fair-check"><h3>${I.dice}Sprawdź wynik</h3>
@@ -145,7 +161,7 @@ if (typeof App !== 'undefined') (() => {
       if (game.value === 'live_roulette') $('#fc-client').value = 'live_roulette';
       if (game.value === 'crash') $('#fc-client').value = 'crash';
       if (game.value === 'live_blackjack') $('#fc-client').value = 'live_blackjack';
-      if (game.value === 'stock') $('#fc-client').value = 'stock';
+      if (game.value === 'stock' || game.value === 'stock24') $('#fc-client').value = game.value;
     };
     game.onchange = setParam;
     // dane z historii gier
