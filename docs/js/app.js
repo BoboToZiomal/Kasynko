@@ -350,6 +350,41 @@ const App = (() => {
     });
   }
 
+  /** Dla gości: to kasyno bez pieniędzy. Pokazywane raz na wizytę (sesję przeglądarki). */
+  function welcomeModal() {
+    openModal({
+      title: 'Witaj w Diabełskim Kasynie', hero: true,
+      body: `<div class="welcome">
+        <p class="welcome-lead">To <b>kasyno bez pieniędzy</b> – prywatna zabawa dla znajomych. Gra się wyłącznie o żetony kalcyjne (ŻK).</p>
+        <ul class="welcome-list">
+          <li>${I.wallet}<span><b>Nie wpłacasz pieniędzy</b> – żetonów nie da się kupić.</span></li>
+          <li>${I.bank}<span><b>Nic nie wypłacasz</b> – żetonów nie da się wymienić na pieniądze ani nagrody.</span></li>
+          <li>${I.gift}<span><b>Żetony są darmowe</b> – dostajesz je na start, z bonusów i od administratora.</span></li>
+          <li>${I.heart}<span>Graj dla zabawy. Wyniki losuje serwer, a na dłuższą metę kasyno zawsze wygrywa.</span></li>
+        </ul>
+        <div class="welcome-btns">
+          <button class="btn btn-blue btn-lg" data-w="login">Zaloguj się</button>
+          ${state.config?.registrationOpen !== false ? '<button class="btn btn-ghost btn-lg" data-w="register">Załóż konto</button>' : ''}
+        </div>
+        <button class="btn btn-ghost btn-block" data-w="close">Rozumiem, rozejrzę się</button>
+      </div>`,
+      onMount(modal, close) {
+        $$('[data-w]', modal).forEach((b) => (b.onclick = () => {
+          close();
+          if (b.dataset.w !== 'close') authModal(b.dataset.w);
+        }));
+      },
+    });
+  }
+  function maybeWelcome() {
+    if (state.user) return;
+    try {
+      if (sessionStorage.getItem('dk.welcome')) return;
+      sessionStorage.setItem('dk.welcome', '1');
+    } catch { /* prywatne okno – pokaż i tak */ }
+    welcomeModal();
+  }
+
   function walletModal() {
     if (!state.user) return authModal();
     const u = state.user;
@@ -913,6 +948,8 @@ const App = (() => {
   function homeView(view) {
     const u = state.user;
     view.innerHTML = `
+      ${u ? '' : `<div class="guest-note">${I.shield}<div><b>Kasyno bez pieniędzy.</b> Gra się tylko o darmowe żetony – nie da się ich kupić ani wypłacić.</div>
+        <button class="btn btn-ghost btn-sm" id="guest-more">Więcej</button></div>`}
       <section class="hero" id="hero">
         <div class="hero-track">${SLIDES.map((s) => `
           <div class="slide" style="--slide-bg:${s.bg}">
@@ -997,6 +1034,7 @@ const App = (() => {
       $$('#g-tabs button').forEach((x) => x.classList.toggle('active', x === b));
       drawGames();
     }));
+    $('#guest-more', view)?.addEventListener('click', welcomeModal);
     $('#random-game').onclick = () => { location.hash = '#/' + GAMES[Math.floor(Math.random() * GAMES.length)].id; };
 
     // ostatnio grane (tylko zalogowani)
@@ -1470,6 +1508,7 @@ const App = (() => {
     }
     window.addEventListener('hashchange', render);
     render();
+    maybeWelcome();
   }
 
   return {
