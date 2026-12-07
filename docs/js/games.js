@@ -459,6 +459,82 @@ const Games = (() => {
     }).join(''));
   }
 
+  // ───────────────────────── PRESETY RULETKI ─────────────────────────
+  /** Gotowe zakłady „z toru” (w żetonach – mnożone przez wybraną wartość żetonu). */
+  const ROULETTE_PRESETS = [
+    { id: 'voisins', name: 'Sąsiedzi zera', desc: '17 numerów wokół zera na kole · 9 żetonów',
+      units: { 'trio:0-2-3': 2, 'split:4-7': 1, 'split:12-15': 1, 'split:18-21': 1, 'split:19-22': 1, 'split:32-35': 1, 'corner:25-26-28-29': 2 } },
+    { id: 'tiers', name: 'Trzecia część koła', desc: '12 numerów naprzeciw zera · 6 żetonów',
+      units: { 'split:5-8': 1, 'split:10-11': 1, 'split:13-16': 1, 'split:23-24': 1, 'split:27-30': 1, 'split:33-36': 1 } },
+    { id: 'orphelins', name: 'Sieroty', desc: '8 numerów z boków koła · 5 żetonów',
+      units: { 'straight:1': 1, 'split:6-9': 1, 'split:14-17': 1, 'split:17-20': 1, 'split:31-34': 1 } },
+    { id: 'zero', name: 'Gra zero', desc: '7 numerów najbliżej zera · 4 żetony',
+      units: { 'split:0-3': 1, 'split:12-15': 1, 'straight:26': 1, 'split:32-35': 1 } },
+  ];
+  let ownPresets = null, ownPresetsFor = null;   // zapisane presety gracza (wspólne dla obu ruletek)
+  /**
+   * Panel presetów: gotowe zakłady z toru + własne układy (zapisywane w bazie).
+   * opts.getBets() → Map pole → setne ŻK (obecny układ gracza), opts.apply(Map) dokłada żetony, opts.chip() → wartość żetonu.
+   */
+  function presetPanel(host, opts) {
+    host.innerHTML = `<div class="field" style="margin:0"><label><span>Presety</span><button type="button" class="link-btn" data-ps="save">+ Zapisz układ</button></label>
+      <div class="presets" data-ps="list"></div></div>`;
+    const list = $('[data-ps="list"]', host);
+    const draw = () => {
+      list.innerHTML = ROULETTE_PRESETS.map((p) => `<button type="button" class="preset" data-b="${p.id}" title="${p.desc}">${p.name}</button>`).join('')
+        + (ownPresets || []).map((p, i) => `<span class="preset own"><button type="button" data-o="${i}" title="Postaw zapisany układ (${fmt(p.total)} ŻK)">${esc(p.name)} <small>${shortAmt(p.total)}</small></button>`
+          + `<button type="button" class="x" data-del="${i}" title="Usuń preset" aria-label="Usuń preset ${esc(p.name)}">×</button></span>`).join('');
+    };
+    draw();
+    if (!state.user) ownPresets = null;
+    else if (ownPresets === null || ownPresetsFor !== state.user.username) {
+      ownPresets = []; ownPresetsFor = state.user.username;
+      api('/roulette/presets').then((r) => { ownPresets = r.presets; if (host.isConnected) draw(); }).catch(() => {});
+    }
+    list.addEventListener('click', async (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.b) {
+        const p = ROULETTE_PRESETS.find((x) => x.id === b.dataset.b), c = opts.chip();
+        opts.apply(new Map(Object.entries(p.units).map(([k, u]) => [k, u * c])), p.name);
+      } else if (b.dataset.o !== undefined) {
+        const p = ownPresets[+b.dataset.o];
+        if (p) opts.apply(new Map(Object.entries(p.bets).map(([k, v]) => [k, Number(v)])), p.name);
+      } else if (b.dataset.del !== undefined) {
+        if (!b.classList.contains('sure')) {                 // pierwsze kliknięcie – potwierdzenie
+          b.classList.add('sure'); b.textContent = 'Usuń?';
+          setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = '×'; } }, 2500);
+          return;
+        }
+        const p = ownPresets[+b.dataset.del];
+        try { ownPresets = (await api('/roulette/presets/delete', { name: p.name })).presets; draw(); toast(`Usunięto preset „${p.name}”`, 'ok'); }
+        catch (err) { toast(err.message, 'err'); }
+      }
+    });
+    $('[data-ps="save"]', host).onclick = () => {
+      if (!requireLogin()) return;
+      const bets = opts.getBets();
+      const total = [...bets.values()].reduce((a, v) => a + v, 0);
+      if (!total) return toast('Najpierw postaw żetony na stole – zapiszesz ich układ', 'err');
+      App.openModal({
+        title: 'Zapisz układ jako preset', icon: I.roulette,
+        body: `<p class="muted" style="margin-top:0">Zapisujesz ${bets.size} ${bets.size === 1 ? 'pole' : bets.size < 5 ? 'pola' : 'pól'} za łącznie <b>${fmt(total)} ŻK</b>.
+          Preset postawi dokładnie te kwoty. Ta sama nazwa nadpisze stary preset.</p>
+          <form id="ps-form"><div class="field"><label for="ps-name">Nazwa</label><input class="input" id="ps-name" maxlength="24" required placeholder="np. Moje szczęśliwe"></div>
+          <button class="btn btn-green btn-block" type="submit">Zapisz preset</button></form>`,
+        onMount(m, close) {
+          $('#ps-form', m).onsubmit = async (ev) => {
+            ev.preventDefault();
+            try {
+              ownPresets = (await api('/roulette/presets/save', { name: $('#ps-name', m).value, bets: Object.fromEntries(bets) })).presets;
+              close(); draw(); toast('Preset zapisany', 'ok');
+            } catch (err) { toast(err.message, 'err'); }
+          };
+        },
+      });
+    };
+  }
+
   route('roulette', (view) => {
     view.innerHTML = `
       <div class="game-shell">
@@ -472,6 +548,7 @@ const Games = (() => {
             <button class="btn btn-sm" id="r-double">2×</button>
             <button class="btn btn-sm" id="r-clear">Wyczyść</button>
           </div>
+          <div id="r-presets"></div>
           <button class="btn btn-green btn-lg btn-block" id="r-spin">${I.roulette}Zakręć</button>
           <div class="dim r-help">
             <b>Jak stawiać żetony:</b>
@@ -600,6 +677,20 @@ const Games = (() => {
       if (v > 0) bets.set(k, v); else bets.delete(k);
       drawBets();
     };
+    presetPanel($('#r-presets'), {
+      chip: () => chip,
+      getBets: () => new Map(bets),
+      apply(map, name) {
+        if (spinning) return;
+        const sum = [...map.values()].reduce((a, v) => a + v, 0);
+        if (sum > room()) return tooMuch();
+        clearWin();
+        for (const [k, v] of map) { bets.set(k, (bets.get(k) || 0) + v); historyStack.push([k, v]); }
+        Sound.play('chip');
+        drawBets();
+        toast(`Postawiono: ${name} (${fmt(sum)} ŻK)`, 'ok');
+      },
+    });
     $('#r-clear').onclick = () => { if (!spinning) { bets.clear(); historyStack.length = 0; clearWin(); drawBets(); } };
     $('#r-double').onclick = () => {
       if (spinning || !bets.size) return;
@@ -1695,7 +1786,7 @@ const Games = (() => {
     }
   });
 
-  return { PLINKO_RISKS, plinkoLabel, longPress,
+  return { PLINKO_RISKS, presetPanel, ROULETTE_PRESETS, plinkoLabel, longPress,
     symbolHtml, rouletteDetails, TOWER_DIFFS,
     // wspólne elementy dla gier wieloosobowych (live.js)
     createWheel, boardHtml, buildHotspots, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,

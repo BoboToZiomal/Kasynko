@@ -109,6 +109,15 @@ create table if not exists kasyno.mines_games (
   updated_at  timestamptz not null default now()
 );
 
+-- Zapisane układy żetonów w ruletce (presety gracza).
+create table if not exists kasyno.roulette_presets (
+  user_id     bigint not null references kasyno.users(id) on delete cascade,
+  name        text not null,
+  bets        jsonb not null,            -- { "straight:17": 100, "split:0-3": 50, "red:": 200 } (setne ŻK)
+  created_at  timestamptz not null default now(),
+  primary key (user_id, name)
+);
+
 create table if not exists kasyno.cross_games (
   user_id     bigint primary key references kasyno.users(id) on delete cascade,
   bet         bigint not null,
@@ -575,6 +584,7 @@ alter table kasyno.mbj_seats enable row level security;
 alter table kasyno.mines_games enable row level security;
 alter table kasyno.tower_games enable row level security;
 alter table kasyno.cross_games enable row level security;
+alter table kasyno.roulette_presets enable row level security;
 
 -- Usuwamy stare wersje funkcji API (pozwala bezpiecznie zmieniać ich parametry).
 do $$ declare r record; begin
@@ -1300,6 +1310,60 @@ begin
     jsonb_build_object('roll', roll, 'target', t, 'mode', p_mode, 'multiplier', mult));
   return jsonb_build_object('roll', roll, 'target', t, 'mode', p_mode, 'chance', chance, 'multiplier', mult,
     'won', won, 'payout', payout, 'bet', bet, 'user', kasyno.user_json(u.id));
+end $$;
+
+-- ═══════════════════════════ RULETKA: presety gracza ═══════════════════════════
+-- Gracz zapisuje układ żetonów pod nazwą (do 12 presetów) i stawia go potem jednym kliknięciem –
+-- w zwykłej ruletce i w ruletce na żywo. Tu tylko przechowywanie; same zakłady sprawdza gra przy obstawianiu.
+create or replace function kasyno.rpreset_list(p_uid bigint) returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('name', name, 'bets', bets,
+           'total', (select sum(v::bigint) from jsonb_each_text(bets) e(k, v))) order by created_at), '[]'::jsonb)
+  from kasyno.roulette_presets where user_id = p_uid
+$$;
+
+create or replace function public.dk_rpreset_list(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token);
+begin
+  return jsonb_build_object('presets', kasyno.rpreset_list(u.id));
+end $$;
+
+create or replace function public.dk_rpreset_save(p_token text default null, p_name text default null, p_bets jsonb default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); nm text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
+        e record; n int := 0; clean jsonb := '{}';
+begin
+  if char_length(nm) < 1 or char_length(nm) > 24 then perform kasyno.fail('Nazwa presetu: od 1 do 24 znaków'); end if;
+  if p_bets is null or jsonb_typeof(p_bets) <> 'object' then perform kasyno.fail('Najpierw postaw żetony na stole'); end if;
+  for e in select key, value from jsonb_each(p_bets) loop
+    n := n + 1;
+    if n > 160 then perform kasyno.fail('Za dużo pól w presecie'); end if;
+    if e.key !~ '^(straight:([0-9]|[12][0-9]|3[0-6])|(split|street|trio|corner|basket|line):[0-9]{1,2}(-[0-9]{1,2}){1,5}|(column|dozen):[123]|(red|black|odd|even|low|high):)$' then
+      perform kasyno.fail('Nieprawidłowe pole w presecie');
+    end if;
+    if jsonb_typeof(e.value) <> 'number' or (e.value #>> '{}')::numeric <> floor((e.value #>> '{}')::numeric)
+       or (e.value #>> '{}')::numeric <= 0 or (e.value #>> '{}')::numeric > 100000000 then
+      perform kasyno.fail('Nieprawidłowa kwota w presecie');
+    end if;
+    clean := clean || jsonb_build_object(e.key, (e.value #>> '{}')::bigint);
+  end loop;
+  if n = 0 then perform kasyno.fail('Najpierw postaw żetony na stole'); end if;
+  if not exists (select 1 from kasyno.roulette_presets where user_id = u.id and name = nm)
+     and (select count(*) from kasyno.roulette_presets where user_id = u.id) >= 12 then
+    perform kasyno.fail('Możesz mieć najwyżej 12 presetów – usuń któryś');
+  end if;
+  insert into kasyno.roulette_presets(user_id, name, bets) values (u.id, nm, clean)
+  on conflict (user_id, name) do update set bets = excluded.bets;
+  return jsonb_build_object('presets', kasyno.rpreset_list(u.id));
+end $$;
+
+create or replace function public.dk_rpreset_delete(p_token text default null, p_name text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token);
+begin
+  delete from kasyno.roulette_presets where user_id = u.id and name = p_name;
+  return jsonb_build_object('presets', kasyno.rpreset_list(u.id));
 end $$;
 
 -- ═══════════════════════════ GRA: Piekielna Przeprawa (RTP 99%) ═══════════════════════════

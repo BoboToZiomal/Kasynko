@@ -1851,3 +1851,16 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 :is(.tile, .cat-card):hover .cxa-goat { animation: cxaGoat .6s ease-in-out infinite; }
 @keyframes cxaCar { from { transform: translateY(-30px); } to { transform: translateY(110px); } }
 @keyframes cxaGoat { 50% { transform: translateY(-5px); } }
+
+/* Ruletka: presety */
+.link-btn { background: none; border: 0; padding: 0; color: #f6c544; font: inherit; font-weight: 700; font-size: 13px; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.preset, .preset.own > button { border: 1px solid rgba(255,255,255,.12); background: var(--bg); color: inherit; font: inherit; font-size: 13px; font-weight: 700;
+  padding: 6px 10px; border-radius: 999px; cursor: pointer; transition: background .15s, border-color .15s; }
+.preset:hover, .preset.own > button:hover { border-color: rgba(246,197,68,.6); background: rgba(246,197,68,.08); }
+.preset.own { display: inline-flex; padding: 0; border: 0; background: none; }
+.preset.own > button:first-child { border-radius: 999px 0 0 999px; border-color: rgba(167,139,250,.45); }
+.preset.own > button:first-child small { color: var(--muted); font-weight: 600; margin-left: 2px; }
+.preset.own > .x { border-radius: 0 999px 999px 0; border-left: 0; padding: 6px 9px; color: var(--muted); border-color: rgba(167,139,250,.45); }
+.preset.own > .x.sure { color: #fff; background: #d1153a; border-color: #d1153a; }
