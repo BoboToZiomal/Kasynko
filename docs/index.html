@@ -2,9 +2,10 @@
 <html lang="pl">
 <head>
   <meta charset="utf-8">
-  <!-- Zabezpieczenie (CSP): strona wczytuje tylko własne skrypty i łączy się tylko ze swoją bazą Supabase -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+  <!-- Zabezpieczenie (CSP): własne skrypty, baza Supabase i – dla reklam – tylko domeny Google AdSense -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.gstatic.com https://*.googleadservices.com https://*.adtrafficquality.google https://fundingchoicesmessages.google.com https://*.google.pl; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.gstatic.com https://*.googleadservices.com https://*.adtrafficquality.google https://fundingchoicesmessages.google.com https://*.google.pl; media-src 'self' data: blob: https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src https:; fenced-frame-src https:">
   <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="google-adsense-account" content="ca-pub-5399189990508356">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Diabełskie Kasyno</title>
   <meta name="description" content="Diabełskie Kasyno – prywatne kasyno dla znajomych na żetony kalcyjne">
@@ -13,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=69">
+  <link rel="stylesheet" href="css/style.css?v=70">
 </head>
 <body>
   <div class="app">
@@ -28,7 +29,7 @@
             <b style="color:var(--text)">Diabełskie Kasyno</b> — prywatna gra dla znajomych.<br>
             Waluta: żetony kalcyjne (ŻK) — to tylko waluta w grze, nie prawdziwe pieniądze. Żetonów nie można kupić ani wypłacić.
           </div>
-          <div>Wyniki losuje baza danych (kryptograficzny generator), nie przeglądarka.<br>Graj dla zabawy, z umiarem. 18+</div>
+          <div>Wyniki losuje baza danych (kryptograficzny generator), nie przeglądarka.<br>Graj dla zabawy, z umiarem. 18+ · <a href="prywatnosc.html">Polityka prywatności</a></div>
         </div>
       </footer>
     </div>
@@ -38,22 +39,23 @@
   <div id="modal-root"></div>
 
   <!-- ?v= wymusza pobranie nowej wersji po aktualizacji (zwiększaj przy zmianach) -->
-  <script src="config.js?v=69"></script>
-  <script src="js/sound.js?v=69"></script>
-  <script src="js/app.js?v=69"></script>
-  <script src="js/games.js?v=69"></script>
-  <script src="js/live.js?v=69"></script>
-  <script src="js/zule.js?v=69"></script>
-  <script src="js/forge.js?v=69"></script>
-  <script src="js/drill.js?v=69"></script>
-  <script src="js/cross.js?v=69"></script>
-  <script src="js/nvp.js?v=69"></script>
-  <script src="js/coinpush.js?v=69"></script>
-  <script src="js/credit.js?v=69"></script>
-  <script src="js/admin.js?v=69"></script>
-  <script src="js/fair.js?v=69"></script>
-  <script src="js/social.js?v=69"></script>
-  <script src="js/hidden.js?v=69"></script>
-  <script src="js/boot.js?v=69"></script>
+  <script src="config.js?v=70"></script>
+  <script src="js/sound.js?v=70"></script>
+  <script src="js/app.js?v=70"></script>
+  <script src="js/games.js?v=70"></script>
+  <script src="js/live.js?v=70"></script>
+  <script src="js/zule.js?v=70"></script>
+  <script src="js/forge.js?v=70"></script>
+  <script src="js/drill.js?v=70"></script>
+  <script src="js/cross.js?v=70"></script>
+  <script src="js/nvp.js?v=70"></script>
+  <script src="js/coinpush.js?v=70"></script>
+  <script src="js/credit.js?v=70"></script>
+  <script src="js/admin.js?v=70"></script>
+  <script src="js/fair.js?v=70"></script>
+  <script src="js/social.js?v=70"></script>
+  <script src="js/hidden.js?v=70"></script>
+  <script src="js/ads.js?v=70"></script>
+  <script src="js/boot.js?v=70"></script>
 </body>
 </html>

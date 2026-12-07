@@ -118,6 +118,15 @@ create table if not exists kasyno.roulette_presets (
   primary key (user_id, name)
 );
 
+-- Nagrody za obejrzenie reklamy z nagrodą (AdSense H5 Games – reklama „za nagrodę”).
+create table if not exists kasyno.ad_rewards (
+  id          bigserial primary key,
+  user_id     bigint not null references kasyno.users(id) on delete cascade,
+  amount      bigint not null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists ad_rewards_user_idx on kasyno.ad_rewards (user_id, created_at desc);
+
 create table if not exists kasyno.cross_games (
   user_id     bigint primary key references kasyno.users(id) on delete cascade,
   bet         bigint not null,
@@ -586,6 +595,7 @@ alter table kasyno.mines_games enable row level security;
 alter table kasyno.tower_games enable row level security;
 alter table kasyno.cross_games enable row level security;
 alter table kasyno.roulette_presets enable row level security;
+alter table kasyno.ad_rewards enable row level security;
 
 -- Usuwamy stare wersje funkcji API (pozwala bezpiecznie zmieniać ich parametry).
 do $$ declare r record; begin
@@ -673,7 +683,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"prestigeReward":25000,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
+  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"prestigeReward":25000,"adsEnabled":false,"adsTest":false,"adsClient":"ca-pub-5399189990508356","adsSlot":"","adsRewardEnabled":false,"adsReward":20,"adsRewardDaily":5,"adsRewardGap":3,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -862,6 +872,30 @@ begin
   return r;
 end $$;
 
+/** Reklamy z nagrodą: ile jeszcze dziś (ostatnie 24 h) i kiedy następna. null = wyłączone. */
+create or replace function kasyno.ad_status(p_uid bigint) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare s jsonb := kasyno.settings_all(); daily int; gap int; cnt int; last timestamptz;
+begin
+  if not (coalesce((s->>'adsEnabled')::boolean, false) and coalesce((s->>'adsRewardEnabled')::boolean, false)
+          and coalesce(s->>'adsClient', '') <> '' and coalesce((s->>'adsReward')::numeric, 0) > 0) then
+    return null;
+  end if;
+  daily := coalesce((s->>'adsRewardDaily')::int, 5);
+  gap := coalesce((s->>'adsRewardGap')::int, 3);
+  select count(*), max(created_at) into cnt, last from kasyno.ad_rewards where user_id = p_uid and created_at > now() - interval '24 hours';
+  return jsonb_build_object(
+    'amount', round((s->>'adsReward')::numeric * 100)::bigint,
+    'daily', daily,
+    'left', greatest(0, daily - cnt),
+    -- gdy limit wyczerpany: następna, gdy najstarsza z ostatnich 24 h „wygaśnie”
+    'nextAt', case
+      when cnt >= daily then kasyno.ms((select created_at from kasyno.ad_rewards where user_id = p_uid and created_at > now() - interval '24 hours'
+                                         order by created_at desc offset greatest(daily - 1, 0) limit 1) + interval '24 hours')
+      when last is not null and last + make_interval(mins => gap) > now() then kasyno.ms(last + make_interval(mins => gap))
+      else 0 end);
+end $$;
+
 create or replace function kasyno.user_json(p_uid bigint) returns jsonb
 language plpgsql stable set search_path = '' as $$
 declare u kasyno.users; s jsonb := kasyno.settings_all();
@@ -873,6 +907,7 @@ begin
     'vip', kasyno.vip(u.wagered),
     'prestige', u.prestige, 'prestigeAt', kasyno.ms(u.prestige_at), 'statsFrom', kasyno.ms(greatest(u.prestige_at, u.stats_from)),
     'prestigeMult', kasyno.prestige_mult(u.prestige), 'prestigeBetMult', kasyno.prestige_bet_mult(u.prestige),
+    'ads', kasyno.ad_status(u.id),
     'bonus', kasyno.bonus_json(u) -> 'daily',
     'bonuses', kasyno.bonus_json(u),
     'loan', kasyno.loan_brief(u.id),
@@ -1146,6 +1181,9 @@ begin
     'minBet', s->'minBet', 'maxBet', s->'maxBet',
     'registrationOpen', s->'registrationOpen', 'hourlyBonus', s->'hourlyBonus', 'dailyBonus', s->'dailyBonus',
     'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus', 'prestigeCost', s->'prestigeCost', 'prestigeReward', s->'prestigeReward',
+    'ads', case when coalesce((s->>'adsEnabled')::boolean, false) and coalesce(s->>'adsClient', '') <> '' then jsonb_build_object(
+      'client', s->>'adsClient', 'slot', nullif(s->>'adsSlot', ''), 'test', coalesce((s->>'adsTest')::boolean, false),
+      'reward', coalesce((s->>'adsRewardEnabled')::boolean, false) and coalesce((s->>'adsReward')::numeric, 0) > 0) end,
     'gameLimits', (select jsonb_object_agg(g, jsonb_build_object('minBet', l.min_bet, 'maxBet', l.max_bet))
                    from jsonb_object_keys(kasyno.game_names()) g, lateral kasyno.game_limits(g) l),
     'vipLevels', kasyno.vip_levels(),
@@ -4400,7 +4438,7 @@ begin
     'totalPaid', coalesce(sum(payout), 0),
     'houseProfit', coalesce(sum(bet) - sum(payout), 0),
     'rounds', count(*),
-    'minted', (select coalesce(sum(amount), 0) from kasyno.transactions where type in ('admin', 'start', 'bonus', 'code')),
+    'minted', (select coalesce(sum(amount), 0) from kasyno.transactions where type in ('admin', 'start', 'bonus', 'code', 'ad')),
     'perGame', coalesce((select jsonb_agg(g) from (
         select game, count(*) rounds, sum(bet) bet, sum(payout) payout from kasyno.bets group by game order by count(*) desc) g), '[]'::jsonb))
   into r from kasyno.bets;
@@ -4628,7 +4666,7 @@ declare a kasyno.users := kasyno.auth_admin(p_token); k text; v jsonb; n numeric
 begin
   if p_settings is not null then
     for k, v in select * from jsonb_each(p_settings) loop
-      if k in ('registrationOpen', 'requireApproval', 'loansEnabled') then
+      if k in ('registrationOpen', 'requireApproval', 'loansEnabled', 'adsEnabled', 'adsTest', 'adsRewardEnabled') then
         insert into kasyno.settings values (k, to_jsonb(coalesce((v #>> '{}')::boolean, false)))
         on conflict (key) do update set value = excluded.value;
       elsif k = 'challengePrizes' then
@@ -4644,6 +4682,21 @@ begin
           end if;
         end loop;
         insert into kasyno.settings values (k, newgl) on conflict (key) do update set value = excluded.value;
+      elsif k = 'adsClient' then
+        if coalesce(v #>> '{}', '') !~ '^(ca-pub-[0-9]{10,20})?$' then
+          perform kasyno.fail('Identyfikator wydawcy AdSense wygląda tak: ca-pub-1234567890123456');
+        end if;
+        insert into kasyno.settings values (k, to_jsonb(coalesce(v #>> '{}', ''))) on conflict (key) do update set value = excluded.value;
+      elsif k = 'adsSlot' then
+        if coalesce(v #>> '{}', '') !~ '^([0-9]{5,20})?$' then perform kasyno.fail('Identyfikator jednostki reklamowej to same cyfry (np. 1234567890)'); end if;
+        insert into kasyno.settings values (k, to_jsonb(coalesce(v #>> '{}', ''))) on conflict (key) do update set value = excluded.value;
+      elsif k in ('adsReward', 'adsRewardDaily', 'adsRewardGap') then
+        n := round((v #>> '{}')::numeric, case when k = 'adsReward' then 2 else 0 end);
+        mx := case k when 'adsReward' then 100000 when 'adsRewardDaily' then 50 else 1440 end;
+        if n is null or n < 0 or n > mx then
+          perform kasyno.fail('Nieprawidłowa wartość: ' || k);
+        end if;
+        insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
       elsif k = 'loanLateFeePct' then
         n := round((v #>> '{}')::numeric, 2);
         if n is null or n < 0 or n > 200 then perform kasyno.fail('Kara za spóźnienie: od 0 do 200%'); end if;
@@ -5392,6 +5445,23 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   from kasyno.users u join kasyno.avatars a on a.user_id = u.id
   where u.is_approved and kasyno.viewer(p_token) is not null and lower(u.username) in (select lower(x) from jsonb_array_elements_text(case when jsonb_typeof(p_names) = 'array' then p_names else '[]' end) x limit 40)
 $$;
+
+-- ═══════════════════════════ REKLAMY Z NAGRODĄ ═══════════════════════════
+/** Gracz obejrzał reklamę „za nagrodę” (AdSense H5 Games). Potwierdzenie przychodzi z przeglądarki, więc pilnujemy
+    dziennego limitu i przerwy między reklamami – oszukiwanie się nie opłaca, a żetony i tak nie mają wartości. */
+create or replace function public.dk_ad_reward(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); st jsonb := kasyno.ad_status(u.id); amt bigint;
+begin
+  if st is null then perform kasyno.fail('Reklamy z nagrodą są wyłączone'); end if;
+  if not u.is_approved then perform kasyno.fail('Konto czeka na akceptację administratora'); end if;
+  if (st->>'left')::int <= 0 then perform kasyno.fail('Limit reklam na dziś wykorzystany – wróć później'); end if;
+  if (st->>'nextAt')::bigint > kasyno.ms(now()) then perform kasyno.fail('Następną reklamę obejrzysz za chwilę'); end if;
+  amt := (st->>'amount')::bigint;
+  insert into kasyno.ad_rewards (user_id, amount) values (u.id, amt);
+  perform kasyno.adjust(u.id, amt, 'ad', 'Nagroda za obejrzenie reklamy', null);
+  return jsonb_build_object('amount', amt, 'user', kasyno.user_json(u.id));
+end $$;
 
 -- ═══════════════════════════ PRESTIŻ ═══════════════════════════
 /** Prestiż: dostępny dopiero na najwyższym poziomie VIP (Władca Piekieł). Gracz płaci (domyślnie 100 000 ŻK),

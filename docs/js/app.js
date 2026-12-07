@@ -139,6 +139,7 @@ const App = (() => {
     [/^\/recent$/, () => ['dk_recent_games', {}]],
     [/^\/avatars$/, (m, b) => ['dk_avatars', { p_names: b.names }]],
     [/^\/prestige$/, () => ['dk_prestige', {}]],
+    [/^\/ads\/reward$/, () => ['dk_ad_reward', {}]],
     [/^\/prestige\/list$/, () => ['dk_prestige_list', {}]],
     [/^\/achievements$/, (m, b) => ['dk_achievements', { p_user: b?.user ?? null }]],
     [/^\/fair$/, () => ['dk_fair_state', {}]],
@@ -405,10 +406,12 @@ const App = (() => {
         </div>
         ${tokenRows(u)}
         ${bonusRows(u)}
+        ${window.Ads?.rewardRow() || ''}
         ${codeForm('w-code')}
         <p class="muted" style="font-size:14px;margin:12px 0 0">${chipsInfo()}</p>`,
       onMount(modal, close) {
         $$('[data-bonus]', modal).forEach((b) => (b.onclick = async () => { await claimBonus(b.dataset.bonus); close(); }));
+        window.Ads?.bindReward(modal, close);
         wireCodeForm(modal, 'w-code', close);
       },
     });
@@ -1023,7 +1026,9 @@ const App = (() => {
       <section class="section">
         <div class="section-head"><h2>${I.roulette}Ostatnie numery ruletki</h2></div>
         <div class="card"><div class="last-nums" id="home-nums" style="max-width:none"><span class="muted">Brak spinów — zakręć jako pierwszy!</span></div></div>
-      </section>`;
+      </section>
+      ${window.Ads?.slot('section') || ''}`;
+    window.Ads?.fill(view);
 
     // karuzela
     const track = $('.hero-track', view);
@@ -1173,7 +1178,9 @@ const App = (() => {
         ${card('daily', '#BONUS DZIENNY', 'Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.', '')}
         ${card('weekly', '#BONUS TYGODNIOWY', 'Raz w tygodniu większa porcja żetonów.', 'background:radial-gradient(circle at 85% 30%, rgba(167,139,250,.35), transparent 45%), linear-gradient(120deg, #3b1d7a, #140a3a)')}
         ${card('monthly', '#BONUS MIESIĘCZNY', 'Największy bonus – raz w miesiącu.', 'background:radial-gradient(circle at 85% 30%, rgba(246,197,68,.35), transparent 45%), linear-gradient(120deg, #6b1530, #1e0a20)')}
+        ${window.Ads?.promoCard() || ''}
       </div>
+      ${window.Ads?.slot() || ''}
       <div class="section">
         <div class="section-head"><h2>${I.crown}Poziomy VIP</h2></div>
         ${vipTable()}
@@ -1181,6 +1188,8 @@ const App = (() => {
     $$('[data-login]', view).forEach((b) => b.addEventListener('click', () => authModal('login')));
     $$('[data-bonus]', view).forEach((b) => b.addEventListener('click', () => claimBonus(b.dataset.bonus)));
     wireCodeForm(view, 'p-code');
+    window.Ads?.bindReward(view, () => { if (location.hash === '#/promotions') promotionsView(view); });
+    window.Ads?.fill(view);
   }
 
   function vipTable() {
@@ -1203,8 +1212,10 @@ const App = (() => {
     view.innerHTML = `<h1 class="page-title">${I.crown}Klub VIP</h1>
       ${state.user ? vipCard(state.user) : '<div class="card">Zaloguj się, aby zobaczyć swój postęp.</div>'}
       <div class="section">${vipTable()}</div>
-      <div class="section" id="pz-sec">${prestigeCard()}</div>`;
+      <div class="section" id="pz-sec">${prestigeCard()}</div>
+      ${window.Ads?.slot('section') || ''}`;
     bindPrestige(view);
+    window.Ads?.fill(view);
   }
 
   // ───────────────────────── prestiż ─────────────────────────
@@ -1372,7 +1383,7 @@ const App = (() => {
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }
-  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', loan: 'Kredyt', repay: 'Spłata kredytu', tokens: 'Żetony specjalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny', prestige: 'Prestiż' };
+  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', loan: 'Kredyt', repay: 'Spłata kredytu', tokens: 'Żetony specjalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny', prestige: 'Prestiż', ad: 'Reklama' };
 
   function historyView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć historię.</div>'; return; }
@@ -1566,6 +1577,8 @@ const App = (() => {
     window.addEventListener('hashchange', render);
     render();
     maybeWelcome();
+    // AdSense wczytujemy od razu, gdy reklamy są włączone – wtedy działa też komunikat o zgodzie na ciasteczka (RODO)
+    if (window.Ads?.on()) window.Ads.load();
   }
 
   return {

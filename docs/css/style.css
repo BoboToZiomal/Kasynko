@@ -1887,3 +1887,10 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .preset.own > button:first-child small { color: var(--muted); font-weight: 600; margin-left: 2px; }
 .preset.own > .x { border-radius: 0 999px 999px 0; border-left: 0; padding: 6px 9px; color: var(--muted); border-color: rgba(167,139,250,.45); }
 .preset.own > .x.sure { color: #fff; background: #d1153a; border-color: #d1153a; }
+
+/* ───────── reklamy (AdSense) ───────── */
+.ad-box { margin: 24px 0 0; padding: 8px 10px 10px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; min-height: 90px; overflow: hidden; }
+.ad-box .ad-label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
+.ad-box ins.adsbygoogle[data-ad-status="unfilled"] { display: none !important; }
+.ad-box:has(ins[data-ad-status="unfilled"]) { display: none; }
+.footer a { color: var(--muted); }
