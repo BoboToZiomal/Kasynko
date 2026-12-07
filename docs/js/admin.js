@@ -767,7 +767,8 @@
         <p class="muted" style="font-size:13px;margin:-4px 0 14px">Przy bonusie dziennym, tygodniowym i miesięcznym gracz dostaje podstawę × mnożnik swojego poziomu VIP (od ×1 do ×12). Bonus godzinny jest taki sam dla wszystkich.</p>
         ${num('minBet', 'Minimalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('maxBet', 'Maksymalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
-        ${num('prestigeCost', 'Koszt prestiżu', 'ŻK · gracz płaci tyle, by wyzerować statystyki i dostać odznakę')}
+        ${num('prestigeCost', 'Koszt prestiżu', 'ŻK · gracz płaci tyle, by wyzerować statystyki i dostać odznakę (wymaga VIP Władca Piekieł)')}
+        ${num('prestigeReward', 'Nagroda za prestiż', 'ŻK × poziom prestiżu · wypłacana jednorazowo (0 = brak)')}
         <label class="check" style="margin:6px 0 18px"><input type="checkbox" name="registrationOpen" ${s.registrationOpen ? 'checked' : ''}> Rejestracja nowych kont otwarta</label>
 
         <h3 style="margin-top:8px">Ochrona przed multikontami</h3>
@@ -845,7 +846,7 @@
       e.preventDefault();
       const f = e.target;
       const payload = {};
-      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
+      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'prestigeReward', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
       payload.loansEnabled = f.loansEnabled.checked;
       payload.challengePrizes = {};
       $$('[data-prize]', f).forEach((inp) => { (payload.challengePrizes[inp.dataset.prize] ||= [0, 0, 0])[+inp.dataset.place] = Number(inp.value) || 0; });

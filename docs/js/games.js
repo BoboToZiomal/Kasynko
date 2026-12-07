@@ -63,10 +63,11 @@ const Games = (() => {
     return () => Math.round((Number(input.value) || 0) * 100);
   }
 
-  /** Limity stawki w danej grze (ustawione przez admina albo globalne). */
+  /** Limity stawki w danej grze (ustawione przez admina albo globalne). Prestiż podnosi maksymalną stawkę gracza. */
   function limitsFor(game) {
     const l = state.config.gameLimits?.[game];
-    return { minBet: Number(l?.minBet ?? state.config.minBet), maxBet: Number(l?.maxBet ?? state.config.maxBet) };
+    const pz = Number(state.user?.prestigeBetMult ?? 1) || 1;
+    return { minBet: Number(l?.minBet ?? state.config.minBet), maxBet: Math.round(Number(l?.maxBet ?? state.config.maxBet) * pz * 100) / 100 };
   }
   function gameFooter(name, game, note = '') {
     const { minBet, maxBet } = limitsFor(game);
