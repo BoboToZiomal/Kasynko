@@ -796,6 +796,22 @@
           <input class="input" type="number" name="loanLateFeePct" min="0" max="200" step="any" value="${s.loanLateFeePct}"></div>
         <p class="muted" style="font-size:13px;margin:-4px 0 18px">Gracz bierze kredyt sam, bez akceptacji – do limitu i z oprocentowaniem wynikającym z jego zdolności kredytowej (punkty za szybkie spłaty). Spłaty, przedłużenia i umorzenia znajdziesz w zakładce „Kredyty”.</p>
 
+        <h3 style="margin-top:8px">Reklamy (Google AdSense)</h3>
+        <p class="muted" style="font-size:13px;margin:-4px 0 12px">Najpierw załóż konto AdSense i dodaj w nim tę stronę. Identyfikatory znajdziesz w panelu AdSense: wydawca – Konto → Informacje o koncie, jednostka – Reklamy → Według jednostki reklamowej. Banery pokazują się tylko na stronie głównej, w Promocjach i w Klubie VIP – nigdy w trakcie gry.</p>
+        <label class="check" style="margin:0 0 10px"><input type="checkbox" name="adsEnabled" ${s.adsEnabled ? 'checked' : ''}> Reklamy włączone</label>
+        <div class="field"><label>Identyfikator wydawcy<span class="dim">np. ca-pub-1234567890123456</span></label>
+          <input class="input" name="adsClient" value="${esc(s.adsClient || '')}" placeholder="ca-pub-…" autocomplete="off" spellcheck="false"></div>
+        <div class="field"><label>Jednostka reklamowa (baner)<span class="dim">same cyfry · puste = bez banerów</span></label>
+          <input class="input" name="adsSlot" value="${esc(s.adsSlot || '')}" placeholder="1234567890" inputmode="numeric" autocomplete="off"></div>
+        <label class="check" style="margin:0 0 6px"><input type="checkbox" name="adsTest" ${s.adsTest ? 'checked' : ''}> Tryb testowy (reklamy próbne, bez zarabiania – do sprawdzenia, czy działa)</label>
+        <label class="check" style="margin:6px 0 10px"><input type="checkbox" name="adsRewardEnabled" ${s.adsRewardEnabled ? 'checked' : ''}> Reklama za żetony (wymaga zgody Google na reklamy w grach H5)</label>
+        ${num('adsReward', 'Nagroda za obejrzenie reklamy', 'ŻK')}
+        <div class="field"><label>Maks. reklam za żetony na dobę<span class="dim">na gracza</span></label>
+          <input class="input" type="number" name="adsRewardDaily" min="0" max="50" step="1" value="${s.adsRewardDaily}"></div>
+        <div class="field"><label>Przerwa między reklamami<span class="dim">minuty</span></label>
+          <input class="input" type="number" name="adsRewardGap" min="0" max="1440" step="1" value="${s.adsRewardGap}"></div>
+        <p class="muted" style="font-size:13px;margin:-4px 0 18px">Po zmianie gracze widzą nowe ustawienia po odświeżeniu strony.</p>
+
         <h3 style="margin-top:8px">Limity stawek w grach</h3>
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zostaw puste pole, żeby gra używała stawki domyślnej (${fmt(s.minBet * 100)} – ${fmt(s.maxBet * 100)} ŻK). W ruletce limit dotyczy łącznej stawki na stole w jednym spinie.</p>
         <div class="table-wrap" style="background:var(--bg);margin-bottom:18px"><table class="tbl limits-tbl">
@@ -848,6 +864,10 @@
       const payload = {};
       for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'prestigeReward', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
       payload.loansEnabled = f.loansEnabled.checked;
+      for (const k of ['adsEnabled', 'adsTest', 'adsRewardEnabled']) payload[k] = f[k].checked;
+      payload.adsClient = f.adsClient.value.trim();
+      payload.adsSlot = f.adsSlot.value.trim();
+      for (const k of ['adsReward', 'adsRewardDaily', 'adsRewardGap']) payload[k] = Number(f[k].value);
       payload.challengePrizes = {};
       $$('[data-prize]', f).forEach((inp) => { (payload.challengePrizes[inp.dataset.prize] ||= [0, 0, 0])[+inp.dataset.place] = Number(inp.value) || 0; });
       payload.requireApproval = f.requireApproval.checked;
