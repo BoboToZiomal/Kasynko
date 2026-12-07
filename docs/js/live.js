@@ -3,7 +3,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, amt, esc, $, $$, route, onLeave, setUser, requireLogin, state } = App;
+  const { I, api, toast, coin, fmt, amt, esc, nk, $, $$, route, onLeave, setUser, requireLogin, state } = App;
   const G = Games;
   const fmtX = (m) => Number(m).toFixed(2).replace('.', ',') + '×';
 
@@ -46,7 +46,7 @@
   function resultsList(players, opts = {}) {
     if (!players || !players.length) return `<div class="empty" style="padding:14px">${opts.empty || 'Nikt nie grał w tej rundzie.'}</div>`;
     return `<table class="tbl live-tbl"><thead><tr><th>Gracz</th><th class="num">Stawka</th>${opts.mult ? '<th class="num">Wypłata</th>' : ''}<th class="num">Wygrana</th></tr></thead><tbody>
-      ${players.map((p) => `<tr class="${p.mine ? 'me' : ''}"><td><b>${esc(p.username)}</b>${p.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
+      ${players.map((p) => `<tr class="${p.mine ? 'me' : ''}"><td><b>${nk(p.username)}</b>${p.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
         <td class="num">${fmt(p.bet)}</td>
         ${opts.mult ? `<td class="num">${p.status === 'cashed' ? fmtX(p.cashout) : p.status === 'lost' ? `<span class="neg">${opts.lost || 'wybuch'}</span>` : '<span class="dim">w grze…</span>'}</td>` : ''}
         <td class="num ${p.payout > 0 ? 'pos' : 'dim'}">${p.payout > 0 ? '+' + fmt(p.payout) : '–'}</td></tr>`).join('')}
@@ -817,10 +817,10 @@
     function renderPlayers() {
       const ps = st.positions, done = st.done;
       $('#sx-pl-title').textContent = `Inwestorzy w rundzie #${st.round} (${ps.length} z akcjami${done.length ? `, ${done.length} ${done.length === 1 ? 'sprzedaż' : 'sprzedaży'}` : ''})`;
-      const rows = ps.map((p) => { const d = p.value - p.cost; return `<tr class="${p.mine ? 'me' : ''}"><td><b>${esc(p.username)}</b>${p.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
+      const rows = ps.map((p) => { const d = p.value - p.cost; return `<tr class="${p.mine ? 'me' : ''}"><td><b>${nk(p.username)}</b>${p.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
           <td class="num">${fmt(p.cost)}</td><td class="num sx-col">${fmtP(p.buy)}</td><td class="num">${fmt(p.value)}</td>
           <td class="num ${betting() ? 'dim' : d >= 0 ? 'pos' : 'neg'}">${betting() ? 'czeka' : pct((p.value / p.cost - 1) * 100, 1)}</td></tr>`; })
-        .concat(done.map((x) => `<tr class="${x.mine ? 'me' : ''} sx-done"><td><b>${esc(x.username)}</b>${x.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
+        .concat(done.map((x) => `<tr class="${x.mine ? 'me' : ''} sx-done"><td><b>${nk(x.username)}</b>${x.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
           <td class="num">${fmt(x.bet)}</td><td class="num sx-col dim">sprzedaż ${fmtP(x.sell)}${Number(x.part) < 1 ? ' (½)' : ''}${x.auto ? ' · auto' : ''}</td><td class="num">${fmt(x.payout)}</td>
           <td class="num ${x.payout >= x.bet ? 'pos' : 'neg'}">${pct((x.payout / x.bet - 1) * 100, 1)}</td></tr>`));
       $('#sx-players').innerHTML = !rows.length ? `<div class="empty" style="padding:14px">${betting() ? 'Nikt jeszcze nie kupił akcji – bądź pierwszy!' : 'W tej rundzie nikt nie ma akcji – możesz dokupić w każdej chwili.'}</div>`
@@ -1389,21 +1389,21 @@
         const ps = st.positions;
         el.innerHTML = !ps.length ? '<div class="empty" style="padding:14px">Nikt teraz nie ma akcji – zainwestuj jako pierwszy!</div>'
           : `<table class="tbl live-tbl"><thead><tr><th>Gracz</th><th>Spółka</th><th class="sx-col">Kierunek</th><th class="num">Wkład</th><th class="num">Teraz</th><th class="num">Zysk</th></tr></thead><tbody>
-          ${ps.map((p) => `<tr class="${p.mine ? 'me' : ''}"><td><b>${esc(p.username)}</b>${p.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
+          ${ps.map((p) => `<tr class="${p.mine ? 'me' : ''}"><td><b>${nk(p.username)}</b>${p.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
             <td><b class="gx-tk">${p.sym}</b></td><td class="sx-col">${sd(p.side)}</td><td class="num">${fmt(p.cost)}</td><td class="num">${fmt(p.value)}</td>
             <td class="num ${pcls(p.value - p.cost)}">${pct((p.value / p.cost - 1) * 100, 1)}</td></tr>`).join('')}</tbody></table>`;
       } else if (tab === 'trades') {
         const ts = st.trades;
         el.innerHTML = !ts.length ? '<div class="empty" style="padding:14px">Jeszcze nikt nic nie sprzedał.</div>'
           : `<table class="tbl live-tbl"><thead><tr><th>Gracz</th><th>Spółka</th><th class="sx-col">Kierunek</th><th class="num">Wkład</th><th class="num">Wypłata</th><th class="num">Zysk</th></tr></thead><tbody>
-          ${ts.map((t) => `<tr class="${t.mine ? 'me' : ''}"><td><b>${esc(t.username)}</b>${t.auto ? ` <span class="dim" style="font-size:12px">${t.auto === 'liq' ? 'likwidacja' : 'auto'}</span>` : ''}<div class="dim" style="font-size:12px">${secsAgo(t.at)} temu</div></td>
+          ${ts.map((t) => `<tr class="${t.mine ? 'me' : ''}"><td><b>${nk(t.username)}</b>${t.auto ? ` <span class="dim" style="font-size:12px">${t.auto === 'liq' ? 'likwidacja' : 'auto'}</span>` : ''}<div class="dim" style="font-size:12px">${secsAgo(t.at)} temu</div></td>
             <td><b class="gx-tk">${esc(t.sym || 'DIAB')}</b></td><td class="sx-col">${sd(t.side)}</td><td class="num">${fmt(t.bet)}</td><td class="num">${fmt(t.payout)}</td>
             <td class="num ${pcls(Number(t.pct ?? 0))}">${pct(Number(t.pct ?? 0), 1)}</td></tr>`).join('')}</tbody></table>`;
       } else {
         el.innerHTML = !rank ? '<div class="empty" style="padding:14px">Ładowanie…</div>' : !rank.rows.length ? '<div class="empty" style="padding:14px">W tym tygodniu nikt jeszcze nie zamknął pozycji.</div>'
           : `<div class="dim" style="font-size:12px;padding:0 12px 6px">Zrealizowany zysk ze sprzedanych pozycji od poniedziałku.</div>
           <table class="tbl live-tbl"><thead><tr><th>#</th><th>Inwestor</th><th class="num sx-col">Transakcje</th><th class="num sx-col">Obrót</th><th class="num">Zysk</th></tr></thead><tbody>
-          ${rank.rows.map((x, i) => `<tr class="${x.mine ? 'me' : ''}"><td>${i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</td><td><b>${esc(x.username)}</b>${x.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
+          ${rank.rows.map((x, i) => `<tr class="${x.mine ? 'me' : ''}"><td>${i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</td><td><b>${nk(x.username)}</b>${x.mine ? ' <span class="badge admin">Ty</span>' : ''}</td>
             <td class="num sx-col">${x.trades}</td><td class="num sx-col">${fmt(x.volume)}</td><td class="num ${pcls(x.profit)}">${x.profit >= 0 ? '+' : '−'}${fmt(Math.abs(x.profit))}</td></tr>`).join('')}</tbody></table>`;
       }
     }
@@ -1596,7 +1596,7 @@
         else body = `<div class="mb-wait">${s.mine ? 'postaw zakład' : 'bez zakładu'}</div>`;
         seatsHtml.push(`<div class="mb-seat ${s.mine ? 'mine' : ''} ${turn ? 'turn' : ''} ${s.hands.length > 1 ? 'split' : ''}">
           ${body}
-          <div class="mb-name">${s.mine ? '<b>Ty</b>' : esc(s.username)}</div>
+          <div class="mb-name">${s.mine ? '<b>Ty</b>' : nk(s.username)}</div>
           <div class="mb-bet">${s.hasBet ? `${coin()}${fmt(totalBet)}` : '<span class="dim">—</span>'}${s.payout ? (pushOnly ? ` <span class="dim">zwrot ${fmt(s.payout)}</span>` : ` <span class="pos">+${fmt(s.payout)}</span>`) : ''}</div>
         </div>`);
       }

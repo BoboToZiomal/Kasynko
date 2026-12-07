@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, amt, pln, esc, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES, ava } = App;
+  const { I, api, toast, coin, fmt, amt, pln, esc, nk, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES, ava } = App;
 
   let tab = 'overview';
 
@@ -120,7 +120,7 @@
         ${statBox(`Gracze razem${ledgerGame ? ' · ' + esc(gameName(ledgerGame)) : ''}`, signed(gsum.result), `${gsum.rounds} rund · postawione ${fmt(gsum.bet)} ŻK`)}
         ${statBox('Na plusie / na minusie', `<span class="pos">${plus}</span> / <span class="neg">${minus}</span>`, 'graczy')}`;
       $('#lg-rows').innerHTML = rows.map((r) => `<tr class="lg-row" data-id="${r.p.id}">
-          <td><b>${ava(r.p.username, r.p.av, 'ava-xs')} ${esc(r.p.username)}</b>${r.p.admin ? ' <span class="badge admin">admin</span>' : ''}${r.p.blocked ? ' <span class="badge blocked">zablokowany</span>' : ''}</td>
+          <td><b>${ava(r.p.username, r.p.av, 'ava-xs')} ${nk(r.p.username)}</b>${r.p.admin ? ' <span class="badge admin">admin</span>' : ''}${r.p.blocked ? ' <span class="badge blocked">zablokowany</span>' : ''}</td>
           <td class="num">${amt(r.balance)}</td>
           <td class="num">${r.admin ? signed(r.admin) : '<span class="dim">–</span>'}${r.p.money.adminOut ? `<div class="dim" style="font-size:12px">+${fmt(r.p.money.adminIn)} / −${fmt(r.p.money.adminOut)}</div>` : ''}</td>
           <td class="num">${r.gifts ? fmt(r.gifts) : '<span class="dim">–</span>'}</td>
@@ -258,7 +258,7 @@
       ${pending.length ? `<div class="card pending-box" style="margin-bottom:16px">
         <h3>${I.users}Nowe konta czekają na akceptację (${pending.length})</h3>
         ${pending.map((u) => `<div class="pending-row">
-          <div style="flex:1;min-width:0"><b>${esc(u.username)}</b> <span class="dim">· założone ${ago(u.created_at)}${u.last_ip ? ' · IP ' + esc(u.last_ip) : ''}</span>${warn(u)}</div>
+          <div style="flex:1;min-width:0"><b>${nk(u.username)}</b> <span class="dim">· założone ${ago(u.created_at)}${u.last_ip ? ' · IP ' + esc(u.last_ip) : ''}</span>${warn(u)}</div>
           <div class="row-actions">
             <button class="btn btn-green btn-sm" data-p="1" data-id="${u.id}">Akceptuj</button>
             <button class="btn btn-red btn-sm" data-p="0" data-id="${u.id}">Odrzuć i usuń</button>
@@ -277,7 +277,7 @@
       $('#u-rows').innerHTML = rows.map((u) => {
         const online = Date.now() - u.last_seen < 5 * 60_000;
         return `<tr>
-          <td><b>${esc(u.username)}</b> ${u.is_admin ? '<span class="badge admin">admin</span>' : ''} ${u.is_blocked ? '<span class="badge blocked">zablokowany</span>' : ''} ${!u.is_approved ? '<span class="badge pending">oczekuje</span>' : ''} ${online ? '<span class="badge online">online</span>' : ''}
+          <td><b>${nk(u.username)}</b> ${u.is_admin ? '<span class="badge admin">admin</span>' : ''} ${u.is_blocked ? '<span class="badge blocked">zablokowany</span>' : ''} ${!u.is_approved ? '<span class="badge pending">oczekuje</span>' : ''} ${online ? '<span class="badge online">online</span>' : ''}
             ${u.same_device.length ? `<span class="badge blocked" title="To samo urządzenie co: ${esc(u.same_device.join(', '))}">⚠ multikonto?</span>` : u.same_ip.length ? `<span class="badge pending" title="To samo IP co: ${esc(u.same_ip.join(', '))}">wspólne IP</span>` : ''}</td>
           <td class="num"><b>${amt(u.balance)}</b><div class="dim" style="font-size:12px">≈ ${pln(u.balance)}</div></td>
           <td class="num">${amt(u.wagered)}</td>
@@ -508,7 +508,7 @@
     const draw = () => {
       const withBets = $('#tx-bets').checked;
       const rows = all.filter((t) => withBets || (t.type !== 'bet' && t.type !== 'win'));
-      $('#tx-rows').innerHTML = rows.map((t) => `<tr><td class="muted">${dateTime(t.created_at)}</td><td><b>${esc(t.username)}</b></td>
+      $('#tx-rows').innerHTML = rows.map((t) => `<tr><td class="muted">${dateTime(t.created_at)}</td><td><b>${nk(t.username)}</b></td>
         <td>${TX_TYPES[t.type] ?? esc(t.type)}</td><td class="muted">${esc(t.game ? gameName(t.game) : t.note ?? '')}</td>
         <td class="num">${signed(t.amount)}</td><td class="num">${fmt(t.balance_after)}</td><td>${esc(t.admin_name ?? '')}</td></tr>`).join('')
         || '<tr><td colspan="7" class="empty">Brak transakcji.</td></tr>';
@@ -735,6 +735,7 @@
         ${num('minBet', 'Minimalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('maxBet', 'Maksymalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('chipValuePln', 'Umowna wartość 1 ŻK', 'zł', '0.01')}
+        ${num('prestigeCost', 'Koszt prestiżu', 'ŻK · gracz płaci tyle, by wyzerować statystyki i dostać odznakę')}
         <label class="check" style="margin:6px 0 18px"><input type="checkbox" name="registrationOpen" ${s.registrationOpen ? 'checked' : ''}> Rejestracja nowych kont otwarta</label>
 
         <h3 style="margin-top:8px">Ochrona przed multikontami</h3>
@@ -811,7 +812,7 @@
       e.preventDefault();
       const f = e.target;
       const payload = {};
-      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
+      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'prestigeCost', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
       payload.loansEnabled = f.loansEnabled.checked;
       payload.challengePrizes = {};
       $$('[data-prize]', f).forEach((inp) => { (payload.challengePrizes[inp.dataset.prize] ||= [0, 0, 0])[+inp.dataset.place] = Number(inp.value) || 0; });

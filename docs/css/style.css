@@ -1661,3 +1661,26 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
   .cp-win.big .cp-win-t { font-size: 32px; }
 }
 .gx-quiet { font-size: 13px; padding: 8px 12px; margin-bottom: 8px; border-radius: 10px; background: var(--bg); border: 1px dashed var(--line); }
+
+/* ── prestiż: odznaka przy nicku ── */
+.pz { display: none; }
+.pz.on { display: inline-flex; align-items: center; gap: 2px; margin-left: 5px; padding: 0 6px 0 4px; height: 17px; border-radius: 99px;
+  font: 800 10.5px/1 system-ui, sans-serif; font-style: normal; letter-spacing: .3px; vertical-align: 1px; white-space: nowrap;
+  color: #2a1600; background: linear-gradient(135deg, #f0d0a6, #c69c6d); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+.pz.on svg { width: 11px; height: 11px; fill: currentColor; stroke: none; flex: none; }
+.pz.on[data-l="2"] { background: linear-gradient(135deg, #f8f8ff, #a9b4c8); }
+.pz.on[data-l="3"] { background: linear-gradient(135deg, #ffe680, #f6a700); box-shadow: 0 0 8px rgba(246,197,68,.45); }
+.pz.on[data-l="4"] { color: #fff; background: linear-gradient(135deg, #ff5f8f, #b5179e); box-shadow: 0 0 9px rgba(237,65,99,.5); }
+.pz.on[data-l="5"] { color: #fff; background: linear-gradient(135deg, #ff7a1a, #d1153a 45%, #6d28d9); box-shadow: 0 0 11px rgba(255,122,26,.6); animation: pz-glow 2.4s ease-in-out infinite; }
+@keyframes pz-glow { 50% { box-shadow: 0 0 16px rgba(255,122,26,.9); } }
+.pz.on.pz-lg { height: 24px; padding: 0 10px 0 7px; font-size: 14px; margin-left: 0; }
+.pz.on.pz-lg svg { width: 15px; height: 15px; }
+.pz-card .pz-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.pz-card .pz-head h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 20px; }
+.pz-card .pz-head h2 svg { width: 22px; height: 22px; }
+.pz-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0 0 16px; }
+.pz-cols > div { background: var(--bg); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
+.pz-cols ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted, #aab); }
+.btn-gold { color: #2a1600; background: linear-gradient(135deg, #f6c544, #c69c6d); }
+.btn-gold:hover:not(:disabled) { filter: brightness(1.08); }
+.btn-gold svg { fill: currentColor; stroke: none; }

@@ -502,6 +502,8 @@ update kasyno.loans set status = 'cancelled', closed_at = now() where status = '
 create unique index if not exists loans_one_open on kasyno.loans(user_id) where status in ('pending', 'offered', 'active');
 alter table kasyno.users add column if not exists code_fails int not null default 0;
 alter table kasyno.users add column if not exists code_fail_at timestamptz;
+alter table kasyno.users add column if not exists prestige int not null default 0;      -- liczba prestiży (odznaka przy nicku)
+alter table kasyno.users add column if not exists prestige_at timestamptz;               -- ostatni prestiż: od tej chwili liczą się statystyki
 
 create table if not exists kasyno.settings (
   key   text primary key,
@@ -643,7 +645,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
+  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -824,6 +826,7 @@ begin
     'id', u.id, 'username', u.username, 'av', u.avatar_v, 'balance', u.balance, 'isAdmin', u.is_admin, 'approved', u.is_approved,
     'wagered', u.wagered, 'won', u.won, 'createdAt', kasyno.ms(u.created_at),
     'vip', kasyno.vip(u.wagered),
+    'prestige', u.prestige, 'prestigeAt', kasyno.ms(u.prestige_at),
     'bonus', kasyno.bonus_json(u) -> 'daily',
     'bonuses', kasyno.bonus_json(u),
     'loan', kasyno.loan_brief(u.id),
@@ -1094,7 +1097,7 @@ begin
   return jsonb_build_object(
     'minBet', s->'minBet', 'maxBet', s->'maxBet', 'chipValuePln', s->'chipValuePln',
     'registrationOpen', s->'registrationOpen', 'hourlyBonus', s->'hourlyBonus', 'dailyBonus', s->'dailyBonus',
-    'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus',
+    'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus', 'prestigeCost', s->'prestigeCost',
     'gameLimits', (select jsonb_object_agg(g, jsonb_build_object('minBet', l.min_bet, 'maxBet', l.max_bet))
                    from jsonb_object_keys(kasyno.game_names()) g, lateral kasyno.game_limits(g) l),
     'vipLevels', kasyno.vip_levels(),
@@ -4216,7 +4219,7 @@ begin
         n := round((v #>> '{}')::numeric);
         if n is null or n < 0 or n > 1000 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
-      elsif k in ('startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln') then
+      elsif k in ('startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'prestigeCost') then
         n := round((v #>> '{}')::numeric, 2);
         if n is null or n < 0 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
@@ -4742,11 +4745,11 @@ begin
     'totals', (select jsonb_build_object('rounds', count(*), 'bet', coalesce(sum(bet), 0), 'payout', coalesce(sum(payout), 0),
                  'wins', count(*) filter (where payout > bet), 'first', kasyno.ms(min(created_at)),
                  'bestWin', coalesce(max(payout - bet), 0), 'bestX', coalesce(max(case when bet > 0 then payout::numeric / bet end), 0))
-               from kasyno.bets where user_id = u.id),
+               from kasyno.bets where user_id = u.id and created_at >= coalesce(u.prestige_at, '-infinity')),
     'games', coalesce((select jsonb_agg(g order by g.rounds desc) from (
         select game, count(*) rounds, sum(bet) bet, sum(payout) payout, count(*) filter (where payout > bet) wins,
                max(payout - bet) best_win, max(case when bet > 0 then round(payout::numeric / bet, 2) end) best_x
-        from kasyno.bets where user_id = u.id group by game) g), '[]'::jsonb),
+        from kasyno.bets where user_id = u.id and created_at >= coalesce(u.prestige_at, '-infinity') group by game) g), '[]'::jsonb),
     'balance', coalesce((select jsonb_agg(jsonb_build_object('day', d.day, 'balance', d.bal) order by d.day) from (
         select distinct on (date_trunc('day', created_at at time zone 'Europe/Warsaw'))
                to_char(date_trunc('day', created_at at time zone 'Europe/Warsaw'), 'YYYY-MM-DD') as day, balance_after bal
@@ -4903,15 +4906,16 @@ begin
     'createdAt', kasyno.ms(t.created_at), 'lastSeen', kasyno.ms(t.last_seen),
     'online', t.last_seen > now() - interval '5 minutes',
     'balance', t.balance, 'wagered', t.wagered, 'won', t.won, 'vip', kasyno.vip(t.wagered),
+    'prestige', t.prestige, 'prestigeAt', kasyno.ms(t.prestige_at),
     'totals', (select jsonb_build_object('rounds', count(*), 'wins', count(*) filter (where payout > bet),
                  'bestWin', coalesce(max(payout - bet), 0), 'bestX', coalesce(max(case when bet > 0 then payout::numeric / bet end), 0))
-               from kasyno.bets where user_id = t.id),
+               from kasyno.bets where user_id = t.id and created_at >= coalesce(t.prestige_at, '-infinity')),
     'games', coalesce((select jsonb_agg(g order by g.rounds desc) from (
         select game, count(*) rounds, sum(bet) bet, sum(payout) payout,
                max(case when bet > 0 then round(payout::numeric / bet, 2) end) best_x
-        from kasyno.bets where user_id = t.id group by game order by count(*) desc limit 6) g), '[]'::jsonb),
+        from kasyno.bets where user_id = t.id and created_at >= coalesce(t.prestige_at, '-infinity') group by game order by count(*) desc limit 6) g), '[]'::jsonb),
     'biggest', (select jsonb_build_object('game', game, 'bet', bet, 'payout', payout, 'at', kasyno.ms(created_at))
-                from kasyno.bets where user_id = t.id and payout > bet order by payout - bet desc, id limit 1),
+                from kasyno.bets where user_id = t.id and created_at >= coalesce(t.prestige_at, '-infinity') and payout > bet order by payout - bet desc, id limit 1),
     'challengeWins', (select count(*) from kasyno.challenge_awards where user_id = t.id and place = 1),
     'achievements', kasyno.ach_json(t.id));
 end $$;
@@ -4954,6 +4958,34 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   select coalesce(jsonb_object_agg(u.username, jsonb_build_object('v', u.avatar_v, 'data', a.data)), '{}'::jsonb)
   from kasyno.users u join kasyno.avatars a on a.user_id = u.id
   where u.is_approved and kasyno.viewer(p_token) is not null and lower(u.username) in (select lower(x) from jsonb_array_elements_text(case when jsonb_typeof(p_names) = 'array' then p_names else '[]' end) x limit 40)
+$$;
+
+-- ═══════════════════════════ PRESTIŻ ═══════════════════════════
+/** Prestiż: gracz płaci (domyślnie 100 000 ŻK), zeruje obrót i wygrane (poziom VIP wraca do Grzesznika),
+    statystyki liczą się od nowa – w zamian dostaje odznakę prestiżu przy nicku (kolejny poziom przy każdym prestiżu).
+    Saldo (poza opłatą), historia zakładów, osiągnięcia i wygrane wyzwania zostają. */
+create or replace function public.dk_prestige(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token);
+        cost bigint := round(coalesce((kasyno.settings_all()->>'prestigeCost')::numeric, 100000) * 100)::bigint;
+        lvl int := u.prestige + 1;
+begin
+  if not u.is_approved then perform kasyno.fail('Konto czeka na akceptację administratora'); end if;
+  if u.prestige_at > now() - interval '1 minute' then perform kasyno.fail('Poczekaj chwilę przed kolejnym prestiżem'); end if;
+  if u.balance < cost then
+    perform kasyno.fail('Prestiż kosztuje ' || replace(trim_scale(round(cost / 100.0, 2))::text, '.', ',') || ' ŻK – masz za mało na koncie');
+  end if;
+  perform kasyno.adjust(u.id, -cost, 'prestige', 'Prestiż ' || lvl, null);
+  update kasyno.users set wagered = 0, won = 0, prestige = lvl, prestige_at = now() where id = u.id;
+  perform kasyno.notify(u.id, 'prestige', 'Prestiż ' || lvl || '!', 'Statystyki i poziom VIP wyzerowane – odznaka prestiżu świeci obok Twojego nicku.', '#/vip');
+  return jsonb_build_object('prestige', lvl, 'cost', cost, 'user', kasyno.user_json(u.id));
+end $$;
+
+/** Odznaki prestiżu wszystkich graczy {nick: poziom} – do rysowania przy nickach (tylko dla zalogowanych). */
+create or replace function public.dk_prestige_list(p_token text default null)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_object_agg(u.username, u.prestige), '{}'::jsonb)
+  from kasyno.users u where u.prestige > 0 and u.is_approved and kasyno.viewer(p_token) is not null
 $$;
 
 /** Admin usuwa avatar gracza (np. nieodpowiedni obrazek). */

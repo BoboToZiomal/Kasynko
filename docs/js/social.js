@@ -2,7 +2,7 @@
 'use strict';
 
 const Social = (() => {
-  const { I, api, toast, coin, fmt, amt, esc, dateTime, ago, $, $$, route, onLeave, state, requireLogin, gameName, authModal, setUser, ava, avPut } = App;
+  const { I, api, toast, coin, fmt, amt, esc, nk, dateTime, ago, $, $$, route, onLeave, state, requireLogin, gameName, authModal, setUser, ava, avPut } = App;
 
   // ───────── powiadomienia (dzwonek) ─────────
   let lastUnread = null;
@@ -68,7 +68,7 @@ const Social = (() => {
       const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
       msgs = msgs.concat(add).slice(-80);
       list.innerHTML = msgs.length ? msgs.map((m) => `<div class="chat-msg${m.mine ? ' mine' : ''}" data-id="${m.id}">
-          <button type="button" class="chat-u${m.admin ? ' admin' : ''}" data-user="${esc(m.username)}" title="Profil gracza">${ava(m.username, m.av, 'ava-xs')}${esc(m.username)}</button><span class="chat-t">${esc(m.body)}</span>
+          <button type="button" class="chat-u${m.admin ? ' admin' : ''}" data-user="${esc(m.username)}" title="Profil gracza">${ava(m.username, m.av, 'ava-xs')}${nk(m.username)}</button><span class="chat-t">${esc(m.body)}</span>
           <span class="chat-at">${new Date(m.at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span>
           ${state.user?.isAdmin ? `<button class="chat-del" data-del="${m.id}" title="Usuń wiadomość">×</button>` : ''}</div>`).join('')
         : '<div class="empty">Brak wiadomości – napisz pierwszy!</div>';
@@ -130,12 +130,12 @@ const Social = (() => {
           <p class="dim ch-desc">${esc(k.desc)}</p>
           <div class="ch-prizes">${k.prizes.map((p, i) => `<span class="${Number(p) > 0 ? '' : 'none'}">${MEDAL[i]} ${Number(p) > 0 ? `${zk(p)} ŻK` : '–'}</span>`).join('')}</div>
           ${k.top.length ? `<ol class="ch-list">${k.top.map((t, i) => `<li class="${t.mine ? 'mine' : ''}${t.place <= 3 ? ' prize' : ''}"><span class="ch-rank" title="${t.place}. miejsce${tie(k.top, t, i) ? ' ex aequo' : ''}">${MEDAL[t.place - 1] || t.place}</span>
-            <button type="button" class="ch-name plink" data-user="${esc(t.username)}">${ava(t.username, t.av, 'ava-xs')}${esc(t.username)}</button><b>${fmtVal(k.kind, t.value)}</b>${tie(k.top, t, i) ? '<small class="ch-tie">ex aequo</small>' : ''}</li>`).join('')}</ol>` : '<div class="empty">Jeszcze nikt nie zagrał w tym tygodniu.</div>'}
+            <button type="button" class="ch-name plink" data-user="${esc(t.username)}">${ava(t.username, t.av, 'ava-xs')}${nk(t.username)}</button><b>${fmtVal(k.kind, t.value)}</b>${tie(k.top, t, i) ? '<small class="ch-tie">ex aequo</small>' : ''}</li>`).join('')}</ol>` : '<div class="empty">Jeszcze nikt nie zagrał w tym tygodniu.</div>'}
           ${k.me && k.me.rank > 10 ? `<div class="ch-me">Twoje miejsce: <b>${k.me.rank}.</b> · ${fmtVal(k.kind, k.me.value)}</div>` : ''}
         </div>`).join('')}</div>
         ${d.last.length ? `<div class="section"><div class="section-head"><h2>${I.crown}Nagrodzeni w poprzednim tygodniu</h2></div>
           <div class="table-wrap"><table class="tbl"><thead><tr><th>Wyzwanie</th><th>Miejsce</th><th>Gracz</th><th class="num">Wynik</th><th class="num">Nagroda</th></tr></thead><tbody>
-          ${d.last.map((l) => `<tr><td>${esc(l.name)}</td><td>${MEDAL[l.place - 1] || ''} ${l.place}.</td><td><button type="button" class="plink" data-user="${esc(l.username)}">${ava(l.username, l.av, 'ava-xs')}${esc(l.username)}</button></td><td class="num">${fmtVal(l.kind, l.value)}</td><td class="num">${l.amount ? amt(l.amount) : '–'}</td></tr>`).join('')}
+          ${d.last.map((l) => `<tr><td>${esc(l.name)}</td><td>${MEDAL[l.place - 1] || ''} ${l.place}.</td><td><button type="button" class="plink" data-user="${esc(l.username)}">${ava(l.username, l.av, 'ava-xs')}${nk(l.username)}</button></td><td class="num">${fmtVal(l.kind, l.value)}</td><td class="num">${l.amount ? amt(l.amount) : '–'}</td></tr>`).join('')}
           </tbody></table></div></div>` : ''}`;
     } catch (e) { $('#ch-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   });
@@ -206,7 +206,9 @@ const Social = (() => {
       const d = await api('/stats');
       const t = d.totals, profit = t.payout - t.bet;
       const fav = d.games[0];
+      const pu = d.user || {};
       $('#st-body').innerHTML = `
+        ${pu.prestige ? `<p class="muted" style="margin:-6px 0 14px">${I.crown} Prestiż ${pu.prestige} – statystyki liczone od ${dateTime(pu.prestigeAt)}.</p>` : ''}
         <div class="stats-grid">
           <div class="stat"><div class="k">Rozegrane rundy</div><div class="v">${t.rounds}</div><div class="s">${t.rounds ? `wygrane ${Math.round((t.wins / t.rounds) * 100)}%` : ''}</div></div>
           <div class="stat"><div class="k">Bilans wszystkich gier</div><div class="v ${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</div><div class="s">postawione ${fmt(t.bet)} ŻK</div></div>
@@ -237,10 +239,10 @@ const Social = (() => {
     return `<div class="pp">
       <div class="pp-head">
         ${ava(p.username, p.av, 'ava-xl')}
-        <div class="pp-who"><div class="pp-name">${esc(p.username)} ${p.isAdmin ? '<span class="badge admin">Admin</span>' : ''}</div>
+        <div class="pp-who"><div class="pp-name">${nk(p.username)} ${p.isAdmin ? '<span class="badge admin">Admin</span>' : ''}</div>
           <div class="pp-sub"><span class="pp-dot ${p.online ? 'on' : ''}"></span>${p.online ? 'online' : `ostatnio ${ago(p.lastSeen)}`}
             · w kasynie ${since(p.createdAt)} (${new Date(p.createdAt).toLocaleDateString('pl-PL')})</div>
-          <div class="pp-sub">${I.crown} VIP: <b>${esc(p.vip.level)}</b>${p.challengeWins ? ` · 🏆 wygrane wyzwania: <b>${p.challengeWins}</b>` : ''}</div></div>
+          <div class="pp-sub">${I.crown} VIP: <b>${esc(p.vip.level)}</b>${p.prestige ? ` · prestiż: <b>${p.prestige}</b>${p.prestigeAt ? ` <span class="dim">(statystyki od ${new Date(p.prestigeAt).toLocaleDateString('pl-PL')})</span>` : ''}` : ''}${p.challengeWins ? ` · 🏆 wygrane wyzwania: <b>${p.challengeWins}</b>` : ''}</div></div>
       </div>
       <div class="pp-stats">
         <div><span>Rundy</span><b>${t.rounds}</b></div>
