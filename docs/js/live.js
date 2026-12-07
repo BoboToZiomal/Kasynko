@@ -1121,12 +1121,13 @@
 
     let newsKey = '';
     function renderNews() {
-      const key = JSON.stringify(st.news.map((n) => [n.id, n.done]));
+      const key = JSON.stringify([st.news.map((n) => [n.id, n.done]), !st.news.length || Date.now() - Math.max(...st.news.map((n) => n.at)) > 5 * 60000]);
       if (key === newsKey) { updateNewsTimes(); return; }
       const fresh = newsKey !== '';
-      const old = new Set(newsKey ? JSON.parse(newsKey).map((x) => `${x[0]}:${x[1]}`) : []);
+      const old = new Set(newsKey ? JSON.parse(newsKey)[0].map((x) => `${x[0]}:${x[1]}`) : []);
       newsKey = key;
-      $('#gx-news').innerHTML = st.news.length ? st.news.map((n) => {
+      const quiet = !st.news.length || Date.now() - Math.max(...st.news.map((n) => n.at)) > 5 * 60000;
+      $('#gx-news').innerHTML = (quiet && st.news.length ? '<div class="gx-quiet dim">Cisza na rynku – nowa plotka pojawia się średnio co ok. 2 minuty, gdy ktoś jest na giełdzie.</div>' : '') + (st.news.length ? st.news.map((n) => {
         const t = gxNewsText(n, names);
         const who = n.kind === 'company' ? `<b class="gx-tk">${esc(n.target)}</b>` : n.kind === 'market' ? `<span class="gx-mk gx-mk-${esc(n.target)}">${esc(GX_MARKETS[n.target] || n.target)}</span>` : '<span class="gx-mk gx-mk-all">Cała giełda</span>';
         const isNew = fresh && !old.has(`${n.id}:${n.done}`);
@@ -1135,7 +1136,7 @@
           <div class="gx-nr">${n.done ? '' : '<span class="gx-q">PLOTKA</span> '}${esc(t.rumor)}</div>
           ${n.done ? `<div class="gx-nres"><b>${n.up ? '▲' : '▼'} ${n.up ? '+' : '−'}${n.size}%</b> ${esc(t.result)}</div>` : '<div class="gx-nres dim">Czekamy na potwierdzenie… (20–60 s)</div>'}
         </div>`;
-      }).join('') : '<div class="empty" style="padding:14px">Na razie cisza na rynku.</div>';
+      }).join('') : '<div class="empty" style="padding:14px">Na razie cisza na rynku – nowa plotka pojawia się średnio co ok. 2 minuty.</div>');
       updateNewsTimes();
       if (fresh && st.news.some((n) => !old.has(`${n.id}:${n.done}`) && n.done)) Sound.play('chip');
     }

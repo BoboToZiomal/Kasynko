@@ -300,6 +300,7 @@ create table if not exists kasyno.cp_jackpot (     -- wspólny jackpot wszystkic
   last_at     timestamptz
 );
 insert into kasyno.cp_jackpot(id, pool) values (1, 50000) on conflict do nothing;
+alter table kasyno.cp_jackpot add column if not exists start_pool bigint not null default 50000;   -- pula po wygranej (ustawia admin)
 alter table kasyno.cp_tables add column if not exists px double precision[];   -- położenia ciał na stole (x: −1…1)
 alter table kasyno.cp_tables add column if not exists py double precision[];   -- (y: 0 spychacz … 1,7 krawędź)
 alter table kasyno.cp_tables add column if not exists pk int[];                -- 0 moneta, 1 płomień, 2 diament, 3 puchar, 4 czaszka
@@ -2939,7 +2940,7 @@ create or replace function kasyno.gx_markets() returns text[]
 language sql immutable set search_path = '' as $$ select array['tech', 'energy', 'finance', 'consumer'] $$;
 
 /** Odcinek kursów z ziarna (odtwarzalny na stronie Uczciwość).
-    Najpierw plotka: los(100) < 30 → jest; tick plotki los(150), opóźnienie wyniku 50 + los(101) ticków (20–60 s),
+    Najpierw plotka: los(100) < 50 → jest (średnio co 2 min); tick plotki los(150), opóźnienie wyniku 50 + los(101) ticków (20–60 s),
     rodzaj los(10): 0–5 spółka (los(8), szablon los(6), skok 4 + los(9)%), 6–8 rynek (los(4), szablon los(2), skok 3 + los(6)%),
     9 cała giełda (szablon los(3), skok 2 + los(5)%); kierunek los(2) = 1 → w górę. Skok ×(1 ± skok%) – średnio 1, bez przewagi.
     Potem 150 ticków po 0,4 s, ale kurs zmienia się tylko co ~15 s – w tickach 38, 75, 113 i 150: dla 4 rynków i 8 spółek po jednej
@@ -2953,7 +2954,7 @@ declare vm int[] := array[3, 3, 3, 3, 2, 2, 2, 2]; vc int[] := array[4, 4, 3, 3,
 begin
   perform kasyno.fair_start(p_seed, 'stock24', p_nonce);
   ev := null;
-  if kasyno.rand_int(100) < 30 then
+  if kasyno.rand_int(100) < 50 then
     r := kasyno.rand_int(150);
     d := 50 + kasyno.rand_int(101);
     k := kasyno.rand_int(10);
@@ -3497,7 +3498,7 @@ begin
   update kasyno.cp_jackpot set pool = pool + val / 100 where id = 1 returning cp_jackpot.pool into jpool;
   if jr < p_tier * 5 then
     jp := jpool;
-    update kasyno.cp_jackpot set pool = 50000, hits = hits + 1, last_user = u.id, last_amount = jp, last_at = now() where id = 1;
+    update kasyno.cp_jackpot set pool = start_pool, hits = hits + 1, last_user = u.id, last_amount = jp, last_at = now() where id = 1;
     perform kasyno.notify(u.id, 'coinpush', 'JACKPOT w Coin Pusherze!', 'Wygrałeś wspólny jackpot: ' || trim_scale(round(jp / 100.0, 2)) || ' ŻK.', '#/coinpush');
   end if;
   pay := k * val + mult * val + jp;
@@ -3514,6 +3515,21 @@ begin
     'table', kasyno.cp_table_json(t),
     'jackpot', jsonb_build_object('pool', (select j.pool from kasyno.cp_jackpot j where j.id = 1)),
     'user', kasyno.user_json(u.id));
+end $$;
+
+/** Admin: jackpot Coin Pushera – podgląd i ustawienie puli teraz oraz puli startowej po wygranej (kwoty w ŻK). */
+create or replace function public.dk_admin_cp_jackpot(p_token text default null, p_pool numeric default null, p_start numeric default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token); j kasyno.cp_jackpot;
+begin
+  if p_pool is not null and (p_pool < 0 or p_pool > 10000000) then perform kasyno.fail('Pula musi być od 0 do 10 000 000 ŻK'); end if;
+  if p_start is not null and (p_start < 0 or p_start > 10000000) then perform kasyno.fail('Pula startowa musi być od 0 do 10 000 000 ŻK'); end if;
+  update kasyno.cp_jackpot set pool = coalesce(round(p_pool * 100)::bigint, pool), start_pool = coalesce(round(p_start * 100)::bigint, start_pool)
+  where id = 1 returning * into j;
+  return jsonb_build_object('pool', j.pool, 'start', j.start_pool, 'hits', j.hits, 'lastAmount', j.last_amount, 'lastAt', kasyno.ms(j.last_at),
+    'lastUser', (select u.username from kasyno.users u where u.id = j.last_user),
+    'fed', (select coalesce(sum(b.bet), 0) / 100 from kasyno.bets b where b.game = 'coinpush'),
+    'paid', (select coalesce(sum((b.details->>'jackpot')::bigint), 0) from kasyno.bets b where b.game = 'coinpush' and b.details ? 'jackpot'));
 end $$;
 
 -- ─────────────── Blackjack przy stole ───────────────

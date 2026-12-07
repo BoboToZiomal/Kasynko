@@ -218,6 +218,7 @@ const App = (() => {
     [/^\/admin\/player-bets$/, (m, b) => ['dk_admin_player_bets', { p_user_id: b.userId, p_game: b.game || null, p_before: b.before ?? null }]],
     [/^\/admin\/player-tx$/, (m, b) => ['dk_admin_player_tx', { p_user_id: b.userId, p_before: b.before ?? null }]],
     [/^\/admin\/settings$/, (m, b) => ['dk_admin_settings', { p_settings: b?.settings ?? null }]],
+    [/^\/admin\/coinpush\/jackpot$/, (m, b) => ['dk_admin_cp_jackpot', { p_pool: b?.pool ?? null, p_start: b?.start ?? null }]],
     [/^\/admin\/games\/toggle$/, (m, b) => ['dk_admin_game_toggle', { p_game: b.game, p_enabled: !!b.enabled }]],
   ];
 
