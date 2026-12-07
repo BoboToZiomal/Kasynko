@@ -3,7 +3,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, esc, $, $$, route, onLeave, state, setUser, showBalance, requireLogin } = App;
+  const { I, api, toast, coin, fmt, esc, nk, $, $$, route, onLeave, state, setUser, showBalance, requireLogin } = App;
   const G = Games;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -365,7 +365,7 @@
       $('#cp-jack-s').textContent = j.lastAmount ? `Ostatnio: ${j.lastUser || 'Gracz'} – ${fmt(j.lastAmount)} ŻK` : 'Jeszcze nikt go nie trafił';
       $('#cp-big').innerHTML = !st.big.length ? '<div class="empty" style="padding:14px">Jeszcze nikt nie wygrał dużo – może Ty?</div>'
         : `<table class="tbl live-tbl"><thead><tr><th>Gracz</th><th>Co spadło</th><th class="num">Moneta</th><th class="num">Wygrana</th></tr></thead><tbody>
-          ${st.big.map((b) => `<tr class="${b.mine ? 'me' : ''}"><td><b>${esc(b.username)}</b></td>
+          ${st.big.map((b) => `<tr class="${b.mine ? 'me' : ''}"><td><b>${nk(b.username)}</b></td>
             <td>${b.jackpot ? '<b class="cp-jp-t">JACKPOT</b>' : (b.items || []).map((t) => `<span class="cp-ico">${ITEM_SVG[t] || ''}</span>`).join('') || 'monety'}</td>
             <td class="num">${fmt(b.bet)}</td><td class="num pos">${fmt(b.payout)}</td></tr>`).join('')}</tbody></table>`;
     }

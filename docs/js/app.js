@@ -142,6 +142,8 @@ const App = (() => {
     [/^\/avatar$/, (m, b) => ['dk_avatar_set', { p_data: b.data }]],
     [/^\/recent$/, () => ['dk_recent_games', {}]],
     [/^\/avatars$/, (m, b) => ['dk_avatars', { p_names: b.names }]],
+    [/^\/prestige$/, () => ['dk_prestige', {}]],
+    [/^\/prestige\/list$/, () => ['dk_prestige_list', {}]],
     [/^\/achievements$/, (m, b) => ['dk_achievements', { p_user: b?.user ?? null }]],
     [/^\/fair$/, () => ['dk_fair_state', {}]],
     [/^\/fair\/rotate$/, (m, b) => ['dk_fair_rotate', { p_client: b.client ?? null }]],
@@ -226,7 +228,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
-    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_recent_games', 'dk_hidden_codes']);
+    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -806,7 +808,7 @@ const App = (() => {
     const dd = document.createElement('div');
     dd.className = 'dropdown';
     dd.innerHTML = `
-      <div class="dd-head">${ava(u.username, u.av, 'ava-dd')}<b>${esc(u.username)}</b>VIP: ${esc(u.vip.level)}${u.isAdmin ? ' · Administrator' : ''}</div>
+      <div class="dd-head">${ava(u.username, u.av, 'ava-dd')}<b>${nk(u.username)}</b>VIP: ${esc(u.vip.level)}${u.isAdmin ? ' · Administrator' : ''}</div>
       <a href="#/profile">${I.user}Profil</a>
       <button data-a="wallet">${I.wallet}Portfel</button>
       <a href="#/history">${I.history}Historia gier</a>
@@ -1020,7 +1022,7 @@ const App = (() => {
       else if (t) {
         t.innerHTML = L.wins.length ? L.wins.map((w) => `
           <div class="win-card">${gameThumb(w.game)}
-            <div style="min-width:0"><div class="who">${esc(w.username)} wygrał(a)</div>
+            <div style="min-width:0"><div class="who">${nk(w.username)} wygrał(a)</div>
             <div class="amt">${fmt(w.payout)} ŻK</div>
             <div class="game">w grze ${esc(gameName(w.game))} · ${(w.payout / w.bet).toFixed(2)}×</div></div>
           </div>`).join('') : '<div class="wins-empty">Jeszcze nikt nic nie wygrał. Może Ty będziesz pierwszy?</div>';
@@ -1043,7 +1045,7 @@ const App = (() => {
     return `<div class="card vip-card">
       <svg class="star" viewBox="0 0 64 64"><path d="M32 6l7.6 16.2 17.4 2.3-12.8 12.2 3.2 17.6L32 45.6l-15.4 8.7 3.2-17.6L7 24.5l17.4-2.3z" fill="none" stroke="#c69c6d" stroke-width="5" stroke-linejoin="round"/></svg>
       <div class="vip-body">
-        <div class="vip-row"><span>${esc(u.username)}</span><span class="pct">${u.vip.progress.toFixed(2).replace('.', ',')}%</span></div>
+        <div class="vip-row"><span>${nk(u.username)}</span><span class="pct">${u.vip.progress.toFixed(2).replace('.', ',')}%</span></div>
         <div class="bar"><i style="width:${u.vip.progress}%"></i></div>
         <div class="vip-row levels"><span>${esc(u.vip.level)} · bonusy ×${String(u.vip.bonusMult ?? 1).replace('.', ',')}</span><span>${esc(u.vip.next ?? 'Maksymalny poziom')}${u.vip.nextBonusMult ? ' · ×' + String(u.vip.nextBonusMult).replace('.', ',') : ''}</span></div>
         ${u.vip.nextFrom ? `<div class="dim" style="font-size:13px;margin-top:4px">Do poziomu ${esc(u.vip.next)} brakuje ${fmt(Math.max(0, u.vip.nextFrom * 100 - u.wagered))} ŻK obrotu.</div>` : ''}
@@ -1106,8 +1108,59 @@ const App = (() => {
   function vipView(view) {
     view.innerHTML = `<h1 class="page-title">${I.crown}Klub VIP</h1>
       ${state.user ? vipCard(state.user) : '<div class="card">Zaloguj się, aby zobaczyć swój postęp.</div>'}
-      <div class="section">${vipTable()}</div>`;
+      <div class="section">${vipTable()}</div>
+      <div class="section" id="pz-sec">${prestigeCard()}</div>`;
+    bindPrestige(view);
   }
+
+  // ───────────────────────── prestiż ─────────────────────────
+  const prestigeCost = () => Math.round(Number(state.config?.prestigeCost ?? 100000) * 100);
+  function prestigeCard() {
+    const u = state.user, cost = prestigeCost(), lvl = u?.prestige || 0;
+    const can = u && u.approved !== false && u.balance >= cost;
+    return `<div class="card pz-card">
+      <div class="pz-head"><h2>${I.crown}Prestiż</h2>${lvl ? pzBadge(lvl, 'pz-lg') : ''}</div>
+      <p class="muted" style="margin:0 0 12px">Zapłać <b>${fmt(cost)} ŻK</b>, zacznij od zera i noś przy nicku odznakę prestiżu – widzą ją wszyscy na czacie, w rankingach i przy stołach. Każdy kolejny prestiż podnosi poziom odznaki (${[1, 2, 3, 4, 5].map((n) => pzBadge(n)).join(' ')}).</p>
+      <div class="pz-cols">
+        <div><b class="neg">Zeruje się</b><ul><li>łączny obrót i wygrane</li><li>poziom VIP (wracasz do Grzesznika, bonusy ×1)</li><li>statystyki w profilu (rundy, wygrane, rekordy)</li></ul></div>
+        <div><b class="pos">Zostaje</b><ul><li>saldo (minus opłata)</li><li>historia gier i transakcji</li><li>osiągnięcia i wygrane wyzwania</li><li>kredyty, żetony specjalne, pozycje w grach</li></ul></div>
+      </div>
+      ${!u ? '<button class="btn btn-blue" data-login>Zaloguj się</button>'
+        : `<button class="btn btn-gold" id="pz-go" ${can ? '' : 'disabled'}>${I.crown}${lvl ? `Prestiż ${lvl + 1}` : 'Zrób prestiż'} · ${fmt(cost)} ŻK</button>
+           ${u.balance < cost ? `<div class="dim" style="font-size:13px;margin-top:8px">Brakuje Ci ${fmt(cost - u.balance)} ŻK.</div>` : ''}
+           ${lvl ? `<div class="dim" style="font-size:13px;margin-top:8px">Twój prestiż: ${lvl}${u.prestigeAt ? ` · ostatni ${dateTime(u.prestigeAt)}` : ''}</div>` : ''}`}
+    </div>`;
+  }
+  function bindPrestige(view) {
+    $$('[data-login]', $('#pz-sec', view)).forEach((b) => (b.onclick = () => authModal('login')));
+    const b = $('#pz-go', view);
+    if (!b) return;
+    b.onclick = () => {
+      const u = state.user, cost = prestigeCost(), next = (u.prestige || 0) + 1;
+      openModal({
+        title: `Prestiż ${next}`, icon: I.crown,
+        body: `<p style="margin-top:0">Na pewno? Zapłacisz <b>${fmt(cost)} ŻK</b>, a Twój obrót, poziom VIP (${esc(u.vip.level)} → Grzesznik) i statystyki wyzerują się. <b>Tego nie da się cofnąć.</b></p>
+          <p class="muted">W zamian przy nicku dostaniesz odznakę ${pzBadge(next)}</p>
+          <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px"><button class="btn btn-ghost" id="pz-no">Anuluj</button><button class="btn btn-gold" id="pz-yes">${I.crown}Tak, robię prestiż</button></div>`,
+        onMount: (m, close) => {
+          $('#pz-no', m).onclick = close;
+          $('#pz-yes', m).onclick = async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            try {
+              const r = await api('/prestige', {});
+              close();
+              setUser(r.user);
+              toast(`Prestiż ${r.prestige}! Odznaka jest już przy Twoim nicku.`, 'ok');
+              await pzLoad(true);
+              if (location.hash === '#/vip') vipView(view);
+            } catch (ex) { btn.disabled = false; toast(ex.message, 'err'); }
+          };
+        },
+      });
+    };
+  }
+
 
   // ───────────────────────── ranking ─────────────────────────
   function leaderboardView(view) {
@@ -1130,10 +1183,10 @@ const App = (() => {
       if (!rows.length) html = '<div class="empty">Brak danych — zagraj, żeby trafić do rankingu!</div>';
       else if (tab === 'richest') {
         html = `<table class="tbl"><thead><tr><th>#</th><th>Gracz</th><th class="num">Saldo</th><th class="num">Obrót</th></tr></thead><tbody>
-          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${ava(r.username, r.av, 'ava-xs')}${esc(r.username)}</button></td><td class="num">${amt(r.balance)}</td><td class="num">${amt(r.wagered)}</td></tr>`).join('')}</tbody></table>`;
+          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${ava(r.username, r.av, 'ava-xs')}${nk(r.username)}</button></td><td class="num">${amt(r.balance)}</td><td class="num">${amt(r.wagered)}</td></tr>`).join('')}</tbody></table>`;
       } else {
         html = `<table class="tbl"><thead><tr><th>#</th><th>Gracz</th><th>Gra</th><th class="num">Stawka</th><th class="num">Mnożnik</th><th class="num">Wygrana</th><th>Kiedy</th></tr></thead><tbody>
-          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${ava(r.username, r.av, 'ava-xs')}${esc(r.username)}</button></td><td>${esc(gameName(r.game))}</td>
+          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${ava(r.username, r.av, 'ava-xs')}${nk(r.username)}</button></td><td>${esc(gameName(r.game))}</td>
             <td class="num">${amt(r.bet)}</td><td class="num">${(r.payout / r.bet).toFixed(2)}×</td>
             <td class="num pos">${amt(r.payout)}</td><td class="muted">${ago(r.created_at)}</td></tr>`).join('')}</tbody></table>`;
       }
@@ -1185,7 +1238,7 @@ const App = (() => {
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }
-  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', loan: 'Kredyt', repay: 'Spłata kredytu', tokens: 'Żetony specjalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny' };
+  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', loan: 'Kredyt', repay: 'Spłata kredytu', tokens: 'Żetony specjalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny', prestige: 'Prestiż' };
 
   function historyView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć historię.</div>'; return; }
@@ -1247,6 +1300,50 @@ const App = (() => {
     for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1 && (n.classList.contains('ava') || n.getElementsByClassName('ava').length)) avScan(n);
   }).observe(document.documentElement, { childList: true, subtree: true });
 
+  // ───────────────────────── prestiż (odznaka przy nicku) ─────────────────────────
+  // nk(nick) = nick + pusty znacznik <i class="pz">; odznaki wszystkich graczy pobieramy jedną listą (dk_prestige_list).
+  let PZ = new Map(), pzAt = 0, pzBusy = false;
+  const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  const pzLabel = (n) => ROMAN[n] || String(n);
+  /** Odznaka prestiżu w HTML (np. na stronie VIP) – n = poziom prestiżu. */
+  function pzBadge(n, cls = '') {
+    n = Number(n) || 0;
+    if (n <= 0) return '';
+    return `<i class="pz on ${cls}" data-l="${Math.min(n, 5)}" title="Prestiż ${n}">${I.crown}${pzLabel(n)}</i>`;
+  }
+  function nk(name) {
+    const s = String(name ?? '');
+    return `${esc(s)}<i class="pz" data-pz="${esc(s)}"></i>`;
+  }
+  function pzPaint(el) {
+    const n = PZ.get(el.dataset.pz.toLowerCase()) || 0;
+    if (Number(el.dataset.n || 0) === n) return;
+    el.dataset.n = n;
+    el.classList.toggle('on', n > 0);
+    el.dataset.l = Math.min(n, 5);
+    el.title = n ? `Prestiż ${n}` : '';
+    el.innerHTML = n ? `${I.crown}${pzLabel(n)}` : '';
+  }
+  async function pzLoad(force = false) {
+    if (pzBusy || !state.user || (!force && Date.now() - pzAt < 120000)) return;
+    pzBusy = true; pzAt = Date.now();
+    try {
+      const r = await api('/prestige/list');
+      PZ = new Map(Object.entries(r || {}).map(([k, v]) => [k.toLowerCase(), Number(v) || 0]));
+    } catch { /* bez odznak */ }
+    pzBusy = false;
+    document.querySelectorAll('.pz[data-pz]').forEach(pzPaint);
+  }
+  new MutationObserver((list) => {
+    let any = false;
+    for (const m of list) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      const els = n.classList.contains('pz') && n.dataset.pz !== undefined ? [n] : n.querySelectorAll('.pz[data-pz]');
+      for (const el of els) { pzPaint(el); any = true; }
+    }
+    if (any) pzLoad();
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
   // ───────────────────────── profil ─────────────────────────
   async function profileView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć profil.</div>'; return; }
@@ -1254,7 +1351,7 @@ const App = (() => {
     const u = state.user;
     if (!u) return;
     const profit = u.won - u.wagered;
-    view.innerHTML = `<h1 class="page-title pf-title"><button type="button" class="pf-ava" id="pf-ava-big" title="Zmień avatar">${ava(u.username, u.av, 'ava-lg')}<span class="pf-cam">${I.camera}</span></button>${esc(u.username)} ${u.isAdmin ? '<span class="badge admin">Administrator</span>' : ''}</h1>
+    view.innerHTML = `<h1 class="page-title pf-title"><button type="button" class="pf-ava" id="pf-ava-big" title="Zmień avatar">${ava(u.username, u.av, 'ava-lg')}<span class="pf-cam">${I.camera}</span></button>${nk(u.username)} ${u.isAdmin ? '<span class="badge admin">Administrator</span>' : ''}</h1>
       <div class="stats-grid">
         <div class="stat"><div class="k">Saldo</div><div class="v">${coin()}${fmt(u.balance)}</div><div class="s">≈ ${pln(u.balance)}</div></div>
         <div class="stat"><div class="k">Łączny obrót</div><div class="v">${coin()}${fmt(u.wagered)}</div></div>
@@ -1339,6 +1436,6 @@ const App = (() => {
   return {
     state, I, api, toast, openModal, authModal, walletModal, setUser, showBalance, requireLogin,
     route, onLeave, render, start, coin, logoSvg, fmt, amt, pln, esc, ago, dateTime, $, $$,
-    GAMES, gameName, gameOff, loginWall, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut,
+    GAMES, gameName, gameOff, loginWall, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut, nk, pzBadge,
   };
 })();
