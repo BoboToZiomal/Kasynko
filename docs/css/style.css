@@ -1770,3 +1770,20 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 :is(.tile, .cat-card):hover .dra-down { animation: draDown 1.4s ease-in-out infinite alternate; }
 @keyframes draDown { to { transform: translateY(10px); } }
 @media (max-width: 600px) { .dr-pit { padding: 16px 8px; gap: 8px; } .dr-shaft { height: 300px; } .dr-pill { padding: 8px 4px; } }
+
+/* Dla gości: kasyno bez pieniędzy */
+.guest-note { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 16px; border-radius: 14px;
+  background: linear-gradient(120deg, rgba(46,196,182,.16), rgba(167,139,250,.12)); border: 1px solid rgba(46,196,182,.35); font-size: 14px; }
+.guest-note > svg { width: 22px; height: 22px; flex: none; color: #2ec4b6; }
+.guest-note > div { flex: 1; }
+.welcome-lead { font-size: 16px; margin: 0 0 14px; }
+.welcome-list { list-style: none; padding: 0; margin: 0 0 18px; display: grid; gap: 10px; }
+.welcome-list li { display: flex; gap: 10px; align-items: flex-start; background: var(--bg); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.welcome-list li svg { width: 20px; height: 20px; flex: none; color: var(--muted); margin-top: 1px; }
+.welcome-btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 10px; }
+@media (max-width: 600px), (max-height: 720px) {
+  .modal:has(.welcome) .modal-hero { display: none; }
+  .welcome-lead { font-size: 15px; margin-bottom: 10px; }
+  .welcome-list { gap: 8px; margin-bottom: 14px; }
+  .welcome-list li { padding: 8px 10px; font-size: 13px; }
+}
