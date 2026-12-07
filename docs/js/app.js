@@ -163,6 +163,10 @@ const App = (() => {
     [/^\/games\/bonus\/state$/, (m, b) => ['dk_slot_bonus_state', { p_game: b.game }]],
     [/^\/games\/nvp\/spin$/, (m, b) => ['dk_nvp_spin', { p_amount: b.amount, p_side: b.side, p_buy: !!b.buy }]],
     [/^\/games\/zule\/spin$/, (m, b) => ['dk_zule_spin', { p_amount: b.amount, p_buy: !!b.buy }]],
+    [/^\/games\/cross$/, () => ['dk_cross_state', {}]],
+    [/^\/games\/cross\/start$/, (m, b) => ['dk_cross_start', { p_amount: b.amount, p_difficulty: b.difficulty }]],
+    [/^\/games\/cross\/step$/, () => ['dk_cross_step', {}]],
+    [/^\/games\/cross\/cashout$/, () => ['dk_cross_cashout', {}]],
     [/^\/games\/drill$/, (m, b) => ['dk_drill', { p_amount: b.amount, p_target: b.target, p_pick: b.pick }]],
     [/^\/games\/forge\/spin$/, (m, b) => ['dk_forge_spin', { p_amount: b.amount, p_buy: b.buy || null }]],
     [/^\/games\/plinko\/drop$/, (m, b) => ['dk_plinko_drop', { p_amount: b.amount, p_risk: b.risk, p_rows: b.rows }]],
@@ -226,7 +230,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
-    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_recent_games', 'dk_hidden_codes']);
+    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -632,6 +636,19 @@ const App = (() => {
       <path class="kz-spark" d="M48 34l-4-8M56 32l2-9M62 36l7-6M40 36l-8-4" stroke="#ffd23d" stroke-width="2.5" stroke-linecap="round"/></svg>`;
   }
 
+  function crossArt() {
+    const lane = (x) => `<rect x="${x}" y="0" width="22" height="100" fill="#1d2029"/><path d="M${x + 22} 0v100" stroke="#ffffff30" stroke-width="1.5" stroke-dasharray="6 5"/>`;
+    return `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#2e2a33"/>${lane(18)}${lane(40)}${lane(62)}
+      <g class="cxa-car"><rect x="66" y="0" width="14" height="24" rx="4" fill="#d1153a" stroke="#6a0a1c" stroke-width="1.5"/><ellipse cx="69.5" cy="22" rx="2" ry="1.4" fill="#fff6b0"/><ellipse cx="76.5" cy="22" rx="2" ry="1.4" fill="#fff6b0"/>
+        <path d="M68 0q2-5 5-3q2-4 5 3z" fill="#ff7a1a"/></g>
+      <ellipse cx="29" cy="62" rx="8" ry="4.5" fill="#3a3f4c"/><ellipse cx="51" cy="62" rx="8" ry="4.5" fill="#3a3f4c"/>
+      <rect x="20" y="70" width="18" height="8" rx="4" fill="#f6c544"/><rect x="42" y="70" width="18" height="8" rx="4" fill="#3b4256"/>
+      <g class="cxa-goat"><ellipse cx="27" cy="54" rx="9" ry="6" fill="#ece6da" stroke="#3a2a2a" stroke-width="1.4"/>
+        <path d="M33 47q3-3 6-2q3 1 2 6l-2 4q-3 1-5-2z" fill="#f3eee4" stroke="#3a2a2a" stroke-width="1.4"/>
+        <path d="M34 46q-1-6 3-8q-1 4 1 6zM38 45q1-6 5-7q-2 4-2 7z" fill="#b3122e"/><circle cx="37.5" cy="49" r="1" fill="#2a1014"/>
+        <path d="M22 59v5M26 60v5M30 60v5M33 59v5" stroke="#3a2a2a" stroke-width="2" stroke-linecap="round"/></g></svg>`;
+  }
+
   function drillArt() {
     const d = (x, c, s) => `<g transform="translate(${x} 0)"><g class="${s}"><rect x="-9" y="18" width="18" height="18" rx="5" fill="#c8d0dc" stroke="#141820" stroke-width="2"/>
       <circle cy="27" r="5" fill="${c}"/><rect x="-11" y="36" width="22" height="5" rx="2" fill="#3a4252"/>
@@ -721,6 +738,7 @@ const App = (() => {
     { id: 'forge', name: 'Piekielna Kuźnia', sub: 'Automat · skupiska', cat: 'slots', bg: 'linear-gradient(165deg,#ff9a3d 0%,#b5122e 48%,#1c0a14 100%)', art: forgeArt, icon: 'flame' },
     { id: 'coinpush', name: 'Coin Pusher', sub: 'Spychacz · jackpot', cat: 'slots', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 52%,#3a0a1e 100%)', art: pushArt, icon: 'bank' },
     { id: 'plinko', name: 'Plinko', sub: 'Kulka i kołki', cat: 'random', bg: 'linear-gradient(165deg,#ff7a45 0%,#d81b60 52%,#3d0a4f 100%)', art: plinkoArt, icon: 'plinko' },
+    { id: 'cross', name: 'Piekielna Przeprawa', sub: 'Przejdź przez ulicę', cat: 'random', bg: 'linear-gradient(165deg,#ff8a3d 0%,#c2185b 52%,#2a0b3a 100%)', art: crossArt, icon: 'flame' },
     { id: 'drill', name: 'Diabelskie Wiertła', sub: 'Cel i szansa', cat: 'random', bg: 'linear-gradient(165deg,#f6c544 0%,#d9431f 50%,#3a1020 100%)', art: drillArt, icon: 'flame' },
     { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
   ];
@@ -1276,6 +1294,10 @@ const App = (() => {
     if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
     if (b.game === 'nvp') return `${d.side === 'chybice' ? 'Chybice' : 'Drezdenko'} · ${d.buy ? `kupiona bitka · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins && !d.buy ? ` · bitka ${d.freeSpins} spinów` : ''}${d.battles ? ` · walk: ${d.battles}` : ''}`;
     if (b.game === 'zule') return `${d.buy ? `kupiony bonus · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins ? ` · ${d.freeSpins} spinów, mnożnik ×${d.fsMult}` : ''}`;
+    if (b.game === 'cross') {
+      const N = { easy: 'Łatwy', medium: 'Średni', hard: 'Trudny', expert: 'Ekspert' };
+      return `${N[d.difficulty] ?? d.difficulty} · ${b.payout > 0 ? `przebyte pasy: ${d.step}/${d.lanes} · ${xTxt(d.multiplier)}` : `wózek na pasie ${d.step}/${d.lanes}`}`;
+    }
     if (b.game === 'drill') {
       const N = ['Płomień', 'Kryształ', 'Czaszka'];
       return `${N[d.pick] ?? 'Wiertło'}: <b>${xTxt(d.result)}</b> · cel ${xTxt(d.target)}${Array.isArray(d.results) ? ` <span class="dim">(${d.results.map(xTxt).join(' / ')})</span>` : ''}`;

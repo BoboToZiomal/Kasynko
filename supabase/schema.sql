@@ -109,6 +109,19 @@ create table if not exists kasyno.mines_games (
   updated_at  timestamptz not null default now()
 );
 
+create table if not exists kasyno.cross_games (
+  user_id     bigint primary key references kasyno.users(id) on delete cascade,
+  bet         bigint not null,
+  difficulty  text not null,
+  lanes       int not null,
+  crash       int not null,              -- pas, na którym wózek przejeżdża koziołka (lanes + 1 = przejdzie wszystkie)
+  step        int not null default 0,    -- liczba przebytych pasów
+  status      text not null,             -- running | cashed | lost
+  payout      bigint not null default 0,
+  fair        jsonb,
+  updated_at  timestamptz not null default now()
+);
+
 create table if not exists kasyno.tower_games (
   user_id     bigint primary key references kasyno.users(id) on delete cascade,
   bet         bigint not null,
@@ -561,6 +574,7 @@ alter table kasyno.mbj_table enable row level security;
 alter table kasyno.mbj_seats enable row level security;
 alter table kasyno.mines_games enable row level security;
 alter table kasyno.tower_games enable row level security;
+alter table kasyno.cross_games enable row level security;
 
 -- Usuwamy stare wersje funkcji API (pozwala bezpiecznie zmieniać ich parametry).
 do $$ declare r record; begin
@@ -663,7 +677,7 @@ end $$;
 -- Gry z osobnymi limitami stawek (klucz → nazwa do komunikatów).
 create or replace function kasyno.game_names() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher","forge":"Piekielna Kuźnia","drill":"Diabelskie Wiertła"}'::jsonb
+  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher","forge":"Piekielna Kuźnia","drill":"Diabelskie Wiertła","cross":"Piekielna Przeprawa"}'::jsonb
 $$;
 
 /** Obowiązujące limity stawki w grze: własne ustawienie gry albo limit globalny. */
@@ -1286,6 +1300,132 @@ begin
     jsonb_build_object('roll', roll, 'target', t, 'mode', p_mode, 'multiplier', mult));
   return jsonb_build_object('roll', roll, 'target', t, 'mode', p_mode, 'chance', chance, 'multiplier', mult,
     'won', won, 'payout', payout, 'bet', bet, 'user', kasyno.user_json(u.id));
+end $$;
+
+-- ═══════════════════════════ GRA: Piekielna Przeprawa (RTP 99%) ═══════════════════════════
+-- Koziołek przechodzi przez pasy piekielnej ulicy. Na pasie i wózek przejeżdża go z szansą p_i = (p0 + (i − 1)·dp) / 1000
+-- (każdy kolejny pas groźniejszy). Gracz po każdym pasie może wypłacić: mnożnik po k pasach = ⌊0,99 / Π(1 − p_i) · 100⌋ / 100.
+-- Poziomy: easy 20 pasów (4% + 1%/pas) · medium 20 (12% + 1,5%) · hard 16 (20% + 2%) · expert 12 (30% + 3%).
+-- Cały przebieg losujemy przy starcie: dla każdego pasu rand_int(1000) < p_i → wózek (liczy się pierwszy taki pas).
+create or replace function kasyno.cross_cfg(p_diff text, out lanes int, out p0 int, out dp int)
+language plpgsql immutable set search_path = '' as $$
+begin
+  case p_diff
+    when 'easy' then lanes := 20; p0 := 40; dp := 10;
+    when 'medium' then lanes := 20; p0 := 120; dp := 15;
+    when 'hard' then lanes := 16; p0 := 200; dp := 20;
+    when 'expert' then lanes := 12; p0 := 300; dp := 30;
+    else lanes := null;
+  end case;
+end $$;
+
+create or replace function kasyno.cross_mults(p_diff text) returns numeric[]
+language plpgsql immutable set search_path = '' as $$
+declare c record; sv numeric := 1; out numeric[] := '{}'; i int;
+begin
+  select * into c from kasyno.cross_cfg(p_diff);
+  for i in 1..c.lanes loop
+    sv := sv * (1000 - (c.p0 + (i - 1) * c.dp)) / 1000;
+    out := out || round(floor(0.99 / sv * 100) / 100, 2);
+  end loop;
+  return out;
+end $$;
+
+create or replace function kasyno.cross_view(g kasyno.cross_games, p_uid bigint) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare m numeric[];
+begin
+  if g.user_id is null then return jsonb_build_object('game', null, 'user', kasyno.user_json(p_uid)); end if;
+  m := kasyno.cross_mults(g.difficulty);
+  return jsonb_build_object(
+    'game', jsonb_build_object(
+      'status', g.status, 'bet', g.bet, 'difficulty', g.difficulty, 'lanes', g.lanes, 'step', g.step,
+      'multiplier', case when g.step > 0 then m[g.step] else 1 end,
+      'multipliers', to_jsonb(m), 'payout', g.payout,
+      'crash', case when g.status <> 'running' and g.crash <= g.lanes then g.crash end),
+    'user', kasyno.user_json(p_uid));
+end $$;
+
+create or replace function kasyno.cross_finish(g kasyno.cross_games) returns kasyno.cross_games
+language plpgsql set search_path = '' as $$
+declare x numeric := 0;
+begin
+  if g.status = 'cashed' then
+    x := (kasyno.cross_mults(g.difficulty))[g.step];
+    g.payout := floor(g.bet * x);
+    perform kasyno.pay_win(g.user_id, g.payout, 'cross');
+  else
+    g.payout := 0;
+  end if;
+  update kasyno.cross_games set status = g.status, step = g.step, payout = g.payout, updated_at = now() where user_id = g.user_id;
+  perform kasyno.record_bet(g.user_id, 'cross', g.bet, g.payout, jsonb_build_object(
+    'fair', g.fair, 'difficulty', g.difficulty, 'lanes', g.lanes, 'step', g.step,
+    'crash', case when g.crash <= g.lanes then g.crash end, 'multiplier', x));
+  return g;
+end $$;
+
+create or replace function public.dk_cross_state(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.cross_games;
+begin
+  select * into g from kasyno.cross_games where user_id = u.id;
+  return kasyno.cross_view(g, u.id);
+end $$;
+
+create or replace function public.dk_cross_start(p_token text default null, p_amount numeric default null, p_difficulty text default 'medium')
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); bet bigint := kasyno.cents(p_amount); g kasyno.cross_games;
+        c record; cr int; i int; fair jsonb;
+begin
+  perform kasyno.validate_stake(bet, 'cross');
+  select * into c from kasyno.cross_cfg(p_difficulty);
+  if c.lanes is null then perform kasyno.fail('Nieznany poziom trudności'); end if;
+  select * into g from kasyno.cross_games where user_id = u.id for update;
+  if found and g.status = 'running' then perform kasyno.fail('Najpierw dokończ obecną przeprawę'); end if;
+  perform kasyno.take_bet(u.id, bet, 'cross');
+  fair := kasyno.fair_user(u.id);
+  perform set_config('kasyno.finfo', '', true);
+  cr := c.lanes + 1;
+  for i in 1..c.lanes loop          -- zawsze tyle losowań, ile pasów (łatwiej sprawdzić w Uczciwości)
+    if kasyno.rand_int(1000) < c.p0 + (i - 1) * c.dp and cr > c.lanes then cr := i; end if;
+  end loop;
+  perform kasyno.fair_stop();
+  delete from kasyno.cross_games where user_id = u.id;
+  insert into kasyno.cross_games(user_id, bet, difficulty, lanes, crash, step, status, fair)
+  values (u.id, bet, p_difficulty, c.lanes, cr, 0, 'running', fair)
+  returning * into g;
+  return kasyno.cross_view(g, u.id);
+end $$;
+
+create or replace function public.dk_cross_step(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.cross_games;
+begin
+  select * into g from kasyno.cross_games where user_id = u.id for update;
+  if not found or g.status <> 'running' then perform kasyno.fail('Nie masz trwającej przeprawy – kliknij „Graj”'); end if;
+  g.step := g.step + 1;
+  if g.step = g.crash then
+    g.status := 'lost';
+    g := kasyno.cross_finish(g);
+  elsif g.step = g.lanes then
+    g.status := 'cashed';                            -- druga strona ulicy
+    g := kasyno.cross_finish(g);
+  else
+    update kasyno.cross_games set step = g.step, updated_at = now() where user_id = u.id;
+  end if;
+  return kasyno.cross_view(g, u.id);
+end $$;
+
+create or replace function public.dk_cross_cashout(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); g kasyno.cross_games;
+begin
+  select * into g from kasyno.cross_games where user_id = u.id for update;
+  if not found or g.status <> 'running' then perform kasyno.fail('Nie masz trwającej przeprawy'); end if;
+  if g.step = 0 then perform kasyno.fail('Przejdź przynajmniej jeden pas, zanim wypłacisz'); end if;
+  g.status := 'cashed';
+  g := kasyno.cross_finish(g);
+  return kasyno.cross_view(g, u.id);
 end $$;
 
 -- ═══════════════════════════ GRA: Diabelskie Wiertła (RTP 99%) ═══════════════════════════

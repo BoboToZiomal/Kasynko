@@ -39,6 +39,7 @@ const Fair = (() => {
     const perm = await shuffle(rng, 312);
     return perm.map((p) => base[p]);
   }
+  const CROSS = { easy: [20, 40, 10], medium: [20, 120, 15], hard: [16, 200, 20], expert: [12, 300, 30] };
   const TOWER = { easy: [4, 1], medium: [3, 1], hard: [2, 1], expert: [3, 2], master: [4, 3] };
 
   /** Wynik gry z ziaren. p – parametry gry (miny, rzędy, poziom). */
@@ -55,6 +56,12 @@ const Fair = (() => {
       case 'mines': {
         const m = +p.mines || 3;
         return { mines: (await shuffle(rng, 25)).slice(0, m).sort((a, b) => a - b) };
+      }
+      case 'cross': {
+        const [lanes, p0, dp] = CROSS[p.difficulty] || CROSS.medium;
+        let crash = null;
+        for (let i = 1; i <= lanes; i++) if ((await rng(1000)) < p0 + (i - 1) * dp && crash === null) crash = i;
+        return { crossCrash: crash, crossLanes: lanes };
       }
       case 'tower': {
         const [cols, traps] = TOWER[p.difficulty] || TOWER.medium, floors = [];
@@ -130,9 +137,9 @@ if (typeof App !== 'undefined') (() => {
   const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
   const GAMES = {
     roulette: 'Ruletka', live_roulette: 'Ruletka Live', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
-    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Diabelskie Wiertła',
+    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Diabelskie Wiertła', cross: 'Piekielna Przeprawa',
   };
-  const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier' };
+  const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier', cross: 'difficulty' };
 
   function describe(game, r, p) {
     if (!r) return 'Tej gry nie da się jeszcze powtórzyć w przeglądarce – sprawdź zgodność hasha.';
@@ -140,6 +147,7 @@ if (typeof App !== 'undefined') (() => {
     if ('roll' in r) return `Wynik rzutu: <b>${r.roll.toFixed(2)}</b>`;
     if ('slot' in r) return `Ścieżka: ${r.path.map((d) => (d ? 'P' : 'L')).join('')} → przegródka <b>${r.slot}</b> (licząc od lewej od 0)`;
     if ('mines' in r) return `Miny na polach: <b>${r.mines.join(', ')}</b> (pola 0–24, od lewego górnego, wierszami)`;
+    if ('crossCrash' in r) return r.crossCrash ? `Wózek przejeżdża na pasie <b>${r.crossCrash}</b> z ${r.crossLanes} – wcześniejsze pasy są bezpieczne` : `Wszystkie <b>${r.crossLanes}</b> pasów bezpieczne – koziołek dochodzi do mety`;
     if ('floors' in r) return `Pułapki na piętrach (od dołu): ${r.floors.map((f, i) => `${i + 1}: <b>${f.join(', ')}</b>`).join(' · ')}`;
     if ('crashPoint' in r) return `Punkt wybuchu: <b>${r.crashPoint.toFixed(2)}×</b>`;
     if ('stockPath' in r) {
