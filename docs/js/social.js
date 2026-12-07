@@ -208,7 +208,8 @@ const Social = (() => {
       const fav = d.games[0];
       const pu = d.user || {};
       $('#st-body').innerHTML = `
-        ${pu.prestige ? `<p class="muted" style="margin:-6px 0 14px">${I.crown} Prestiż ${pu.prestige} – statystyki liczone od ${dateTime(pu.prestigeAt)}.</p>` : ''}
+        ${pu.prestige ? `<p class="muted" style="margin:-6px 0 14px">${I.crown} Prestiż ${pu.prestige} – statystyki liczone od ${dateTime(pu.statsFrom || pu.prestigeAt)}.</p>`
+          : pu.statsFrom ? `<p class="muted" style="margin:-6px 0 14px">Statystyki zresetowane – liczone od ${dateTime(pu.statsFrom)}.</p>` : ''}
         <div class="stats-grid">
           <div class="stat"><div class="k">Rozegrane rundy</div><div class="v">${t.rounds}</div><div class="s">${t.rounds ? `wygrane ${Math.round((t.wins / t.rounds) * 100)}%` : ''}</div></div>
           <div class="stat"><div class="k">Bilans wszystkich gier</div><div class="v ${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</div><div class="s">postawione ${fmt(t.bet)} ŻK</div></div>

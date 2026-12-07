@@ -96,6 +96,7 @@
             <button class="btn btn-sm" id="lr-double">2× moje zakłady</button>
             <button class="btn btn-sm" id="lr-clear">Wycofaj moje</button>
           </div>
+          <div id="lr-presets"></div>
           <div class="live-results"><div class="label" id="lr-res-title">Wyniki</div><div id="lr-results"></div></div>
           <p class="dim" style="font-size:13px;margin:0">Wszyscy gracze obstawiają ten sam spin. Runda trwa 35 s: 22 s na zakłady, potem kręcenie i wyniki. Twoje żetony mają złotą obwódkę, żetony innych są szare.</p>
         </div>
@@ -325,6 +326,30 @@
       if (!mineConfirmed()) { drawBoard(); return; }
       try { apply(await fetchState('/live/roulette/clear', {})); toast('Wycofano Twoje zakłady', 'ok'); } catch (e) { toast(e.message, 'err'); }
     };
+    G.presetPanel($('#lr-presets'), {
+      chip: () => chip,
+      getBets() {
+        const mine = new Map();
+        for (const b of (st?.bets || []).filter((x) => x.mine)) mine.set(betKey(b), (mine.get(betKey(b)) || 0) + b.amount);
+        for (const [k, v] of pending) mine.set(k, (mine.get(k) || 0) + v);
+        return mine;
+      },
+      apply(map, name) {
+        if (!requireLogin() || !st) return;
+        if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
+        const sum = [...map.values()].reduce((a, v) => a + v, 0);
+        if (sum > room()) return toast('Ten preset przekroczyłby Twoje saldo albo limit stawki w rundzie', 'err');
+        for (const [k, v] of map) {
+          pending.set(k, (pending.get(k) || 0) + v);
+          if (!chipStack.has(k)) chipStack.set(k, []);
+          chipStack.get(k).push(v);
+        }
+        Sound.play('chip');
+        drawBoard();
+        flush();
+        toast(`Postawiono: ${name} (${fmt(sum)} ŻK)`, 'ok');
+      },
+    });
     $('#lr-double').onclick = () => {
       if (!requireLogin() || !st) return;
       if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
