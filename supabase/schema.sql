@@ -518,6 +518,9 @@ update kasyno.settings set value = (
   from jsonb_each(value) e)
 where key = 'challengePrizes' and exists (select 1 from jsonb_each(value) e where jsonb_typeof(e.value) = 'number');
 
+-- Żeton to żeton: bez przeliczania na złotówki (usunięte 07.12.2026).
+delete from kasyno.settings where key = 'chipValuePln';
+
 -- Na wszelki wypadek: włączone RLS bez polityk = brak dostępu przez API.
 alter table kasyno.users enable row level security;
 alter table kasyno.sessions enable row level security;
@@ -645,7 +648,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"chipValuePln":0.5,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
+  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -1095,7 +1098,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare s jsonb := kasyno.settings_all();
 begin
   return jsonb_build_object(
-    'minBet', s->'minBet', 'maxBet', s->'maxBet', 'chipValuePln', s->'chipValuePln',
+    'minBet', s->'minBet', 'maxBet', s->'maxBet',
     'registrationOpen', s->'registrationOpen', 'hourlyBonus', s->'hourlyBonus', 'dailyBonus', s->'dailyBonus',
     'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus', 'prestigeCost', s->'prestigeCost',
     'gameLimits', (select jsonb_object_agg(g, jsonb_build_object('minBet', l.min_bet, 'maxBet', l.max_bet))
@@ -4424,7 +4427,7 @@ begin
         n := round((v #>> '{}')::numeric);
         if n is null or n < 0 or n > 1000 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
-      elsif k in ('startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'prestigeCost') then
+      elsif k in ('startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost') then
         n := round((v #>> '{}')::numeric, 2);
         if n is null or n < 0 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;

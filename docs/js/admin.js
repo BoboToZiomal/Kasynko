@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, amt, pln, esc, nk, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES, ava } = App;
+  const { I, api, toast, coin, fmt, amt, esc, nk, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES, ava } = App;
 
   let tab = 'overview';
 
@@ -159,7 +159,7 @@
       title: `${ava(p.username, p.av, 'ava-sm')} ${esc(p.username)} – pełna historia`, icon: '', wide: 'x',
       body: `
         <div class="stats-grid ph-stats" style="margin-bottom:18px">
-          ${statBox('Saldo teraz', coin() + fmt(p.balance), '≈ ' + pln(p.balance))}
+          ${statBox('Saldo teraz', coin() + fmt(p.balance), '')}
           ${statBox('Wygrał / przegrał w grach', signed(tot.payout - tot.bet), `${tot.rounds} rund · postawione ${fmt(tot.bet)} ŻK`)}
           ${statBox('Od admina', fromAdmin(m) ? signed(fromAdmin(m)) : '0,00', `dał ${fmt(m.adminIn)} · zabrał ${fmt(m.adminOut)}${m.tokens ? ` · specjalne ${fmt(m.tokens)}` : ''}`)}
           ${statBox('Bonusy, kody, powitalne', coin() + fmt(gifts(m)), m.loan ? `kredyty: wziął ${fmt(m.loan)} · spłacił ${fmt(m.repay)}` : '')}
@@ -235,8 +235,8 @@
     body().innerHTML = `
       <div class="stats-grid">
         ${stat('Gracze', s.users, `${s.online} online teraz`)}
-        ${stat('Żetony w obiegu', coin() + fmt(s.totalBalance), '≈ ' + pln(s.totalBalance))}
-        ${stat('Wydane przez admina / bonusy', coin() + fmt(s.minted), '≈ ' + pln(s.minted))}
+        ${stat('Żetony w obiegu', coin() + fmt(s.totalBalance), '')}
+        ${stat('Wydane przez admina / bonusy', coin() + fmt(s.minted), '')}
         ${stat('Łączny obrót', coin() + fmt(s.totalWagered), `${s.rounds} rozegranych rund`)}
         ${stat('Wypłacone wygrane', coin() + fmt(s.totalPaid))}
         ${stat('Wynik kasyna', signed(s.houseProfit), 'obrót minus wypłaty')}
@@ -279,7 +279,7 @@
         return `<tr>
           <td><b>${nk(u.username)}</b> ${u.is_admin ? '<span class="badge admin">admin</span>' : ''} ${u.is_blocked ? '<span class="badge blocked">zablokowany</span>' : ''} ${!u.is_approved ? '<span class="badge pending">oczekuje</span>' : ''} ${online ? '<span class="badge online">online</span>' : ''}
             ${u.same_device.length ? `<span class="badge blocked" title="To samo urządzenie co: ${esc(u.same_device.join(', '))}">⚠ multikonto?</span>` : u.same_ip.length ? `<span class="badge pending" title="To samo IP co: ${esc(u.same_ip.join(', '))}">wspólne IP</span>` : ''}</td>
-          <td class="num"><b>${amt(u.balance)}</b><div class="dim" style="font-size:12px">≈ ${pln(u.balance)}</div></td>
+          <td class="num"><b>${amt(u.balance)}</b></td>
           <td class="num">${amt(u.wagered)}</td>
           <td class="num">${signed(u.profit)}</td>
           <td class="num">${u.rounds}</td>
@@ -316,16 +316,16 @@
       title: `Żetony: ${esc(u.username)}`, icon: I.wallet,
       body: `
         <div class="stat" style="background:var(--bg);margin-bottom:14px"><div class="k">Obecne saldo</div>
-          <div class="v">${coin()}${fmt(u.balance)}</div><div class="s">≈ ${pln(u.balance)}</div></div>
+          <div class="v">${coin()}${fmt(u.balance)}</div></div>
         <div class="seg" id="b-mode" style="margin-bottom:14px">
           <button data-m="add" class="active">Dodaj</button><button data-m="sub">Odejmij</button><button data-m="set">Ustaw saldo</button>
         </div>
         <form id="b-form">
           <div class="form-error hidden"></div>
-          <div class="field"><label>Kwota (ŻK) <span class="dim" id="b-pln"></span></label>
+          <div class="field"><label>Kwota (ŻK)</label>
             <div class="input-wrap"><input class="input" id="b-amount" type="number" step="0.5" min="0" required><span class="suffix">${coin()}</span></div></div>
           <div class="chips" style="margin:-4px 0 14px">${[10, 50, 100, 200, 500, 1000].map((v) => `<button type="button" class="btn btn-sm" data-q="${v}">+${v}</button>`).join('')}</div>
-          <div class="field"><label>Notatka (opcjonalnie)</label><input class="input" id="b-note" maxlength="200" placeholder="np. wpłata 20 zł gotówką"></div>
+          <div class="field"><label>Notatka (opcjonalnie)</label><input class="input" id="b-note" maxlength="200" placeholder="np. nagroda za turniej"></div>
           <div class="stat-pill" style="margin-bottom:14px"><span class="muted">Nowe saldo</span><span id="b-new"></span></div>
           <button class="btn btn-green btn-block btn-lg" type="submit">Zapisz</button>
         </form>`,
@@ -334,8 +334,7 @@
         const calc = () => {
           const c = Math.round((Number(input.value) || 0) * 100);
           const nb = mode === 'set' ? c : mode === 'add' ? u.balance + c : u.balance - c;
-          $('#b-new', modal).innerHTML = `${amt(nb, nb < 0 ? 'neg' : '')} <span class="dim" style="font-weight:500">(≈ ${pln(nb)})</span>`;
-          $('#b-pln', modal).textContent = '≈ ' + pln(c);
+          $('#b-new', modal).innerHTML = `${amt(nb, nb < 0 ? 'neg' : '')}`;
           return nb;
         };
         $$('#b-mode button', modal).forEach((b) => (b.onclick = () => {
@@ -626,7 +625,7 @@
     body().innerHTML = `
       <div class="stats-grid">
         ${stat('Aktywne kredyty', st.active, st.overdue ? `<span class="neg">${st.overdue} po terminie</span>` : 'wszystkie w terminie')}
-        ${stat('Do oddania przez graczy', coin() + fmt(st.outstanding), '≈ ' + pln(st.outstanding))}
+        ${stat('Do oddania przez graczy', coin() + fmt(st.outstanding), '')}
         ${stat('Pożyczone łącznie', coin() + fmt(st.lent))}
         ${stat('Zarobione na odsetkach', coin() + fmt(st.interest))}
       </div>
@@ -734,7 +733,6 @@
         <p class="muted" style="font-size:13px;margin:-4px 0 14px">Przy bonusie dziennym, tygodniowym i miesięcznym gracz dostaje podstawę × mnożnik swojego poziomu VIP (od ×1 do ×12). Bonus godzinny jest taki sam dla wszystkich.</p>
         ${num('minBet', 'Minimalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('maxBet', 'Maksymalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
-        ${num('chipValuePln', 'Umowna wartość 1 ŻK', 'zł', '0.01')}
         ${num('prestigeCost', 'Koszt prestiżu', 'ŻK · gracz płaci tyle, by wyzerować statystyki i dostać odznakę')}
         <label class="check" style="margin:6px 0 18px"><input type="checkbox" name="registrationOpen" ${s.registrationOpen ? 'checked' : ''}> Rejestracja nowych kont otwarta</label>
 
@@ -812,7 +810,7 @@
       e.preventDefault();
       const f = e.target;
       const payload = {};
-      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'chipValuePln', 'prestigeCost', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
+      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
       payload.loansEnabled = f.loansEnabled.checked;
       payload.challengePrizes = {};
       $$('[data-prize]', f).forEach((inp) => { (payload.challengePrizes[inp.dataset.prize] ||= [0, 0, 0])[+inp.dataset.place] = Number(inp.value) || 0; });

@@ -80,10 +80,6 @@ const App = (() => {
     return (cents / 100).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
   const amt = (cents, cls = '') => `<span class="coin-inline ${cls}">${coin()}${fmt(cents)}</span>`;
-  function pln(cents) {
-    const v = (cents / 100) * (state.config?.chipValuePln ?? 0.5);
-    return v.toLocaleString('pl-PL', { style: 'currency', currency: 'PLN' });
-  }
   function ago(ts) {
     const s = Math.max(0, (Date.now() - ts) / 1000);
     if (s < 60) return 'przed chwilą';
@@ -329,7 +325,7 @@ const App = (() => {
           <button class="btn btn-blue btn-block btn-lg" type="submit">${mode === 'login' ? 'Zaloguj się' : 'Załóż konto'}</button>
           <p class="form-note">${mode === 'login'
             ? 'Nie pamiętasz hasła? Administrator może je zresetować.'
-            : `Na start dostajesz żetony powitalne. 1 ŻK = ${pln(100)} (wartość umowna).`}</p>
+            : 'Na start dostajesz żetony powitalne. Żetony to tylko waluta w grze – nie da się ich kupić ani wypłacić.'}</p>
         </form>`,
       onMount(modal, close) {
         $$('.seg button', modal).forEach((b) => (b.onclick = () => { close(); authModal(b.dataset.m); }));
@@ -363,12 +359,11 @@ const App = (() => {
         <div class="stat" style="background:var(--bg);margin-bottom:12px">
           <div class="k">Twoje saldo</div>
           <div class="v" style="font-size:28px">${coin()}${fmt(u.balance)} ŻK</div>
-          <div class="s">≈ ${pln(u.balance)} (wartość umowna, 1 ŻK = ${pln(100)})</div>
         </div>
         ${tokenRows(u)}
         ${bonusRows(u)}
         ${codeForm('w-code')}
-        <p class="muted" style="font-size:14px;margin:0">Żetony doładowuje administrator strony — napisz do niego, jeśli chcesz dokupić żetony lub rozliczyć się ze znajomymi.</p>`,
+        <p class="muted" style="font-size:14px;margin:12px 0 0">${chipsInfo()}</p>`,
       onMount(modal, close) {
         $$('[data-bonus]', modal).forEach((b) => (b.onclick = async () => { await claimBonus(b.dataset.bonus); close(); }));
         wireCodeForm(modal, 'w-code', close);
@@ -399,6 +394,16 @@ const App = (() => {
   const BONUS_NAMES = { hourly: 'Bonus godzinny', daily: 'Bonus dzienny', weekly: 'Bonus tygodniowy', monthly: 'Bonus miesięczny' };
   const BONUS_EVERY = { hourly: 'co godzinę', daily: 'co 24 godziny', weekly: 'co 7 dni', monthly: 'co 30 dni' };
   /** Wiersze bonusów (portfel) – tylko włączone bonusy. */
+  /** Skąd biorą się żetony – tylko włączone bonusy. */
+  function chipsInfo() {
+    const c = state.config || {};
+    const on = ['hourly', 'daily', 'weekly', 'monthly'].filter((k) => Number(c[k + 'Bonus'] || 0) > 0)
+      .map((k) => ({ hourly: 'co godzinę', daily: 'co dzień', weekly: 'co tydzień', monthly: 'co miesiąc' })[k]);
+    const list = on.length > 1 ? on.slice(0, -1).join(', ') + ' i ' + on[on.length - 1] : on[0];
+    return (list ? `Darmowe żetony odbierasz ${list} (Promocje / Portfel). ` : '')
+      + 'Doładowuje je też administrator strony. Żetonów nie można kupić ani wypłacić.';
+  }
+
   function bonusRows(u) {
     const order = ['hourly', 'daily', 'weekly', 'monthly'];
     const list = Object.entries(u.bonuses || { daily: u.bonus }).filter(([, b]) => b && b.availableAt !== null)
@@ -453,7 +458,7 @@ const App = (() => {
   function responsibleModal() {
     openModal({
       title: 'Graj odpowiedzialnie', icon: I.heart,
-      body: `<p>${BRAND} to prywatna zabawa dla znajomych. Żetony kalcyjne to waluta w grze — ich umowna wartość (1 ŻK = ${pln(100)}) służy tylko do porównań.</p>
+      body: `<p>${BRAND} to prywatna zabawa dla znajomych. Żetony kalcyjne to tylko waluta w grze — nie da się ich kupić ani wypłacić. ${chipsInfo()}</p>
         <ul class="muted" style="padding-left:18px;line-height:1.7">
           <li>Każda gra ma przewagę kasyna — na dłuższą metę kasyno wygrywa.</li>
           <li>Wyniki losuje serwer, nie da się ich przewidzieć.</li>
@@ -772,7 +777,7 @@ const App = (() => {
         ${link('fair', 'shield', 'Uczciwość')}
         <a class="side-link" href="#" id="resp-link">${I.heart}<span>Graj odpowiedzialnie</span></a>
       </nav>
-      <div class="side-foot">1 ŻK = ${pln(100)} · waluta w grze</div>`;
+      <div class="side-foot">ŻK – żetony kalcyjne · tylko waluta w grze</div>`;
 
     const shown = state.shownBalance ?? u?.balance ?? 0;
     $('#topbar').innerHTML = `
@@ -780,7 +785,7 @@ const App = (() => {
       ${logo()}
       ${u ? `
         <div class="wallet">
-          <div class="bal" title="≈ ${pln(u.balance)}">${coin()}<span id="bal-amount">${fmt(shown)}</span></div>
+          <div class="bal">${coin()}<span id="bal-amount">${fmt(shown)}</span></div>
           <button class="wallet-btn" id="wallet-btn">${I.wallet}<span>Portfel</span></button>
         </div>
         <div class="top-actions">
@@ -894,13 +899,13 @@ const App = (() => {
   // ───────────────────────── strona główna ─────────────────────────
   const SLIDES = [
     { tag: '#WITAJ W PIEKLE', title: 'Diabełskie Kasyno — tylko dla znajomych. Graj o żetony kalcyjne!', cta: 'Zagraj teraz', href: '#/roulette',
-      big: '1 ŻK<br>= 0,50 zł', bg: 'radial-gradient(circle at 75% 40%, #d1153a 0%, #7a1050 32%, #2a0b3a 62%, #0e0818 100%)' },
+      big: 'ŻK', bg: 'radial-gradient(circle at 75% 40%, #d1153a 0%, #7a1050 32%, #2a0b3a 62%, #0e0818 100%)' },
     { tag: '#NOWOŚĆ', title: 'Crash — wypłać, zanim diabeł wysadzi mnożnik!', cta: 'Zagraj w Crash', href: '#/crash',
       big: '×100?', bg: 'radial-gradient(circle at 70% 45%, #ff7a1a 0%, #b5179e 38%, #3a0b4e 66%, #0e0818 100%)' },
     { tag: '#NOWOŚĆ', title: 'Diabelska Giełda — kup po 100, sprzedaj, zanim przyjdzie krach!', cta: 'Graj na giełdzie', href: '#/stock',
       big: '📈 📉', bg: 'radial-gradient(circle at 72% 45%, #22c55e 0%, #0f766e 34%, #12324a 64%, #0e0818 100%)' },
-    { tag: '#BONUS', title: 'Odbieraj darmowe żetony codziennie!', cta: 'Sprawdź', href: '#/promotions',
-      big: 'BONUS<br>CO 24H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #0e0830 100%)' },
+    { tag: '#BONUS', title: 'Odbieraj darmowe żetony co godzinę, co tydzień i co miesiąc!', cta: 'Sprawdź', href: '#/promotions',
+      big: 'BONUS<br>CO 1H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #0e0830 100%)' },
     { tag: '#BLACKJACK', title: 'Pokonaj krupiera — blackjack płaci 3 do 2', cta: 'Usiądź przy stole', href: '#/blackjack',
       big: '21', bg: 'radial-gradient(circle at 72% 45%, #1fbf75 0%, #0b6b45 35%, #0b2f3a 65%, #0e0830 100%)' },
   ];
@@ -1083,6 +1088,7 @@ const App = (() => {
     const mult = u?.vip.bonusMult ?? 1;
     const card = (k, tag, text, bg) => {
       const base = Number(c[k + 'Bonus'] || 0);
+      if (base <= 0 && k === 'daily') return '';
       const b = u?.bonuses?.[k];
       const ready = b && b.availableAt !== null && b.availableAt <= Date.now();
       return `<div class="promo-card" style="${bg}">
@@ -1119,14 +1125,15 @@ const App = (() => {
     const cur = state.user?.vip.level;
     const c = state.config;
     const b = (k, l) => (Number(c[k] || 0) > 0 ? fmt(Math.round(Number(c[k]) * l.bonus * 100)) : '–');
+    const daily = Number(c.dailyBonus || 0) > 0;
     return `<div class="table-wrap"><table class="tbl"><thead><tr><th>Poziom</th><th class="num">Wymagany obrót</th><th class="num">Mnożnik bonusów</th>
-      <th class="num">Dzienny</th><th class="num">Tygodniowy</th><th class="num">Miesięczny</th><th></th></tr></thead><tbody>
+      ${daily ? '<th class="num">Dzienny</th>' : ''}<th class="num">Tygodniowy</th><th class="num">Miesięczny</th><th></th></tr></thead><tbody>
       ${levels.map((l) => `<tr><td><b>${esc(l.name)}</b></td><td class="num">${amt(l.from * 100)}</td>
         <td class="num">×${String(l.bonus).replace('.', ',')}</td>
-        <td class="num">${b('dailyBonus', l)}</td><td class="num">${b('weeklyBonus', l)}</td><td class="num">${b('monthlyBonus', l)}</td>
+        ${daily ? `<td class="num">${b('dailyBonus', l)}</td>` : ''}<td class="num">${b('weeklyBonus', l)}</td><td class="num">${b('monthlyBonus', l)}</td>
         <td>${l.name === cur ? '<span class="badge online">Twój poziom</span>' : ''}</td></tr>`).join('')}
       </tbody></table></div>
-      <p class="muted" style="font-size:14px">Poziom rośnie wraz z sumą postawionych żetonów (obrotem) we wszystkich grach. Im wyższy poziom, tym większe bonusy dzienne, tygodniowe i miesięczne.</p>`;
+      <p class="muted" style="font-size:14px">Poziom rośnie wraz z sumą postawionych żetonów (obrotem) we wszystkich grach. Im wyższy poziom, tym większe bonusy${Number(c.dailyBonus || 0) > 0 ? ' dzienne,' : ''} tygodniowe i miesięczne.</p>`;
   }
 
   function vipView(view) {
@@ -1385,10 +1392,10 @@ const App = (() => {
     const profit = u.won - u.wagered;
     view.innerHTML = `<h1 class="page-title pf-title"><button type="button" class="pf-ava" id="pf-ava-big" title="Zmień avatar">${ava(u.username, u.av, 'ava-lg')}<span class="pf-cam">${I.camera}</span></button>${nk(u.username)} ${u.isAdmin ? '<span class="badge admin">Administrator</span>' : ''}</h1>
       <div class="stats-grid">
-        <div class="stat"><div class="k">Saldo</div><div class="v">${coin()}${fmt(u.balance)}</div><div class="s">≈ ${pln(u.balance)}</div></div>
+        <div class="stat"><div class="k">Saldo</div><div class="v">${coin()}${fmt(u.balance)}</div></div>
         <div class="stat"><div class="k">Łączny obrót</div><div class="v">${coin()}${fmt(u.wagered)}</div></div>
         <div class="stat"><div class="k">Łącznie wygrane</div><div class="v">${coin()}${fmt(u.won)}</div></div>
-        <div class="stat"><div class="k">Bilans gier</div><div class="v ${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</div><div class="s">≈ ${pln(profit)}</div></div>
+        <div class="stat"><div class="k">Bilans gier</div><div class="v ${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</div></div>
       </div>
       <div class="section"><div class="section-head"><h2>${I.star}Odznaki</h2><a class="btn btn-sm" href="#/achievements">Wszystkie</a></div><div id="pf-badges"></div></div>
       <div class="section"><div class="section-head"><h2>${I.crown}Postęp VIP</h2></div>${vipCard(u)}</div>
@@ -1418,7 +1425,7 @@ const App = (() => {
 
   // ───────────────────────── ekran konfiguracji ─────────────────────────
   function setupView() {
-    state.config = { chipValuePln: 0.5, vipLevels: [] };
+    state.config = { vipLevels: [] };
     renderChrome();
     $('.top-actions')?.remove();
     $('#view').innerHTML = `
@@ -1446,7 +1453,7 @@ const App = (() => {
     route('profile', profileView);
     if (!configured()) { setupView(); return; }
     // Najpierw rysujemy układ strony i ekran ładowania – strona nigdy nie jest pusta.
-    state.config = { chipValuePln: 0.5, vipLevels: [], slotsPaytable: [], minBet: 0.5, maxBet: 1000, registrationOpen: true, dailyBonus: 0 };
+    state.config = { vipLevels: [], slotsPaytable: [], minBet: 0.5, maxBet: 1000, registrationOpen: true, dailyBonus: 0 };
     renderChrome();
     $('.top-actions')?.remove();
     $('#view').innerHTML = `<div class="empty" style="padding:80px 20px">${logoSvg().replace('<svg', '<svg style="width:56px;height:56px;margin:0 auto 14px"')}Łączenie z kasynem…</div>`;
@@ -1467,7 +1474,7 @@ const App = (() => {
 
   return {
     state, I, api, toast, openModal, authModal, walletModal, setUser, showBalance, requireLogin,
-    route, onLeave, render, start, coin, logoSvg, fmt, amt, pln, esc, ago, dateTime, $, $$,
+    route, onLeave, render, start, coin, logoSvg, fmt, amt, esc, ago, dateTime, $, $$,
     GAMES, gameName, gameOff, loginWall, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut, nk, pzBadge,
   };
 })();
