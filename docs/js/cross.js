@@ -25,17 +25,17 @@
 
   // ───────── grafika ─────────
   const GOAT = `<svg viewBox="0 0 90 90" class="cx-goat-svg" aria-hidden="true">
-    <path d="M14 46q-10-4-8-14q3 6 9 7" fill="none" stroke="#3a1a24" stroke-width="3" stroke-linecap="round"/><path d="M4 30l4-6 3 7z" fill="#d1153a"/>
-    <ellipse cx="38" cy="52" rx="24" ry="17" fill="#ece6da" stroke="#3a2a2a" stroke-width="2.5"/>
-    <path d="M24 46q6 4 4 12M36 44q6 5 3 13M48 46q5 4 3 11" stroke="#cfc6b4" stroke-width="3" fill="none" stroke-linecap="round"/>
-    <g class="cx-legs" stroke="#3a2a2a" stroke-width="5" stroke-linecap="round"><path d="M24 64v14"/><path d="M32 66v12"/><path d="M46 66v12"/><path d="M54 64v14"/></g>
-    <path d="M22 79h5M30 79h5M44 79h5M52 79h5" stroke="#1a1014" stroke-width="4" stroke-linecap="round"/>
+    <g class="cx-tail"><path d="M14 46q-10-4-8-14q3 6 9 7" fill="none" stroke="#3a1a24" stroke-width="3" stroke-linecap="round"/><path d="M4 30l4-6 3 7z" fill="#d1153a"/></g>
+    <g class="cx-legs-b" stroke-linecap="round"><path d="M24 62v16M32 64v14" stroke="#3a2a2a" stroke-width="5"/><path d="M22 79h5M30 79h5" stroke="#1a1014" stroke-width="4"/></g>
+    <g class="cx-legs-f" stroke-linecap="round"><path d="M46 64v14M54 62v16" stroke="#3a2a2a" stroke-width="5"/><path d="M44 79h5M52 79h5" stroke="#1a1014" stroke-width="4"/></g>
+    <g class="cx-torso"><ellipse cx="38" cy="52" rx="24" ry="17" fill="#ece6da" stroke="#3a2a2a" stroke-width="2.5"/>
+    <path d="M24 46q6 4 4 12M36 44q6 5 3 13M48 46q5 4 3 11" stroke="#cfc6b4" stroke-width="3" fill="none" stroke-linecap="round"/></g>
     <g class="cx-head"><path d="M58 30q-4-16 6-24q-2 10 4 18z" fill="#b3122e" stroke="#4a0610" stroke-width="2"/>
       <path d="M70 30q2-16 14-20q-6 9-6 19z" fill="#b3122e" stroke="#4a0610" stroke-width="2"/>
       <path d="M54 34q4-8 16-8q14 0 14 14q0 8-6 12l-4 10q-2 4-6 2l-4-10q-8-4-10-20z" fill="#f3eee4" stroke="#3a2a2a" stroke-width="2.5"/>
       <path d="M52 36q-8-2-10 4q6 2 12 0z" fill="#e3d9c6" stroke="#3a2a2a" stroke-width="2"/>
-      <ellipse cx="66" cy="38" rx="3.6" ry="4.2" fill="#fff6b0" stroke="#2a1014" stroke-width="1.5"/><ellipse cx="78" cy="38" rx="3.6" ry="4.2" fill="#fff6b0" stroke="#2a1014" stroke-width="1.5"/>
-      <rect x="64.6" y="36" width="2.8" height="4.4" rx="1" fill="#2a1014"/><rect x="76.6" y="36" width="2.8" height="4.4" rx="1" fill="#2a1014"/>
+      <g class="cx-eyes"><ellipse cx="66" cy="38" rx="3.6" ry="4.2" fill="#fff6b0" stroke="#2a1014" stroke-width="1.5"/><ellipse cx="78" cy="38" rx="3.6" ry="4.2" fill="#fff6b0" stroke="#2a1014" stroke-width="1.5"/>
+      <rect x="64.6" y="36" width="2.8" height="4.4" rx="1" fill="#2a1014"/><rect x="76.6" y="36" width="2.8" height="4.4" rx="1" fill="#2a1014"/></g>
       <path d="M62 31l7 3M82 31l-7 3" stroke="#2a1014" stroke-width="2.2" stroke-linecap="round"/>
       <ellipse cx="72" cy="50" rx="5" ry="3" fill="#e8a6a6"/><path d="M70 50h.1M74 50h.1" stroke="#5a2020" stroke-width="2" stroke-linecap="round"/>
       <path d="M68 60q4 10 2 16q-4-6-6-12z" fill="#d9cfbb" stroke="#3a2a2a" stroke-width="1.5"/></g></svg>`;
@@ -122,21 +122,71 @@
         ${m.map((x, i) => `<div class="cx-lane" data-i="${i + 1}"><div class="cx-bar"></div><div class="cx-cars"></div>
           <div class="cx-spot"><div class="cx-grate">${GRATE}</div><div class="cx-x">${xs(x)}</div></div></div>`).join('')}
         <div class="cx-curb end">${GATE}</div>
-        <div class="cx-goat" id="cx-goat">${GOAT}</div>`;
+        <div class="cx-goat" id="cx-goat"><div class="cx-shadow"></div><div class="cx-goat-body">${GOAT}</div></div>`;
       track.style.width = `${CW * 2 + LW * m.length}px`;
       placeGoat(pos, false);
     }
     const goatX = (p) => (p === 0 ? CW / 2 : p > mults(diff).length ? CW * 1.5 + LW * mults(diff).length : CW + LW * (p - 0.5));
+    let jumpAnims = [];
+    /** Skok kozła: przysiad → wybicie (rozciągnięcie) → łuk w powietrzu z podkulonymi nogami → lądowanie (zgniecenie) i kurz.
+        Zwraca czas trwania skoku w ms (0 bez animacji). */
+    function jump(goat, dx) {
+      const D = T(480), o = { duration: D, easing: 'linear' };
+      const body = $('.cx-goat-body', goat), sh = $('.cx-shadow', goat), f = $('.cx-legs-f', goat), b = $('.cx-legs-b', goat);
+      jumpAnims.push(goat.animate([
+        { transform: `translateX(${dx}px)`, offset: 0 },
+        { transform: `translateX(${dx}px)`, offset: 0.2, easing: 'cubic-bezier(.3,.15,.45,1)' },
+        { transform: 'translateX(0)', offset: 0.8 },
+        { transform: 'translateX(0)', offset: 1 }], o));
+      jumpAnims.push(body.animate([
+        { transform: 'none', offset: 0 },
+        { transform: 'translateY(3px) scale(1.12, .8) rotate(2deg)', offset: 0.18, easing: 'cubic-bezier(.2,.6,.4,1)' },
+        { transform: 'translateY(-16px) scale(.9, 1.14) rotate(-10deg)', offset: 0.3, easing: 'cubic-bezier(.2,.6,.4,1)' },
+        { transform: 'translateY(-46px) scale(1, 1) rotate(-3deg)', offset: 0.52, easing: 'cubic-bezier(.5,0,.8,.4)' },
+        { transform: 'translateY(-14px) scale(.96, 1.06) rotate(7deg)', offset: 0.72, easing: 'cubic-bezier(.5,0,.9,.6)' },
+        { transform: 'translateY(3px) scale(1.16, .8) rotate(0deg)', offset: 0.82, easing: 'ease-out' },
+        { transform: 'translateY(-4px) scale(.96, 1.05)', offset: 0.92, easing: 'ease-in-out' },
+        { transform: 'none', offset: 1 }], o));
+      jumpAnims.push(sh.animate([
+        { transform: 'scale(1)', opacity: 1, offset: 0 },
+        { transform: 'scale(1.15)', opacity: 1, offset: 0.18 },
+        { transform: 'scale(.5)', opacity: 0.45, offset: 0.52 },
+        { transform: 'scale(1.2)', opacity: 1, offset: 0.82 },
+        { transform: 'scale(1)', opacity: 1, offset: 1 }], o));
+      jumpAnims.push(f.animate([
+        { transform: 'none', offset: 0 }, { transform: 'rotate(6deg)', offset: 0.18 }, { transform: 'rotate(-55deg)', offset: 0.34 },
+        { transform: 'rotate(-40deg)', offset: 0.6 }, { transform: 'rotate(-12deg)', offset: 0.76 }, { transform: 'none', offset: 0.84 }, { transform: 'none', offset: 1 }], o));
+      jumpAnims.push(b.animate([
+        { transform: 'none', offset: 0 }, { transform: 'rotate(-6deg)', offset: 0.18 }, { transform: 'rotate(50deg)', offset: 0.32 },
+        { transform: 'rotate(35deg)', offset: 0.6 }, { transform: 'rotate(10deg)', offset: 0.76 }, { transform: 'none', offset: 0.84 }, { transform: 'none', offset: 1 }], o));
+      // kurz spod kopyt przy lądowaniu
+      for (const [x, dir] of [[28, -1], [66, 1], [46, 0]]) {
+        const d = document.createElement('i');
+        d.className = 'cx-dust';
+        d.style.left = x + '%';
+        goat.appendChild(d);
+        const a = d.animate([
+          { transform: 'translate(-50%, 0) scale(.4)', opacity: 1 },
+          { transform: `translate(calc(-50% + ${dir * 26}px), -12px) scale(1.6)`, opacity: 0 }],
+        { duration: T(460), delay: D * 0.8, easing: 'ease-out' });
+        a.onfinish = a.oncancel = () => d.remove();
+        jumpAnims.push(a);
+      }
+      return D;
+    }
     function placeGoat(p, anim = true) {
       const goat = $('#cx-goat');
-      if (!goat) return;
-      goat.style.transition = anim ? `left ${T(320)}ms cubic-bezier(.3,.7,.4,1)` : 'none';
-      goat.style.left = `${goatX(p)}px`;
-      if (anim) { goat.classList.remove('hop'); void goat.offsetWidth; goat.classList.add('hop'); }
+      if (!goat) return 0;
+      const to = goatX(p), from = parseFloat(goat.style.left);
+      jumpAnims.forEach((a) => a.cancel()); jumpAnims = [];
+      goat.style.transition = 'none';
+      goat.style.left = `${to}px`;
+      const D = anim && Number.isFinite(from) && Math.abs(to - from) > 1 ? jump(goat, from - to) : 0;
       const max = Math.max(0, track.offsetWidth - road.clientWidth);
       const off = Math.min(max, Math.max(0, goatX(p) - road.clientWidth * 0.38));
       track.style.transition = anim ? `transform ${T(420)}ms ease` : 'none';
       track.style.transform = `translateX(${-off}px)`;
+      return D;
     }
     function paint() {
       const step = game ? game.step : 0, over = game && game.status !== 'running';
@@ -221,9 +271,10 @@
       game = r.game;
       // nikt nie przejedzie pasa, na który właśnie wchodzi koziołek
       $$(`.cx-lane[data-i="${game.step}"] .cx-car`, track).forEach((c) => c.remove());
-      pos = game.step; placeGoat(pos);
+      pos = game.step;
+      const D = placeGoat(pos);
       Sound.play('click');
-      await wait(T(320));
+      await wait(D || T(320));
       if (!alive) return r;
       if (game.status === 'lost') await crash(game.step, r);
       else {
@@ -251,7 +302,7 @@
     async function finish(r, end) {
       setUser(r.user);
       paint();
-      if (end) { await wait(T(200)); pos = game.lanes + 1; placeGoat(pos); }
+      if (end) { await wait(T(120)); pos = game.lanes + 1; await wait(placeGoat(pos)); if (!alive) return; }
       $('#cx-goat').classList.add('won');
       G.resultPop(stage, { mult: Number(game.multiplier), payout: game.payout, kind: 'win' });
       G.pushRecent(stage, xs(game.multiplier), true);

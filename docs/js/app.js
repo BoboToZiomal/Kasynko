@@ -641,16 +641,19 @@ const App = (() => {
   }
 
   function crossArt() {
-    const lane = (x) => `<rect x="${x}" y="0" width="22" height="100" fill="#1d2029"/><path d="M${x + 22} 0v100" stroke="#ffffff30" stroke-width="1.5" stroke-dasharray="6 5"/>`;
-    return `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#2e2a33"/>${lane(18)}${lane(40)}${lane(62)}
-      <g class="cxa-car"><rect x="66" y="0" width="14" height="24" rx="4" fill="#d1153a" stroke="#6a0a1c" stroke-width="1.5"/><ellipse cx="69.5" cy="22" rx="2" ry="1.4" fill="#fff6b0"/><ellipse cx="76.5" cy="22" rx="2" ry="1.4" fill="#fff6b0"/>
-        <path d="M68 0q2-5 5-3q2-4 5 3z" fill="#ff7a1a"/></g>
-      <ellipse cx="29" cy="62" rx="8" ry="4.5" fill="#3a3f4c"/><ellipse cx="51" cy="62" rx="8" ry="4.5" fill="#3a3f4c"/>
-      <rect x="20" y="70" width="18" height="8" rx="4" fill="#f6c544"/><rect x="42" y="70" width="18" height="8" rx="4" fill="#3b4256"/>
-      <g class="cxa-goat"><ellipse cx="27" cy="54" rx="9" ry="6" fill="#ece6da" stroke="#3a2a2a" stroke-width="1.4"/>
+    // ulica w zaokrąglonym „okienku” (bez kwadratowego tła, żeby nie zasłaniać logo kafelka)
+    const lane = (x, last) => `<rect x="${x}" y="8" width="17" height="76" fill="#1d2029"/>${last ? '' : `<path d="M${x + 17} 8v76" stroke="#ffffff38" stroke-width="1.4" stroke-dasharray="6 5"/>`}`;
+    return `<svg viewBox="0 0 100 100"><rect x="9" y="8" width="82" height="76" rx="14" fill="#3a2f36" stroke="#00000055" stroke-width="1.5"/>
+      <svg x="9" y="8" width="82" height="76" viewBox="9 8 82 76">${lane(24)}${lane(41)}${lane(58, true)}
+      <path d="M24 8v76M75 8v76" stroke="#5a4650" stroke-width="2"/>
+      <g class="cxa-car"><rect x="60.5" y="10" width="13" height="22" rx="4" fill="#d1153a" stroke="#6a0a1c" stroke-width="1.5"/><ellipse cx="64" cy="30" rx="2" ry="1.4" fill="#fff6b0"/><ellipse cx="70" cy="30" rx="2" ry="1.4" fill="#fff6b0"/>
+        <path d="M62.5 10q2-5 4.5-3q2-4 4.5 3z" fill="#ff7a1a"/></g>
+      <ellipse cx="32.5" cy="62" rx="6.5" ry="3.8" fill="#3a3f4c"/><ellipse cx="49.5" cy="62" rx="6.5" ry="3.8" fill="#3a3f4c"/>
+      <rect x="25.5" y="70" width="14" height="7" rx="3.5" fill="#f6c544"/><rect x="42.5" y="70" width="14" height="7" rx="3.5" fill="#3b4256"/>
+      <g transform="translate(-5 -2)"><g class="cxa-goat"><ellipse cx="27" cy="54" rx="9" ry="6" fill="#ece6da" stroke="#3a2a2a" stroke-width="1.4"/>
         <path d="M33 47q3-3 6-2q3 1 2 6l-2 4q-3 1-5-2z" fill="#f3eee4" stroke="#3a2a2a" stroke-width="1.4"/>
         <path d="M34 46q-1-6 3-8q-1 4 1 6zM38 45q1-6 5-7q-2 4-2 7z" fill="#b3122e"/><circle cx="37.5" cy="49" r="1" fill="#2a1014"/>
-        <path d="M22 59v5M26 60v5M30 60v5M33 59v5" stroke="#3a2a2a" stroke-width="2" stroke-linecap="round"/></g></svg>`;
+        <path d="M22 59v5M26 60v5M30 60v5M33 59v5" stroke="#3a2a2a" stroke-width="2" stroke-linecap="round"/></g></g></svg></svg>`;
   }
 
   function drillArt() {
