@@ -167,6 +167,8 @@ const App = (() => {
     [/^\/games\/bonus\/state$/, (m, b) => ['dk_slot_bonus_state', { p_game: b.game }]],
     [/^\/games\/nvp\/spin$/, (m, b) => ['dk_nvp_spin', { p_amount: b.amount, p_side: b.side, p_buy: !!b.buy }]],
     [/^\/games\/zule\/spin$/, (m, b) => ['dk_zule_spin', { p_amount: b.amount, p_buy: !!b.buy }]],
+    [/^\/games\/drill$/, (m, b) => ['dk_drill', { p_amount: b.amount, p_target: b.target, p_pick: b.pick }]],
+    [/^\/games\/forge\/spin$/, (m, b) => ['dk_forge_spin', { p_amount: b.amount, p_buy: b.buy || null }]],
     [/^\/games\/plinko\/drop$/, (m, b) => ['dk_plinko_drop', { p_amount: b.amount, p_risk: b.risk, p_rows: b.rows }]],
     [/^\/games\/blackjack$/, () => ['dk_bj_state', {}]],
     [/^\/games\/blackjack\/deal$/, (m, b) => ['dk_bj_deal', { p_amount: b.amount }]],
@@ -579,6 +581,26 @@ const App = (() => {
         <path d="M70 66v18M80 66v18" stroke="#b5764f" stroke-width="2"/></g></svg>`;
   }
 
+  function forgeArt() {
+    return `<svg viewBox="0 0 100 100"><defs><linearGradient id="fa-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a7488"/><stop offset="1" stop-color="#1e2230"/></linearGradient>
+      <radialGradient id="fa-g" cx=".5" cy=".5"><stop offset="0" stop-color="#ffe17a"/><stop offset=".5" stop-color="#ff6a1a"/><stop offset="1" stop-color="#ff6a1a" stop-opacity="0"/></radialGradient></defs>
+      <ellipse class="kz-glow" cx="50" cy="56" rx="34" ry="14" fill="url(#fa-g)"/>
+      <path d="M14 52h62q10 0 14-8v10q-6 10-20 10H62l6 18H32l6-18H24q-10 0-10-12z" fill="url(#fa-a)" stroke="#0e1018" stroke-width="2.5" stroke-linejoin="round"/>
+      <circle cx="40" cy="46" r="8" fill="#f5c02a" stroke="#6a4204" stroke-width="2"/><circle cx="56" cy="44" r="7" fill="#f5c02a" stroke="#6a4204" stroke-width="2"/>
+      <g class="kz-hammer"><g transform="rotate(-30 70 24)"><rect x="66" y="14" width="7" height="36" rx="3" fill="#8a4a20" stroke="#2a1206" stroke-width="2"/>
+      <rect x="54" y="6" width="32" height="14" rx="3" fill="#c8d0dc" stroke="#1a1e28" stroke-width="2.5"/></g></g>
+      <path class="kz-spark" d="M48 34l-4-8M56 32l2-9M62 36l7-6M40 36l-8-4" stroke="#ffd23d" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+  }
+
+  function drillArt() {
+    const d = (x, c, s) => `<g transform="translate(${x} 0)"><g class="${s}"><rect x="-9" y="18" width="18" height="18" rx="5" fill="#c8d0dc" stroke="#141820" stroke-width="2"/>
+      <circle cy="27" r="5" fill="${c}"/><rect x="-11" y="36" width="22" height="5" rx="2" fill="#3a4252"/>
+      <path class="dra-bit" d="M-10 42h20L1 68h-2z" fill="#ff7a2a" stroke="#141820" stroke-width="2" stroke-linejoin="round"/></g></g>`;
+    return `<svg viewBox="0 0 100 100"><path d="M0 74h100v26H0z" fill="#3a2420"/><path d="M0 74h100" stroke="#ff6a1a" stroke-width="2" opacity=".6"/>
+      ${d(22, '#ff5a2a', 'dra-down')}${d(50, '#f6c544', 'dra-down')}${d(78, '#8a5cff', 'dra-down')}
+      <rect x="34" y="4" width="32" height="11" rx="5.5" fill="#f6c544"/><text x="50" y="12.5" text-anchor="middle" font-family="system-ui" font-weight="800" font-size="8" fill="#2a1600">2,00×</text></svg>`;
+  }
+
   function plinkoArt() {
     let pegs = '';
     for (let r = 0; r < 6; r++) for (let j = 0; j < r + 3; j++) pegs += `<circle cx="${50 + (j - (r + 2) / 2) * 11}" cy="${22 + r * 10}" r="1.9" fill="#fff"/>`;
@@ -656,8 +678,10 @@ const App = (() => {
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
     { id: 'nvp', name: 'Drezdenko kontra Chybice', sub: 'Automat · bitka', cat: 'slots', bg: 'linear-gradient(120deg,#2f8a4a 0%,#6a5a2a 50%,#d9731f 100%)', art: nvpArt, icon: 'star' },
     { id: 'zule', name: 'Łódzka Ustawka', sub: 'Automat · kaskady', cat: 'slots', bg: 'linear-gradient(165deg,#ffb23d 0%,#d4142e 50%,#3a0a1e 100%)', art: zuleArt, icon: 'flame' },
+    { id: 'forge', name: 'Piekielna Kuźnia', sub: 'Automat · skupiska', cat: 'slots', bg: 'linear-gradient(165deg,#ff9a3d 0%,#b5122e 48%,#1c0a14 100%)', art: forgeArt, icon: 'flame' },
     { id: 'coinpush', name: 'Coin Pusher', sub: 'Spychacz · jackpot', cat: 'slots', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 52%,#3a0a1e 100%)', art: pushArt, icon: 'bank' },
     { id: 'plinko', name: 'Plinko', sub: 'Kulka i kołki', cat: 'random', bg: 'linear-gradient(165deg,#ff7a45 0%,#d81b60 52%,#3d0a4f 100%)', art: plinkoArt, icon: 'plinko' },
+    { id: 'drill', name: 'Diabelskie Wiertła', sub: 'Cel i szansa', cat: 'random', bg: 'linear-gradient(165deg,#f6c544 0%,#d9431f 50%,#3a1020 100%)', art: drillArt, icon: 'flame' },
     { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
   ];
   const gameName = (id) => GAMES.find((g) => g.id === id)?.name ?? id;
@@ -1207,6 +1231,14 @@ const App = (() => {
     if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
     if (b.game === 'nvp') return `${d.side === 'chybice' ? 'Chybice' : 'Drezdenko'} · ${d.buy ? `kupiona bitka · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins && !d.buy ? ` · bitka ${d.freeSpins} spinów` : ''}${d.battles ? ` · walk: ${d.battles}` : ''}`;
     if (b.game === 'zule') return `${d.buy ? `kupiony bonus · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins ? ` · ${d.freeSpins} spinów, mnożnik ×${d.fsMult}` : ''}`;
+    if (b.game === 'drill') {
+      const N = ['Płomień', 'Kryształ', 'Czaszka'];
+      return `${N[d.pick] ?? 'Wiertło'}: <b>${xTxt(d.result)}</b> · cel ${xTxt(d.target)}${Array.isArray(d.results) ? ` <span class="dim">(${d.results.map(xTxt).join(' / ')})</span>` : ''}`;
+    }
+    if (b.game === 'forge') {
+      const T = { 1: 'Żar', 2: 'Płomień', 3: 'Inferno' }, price = { zar: 64, inferno: 330 }[d.buy];
+      return `${price ? `kupiony ${T[d.tier]} · ${xTxt(Number(d.x) / price)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins && !price ? ` · bonus ${T[d.tier]}, ${d.freeSpins} spinów` : d.freeSpins ? ` · ${d.freeSpins} spinów` : ''}`;
+    }
     if (b.game === 'coinpush') {
       const nm = { fire: 'płomień', gem: 'diament', cup: 'puchar', skull: 'czaszka' };
       const k = Number(d.coins) || 0;
