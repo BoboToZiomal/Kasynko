@@ -458,7 +458,7 @@ const App = (() => {
         <div style="flex:1"><div class="k">${BONUS_NAMES[k]} <span class="dim">· ${BONUS_EVERY[k]}</span></div><div style="font-weight:800">${amt(b.amount)} ŻK</div>
         <div class="s">${ready ? 'Gotowy do odebrania!' : 'Następny: ' + dateTime(b.availableAt)}</div></div>
         <button class="btn btn-green" data-bonus="${k}" ${ready && u.approved !== false ? '' : 'disabled'}>${I.gift}Odbierz</button></div>`;
-    }).join('') + `<p class="dim" style="font-size:13px;margin:0 0 12px">Twój poziom VIP: <b>${esc(u.vip.level)}</b> – bonusy ×${String(u.vip.bonusMult ?? 1).replace('.', ',')} (bonus godzinny jest stały).</p>`;
+    }).join('') + `<p class="dim" style="font-size:13px;margin:0 0 12px">Twój poziom VIP: <b>${esc(u.vip.level)}</b> – bonusy ×${String(u.vip.bonusMult ?? 1).replace('.', ',')} (bonus godzinny bez mnożnika VIP)${u.prestige ? ` · prestiż ${pzBadge(u.prestige)} – wszystkie bonusy dodatkowo ×${pzX(pzMult(u.prestige))}` : ''}.</p>`;
   }
 
   /** Formularz „Masz kod?” – w portfelu i w promocjach. */
@@ -1155,7 +1155,7 @@ const App = (() => {
         <div style="flex:1;min-width:220px">
           <div class="tag">${tag}</div>
           <h3>${base > 0 ? `${fmt((b ? b.amount : base * 100))} ŻK ${BONUS_EVERY[k]}` : BONUS_NAMES[k] + ' jest obecnie wyłączony'}</h3>
-          <p class="muted" style="margin:0 0 16px">${text}${base > 0 && k !== 'hourly' ? ` Podstawa ${fmt(base * 100)} ŻK × mnożnik VIP${u ? ` (Twój: ×${String(mult).replace('.', ',')})` : ''}.` : ''}</p>
+          <p class="muted" style="margin:0 0 16px">${text}${base > 0 && k !== 'hourly' ? ` Podstawa ${fmt(base * 100)} ŻK × mnożnik VIP${u ? ` (Twój: ×${String(mult).replace('.', ',')})` : ''}${u?.prestige ? ` × prestiż (×${pzX(pzMult(u.prestige))})` : ''}.` : base > 0 && u?.prestige ? ` Podstawa ${fmt(base * 100)} ŻK × prestiż (×${pzX(pzMult(u.prestige))}).` : ''}</p>
           ${!u ? '<button class="btn btn-white" data-login style="background:#fff;color:#120a3a;border-radius:999px">Zaloguj się, aby odebrać</button>'
             : base > 0 ? `<button class="btn btn-green btn-lg" data-bonus="${k}" ${ready && u.approved !== false ? '' : 'disabled'}>${I.gift}${ready ? 'Odbierz bonus' : 'Następny: ' + dateTime(b.availableAt)}</button>` : ''}
         </div>
@@ -1206,20 +1206,48 @@ const App = (() => {
 
   // ───────────────────────── prestiż ─────────────────────────
   const prestigeCost = () => Math.round(Number(state.config?.prestigeCost ?? 100000) * 100);
+  const prestigeReward = (lvl) => Math.round(Number(state.config?.prestigeReward ?? 25000) * 100) * lvl;
+  /** Przywileje prestiżu – te same wzory co kasyno.prestige_mult / prestige_bet_mult w bazie. */
+  const pzMult = (p) => Math.min(6, 1 + 0.5 * Math.max(0, p || 0));
+  const pzBetMult = (p) => Math.min(3, 1 + 0.25 * Math.max(0, p || 0));
+  const pzX = (m) => String(Math.round(m * 100) / 100).replace('.', ',');
+  /** Próg prestiżu: najwyższy poziom VIP (Władca Piekieł). */
+  const pzTop = () => {
+    const lv = state.config?.vipLevels || [];
+    const t = lv[lv.length - 1];
+    return { name: t?.name || 'Władca Piekieł', from: Math.round(Number(t?.from ?? 1000000) * 100) };
+  };
   function prestigeCard() {
-    const u = state.user, cost = prestigeCost(), lvl = u?.prestige || 0;
-    const can = u && u.approved !== false && u.balance >= cost;
+    const u = state.user, cost = prestigeCost(), lvl = u?.prestige || 0, next = lvl + 1, top = pzTop();
+    const reqOk = u && u.wagered >= top.from;
+    const can = u && u.approved !== false && reqOk && u.balance >= cost;
+    const pct = u ? Math.min(100, (u.wagered / top.from) * 100) : 0;
+    const reward = prestigeReward(next);
+    const perk = (cur, nxt, label) => `<li>${label}: ${lvl ? `<b>×${pzX(cur)}</b>` : '×1'}${nxt > cur ? ` → <b class="pos">×${pzX(nxt)}</b>` : ' <span class="dim">(maks.)</span>'}</li>`;
     return `<div class="card pz-card">
       <div class="pz-head"><h2>${I.crown}Prestiż</h2>${lvl ? pzBadge(lvl, 'pz-lg') : ''}</div>
-      <p class="muted" style="margin:0 0 12px">Zapłać <b>${fmt(cost)} ŻK</b>, zacznij od zera i noś przy nicku odznakę prestiżu – widzą ją wszyscy na czacie, w rankingach i przy stołach. Każdy kolejny prestiż podnosi poziom odznaki (${[1, 2, 3, 4, 5].map((n) => pzBadge(n)).join(' ')}).</p>
+      <p class="muted" style="margin:0 0 12px">Prestiż to coś dla najwytrwalszych: dostępny dopiero na najwyższym poziomie VIP – <b>${esc(top.name)}</b> (${fmt(top.from)} ŻK obrotu). Zapłać <b>${fmt(cost)} ŻK</b>, zacznij od zera, a w zamian odbierz nagrodę, stałe przywileje i odznakę przy nicku – widzą ją wszyscy na czacie, w rankingach i przy stołach (${[1, 2, 3, 4, 5].map((n) => pzBadge(n)).join(' ')}).</p>
+      ${u ? `<div class="pz-req ${reqOk ? 'ok' : ''}">
+        <div class="vip-row"><span>Wymaganie: VIP ${esc(top.name)}</span><span class="pct">${reqOk ? '✓ spełnione' : pct.toFixed(1).replace('.', ',') + '%'}</span></div>
+        <div class="bar"><i style="width:${pct}%"></i></div>
+        <div class="dim" style="font-size:13px;margin-top:4px">${reqOk ? 'Masz najwyższy poziom VIP – możesz zrobić prestiż.' : `Twój poziom: ${esc(u.vip.level)} · brakuje ${fmt(top.from - u.wagered)} ŻK obrotu.`}</div>
+      </div>` : ''}
+      <div class="pz-perks">
+        <div><b class="gold">${I.gift}Nagroda za prestiż ${next}</b><div class="pz-big">${fmt(reward)} ŻK</div><div class="dim" style="font-size:13px">jednorazowo, rośnie z każdym prestiżem (${fmt(prestigeReward(1))} ŻK × poziom)</div></div>
+        <div><b class="gold">${I.crown}Stałe przywileje</b><ul>
+          ${perk(pzMult(lvl), pzMult(next), 'Wszystkie bonusy (też godzinny), na dokładkę do VIP')}
+          ${perk(pzBetMult(lvl), pzBetMult(next), 'Maksymalna stawka w grach')}
+          <li>Odznaka prestiżu ${pzBadge(next)} przy nicku</li></ul></div>
+      </div>
       <div class="pz-cols">
-        <div><b class="neg">Zeruje się</b><ul><li>łączny obrót i wygrane</li><li>poziom VIP (wracasz do Grzesznika, bonusy ×1)</li><li>statystyki w profilu (rundy, wygrane, rekordy)</li></ul></div>
-        <div><b class="pos">Zostaje</b><ul><li>saldo (minus opłata)</li><li>historia gier i transakcji</li><li>osiągnięcia i wygrane wyzwania</li><li>kredyty, żetony specjalne, pozycje w grach</li></ul></div>
+        <div><b class="neg">Zeruje się</b><ul><li>łączny obrót i wygrane</li><li>poziom VIP (wracasz do Grzesznika)</li><li>statystyki w profilu (rundy, wygrane, rekordy)</li></ul></div>
+        <div><b class="pos">Zostaje</b><ul><li>saldo (minus opłata, plus nagroda)</li><li>przywileje i odznaka prestiżu – na zawsze</li><li>historia gier i transakcji, osiągnięcia, wygrane wyzwania</li><li>kredyty, żetony specjalne, pozycje w grach</li></ul></div>
       </div>
       ${!u ? '<button class="btn btn-blue" data-login>Zaloguj się</button>'
-        : `<button class="btn btn-gold" id="pz-go" ${can ? '' : 'disabled'}>${I.crown}${lvl ? `Prestiż ${lvl + 1}` : 'Zrób prestiż'} · ${fmt(cost)} ŻK</button>
-           ${u.balance < cost ? `<div class="dim" style="font-size:13px;margin-top:8px">Brakuje Ci ${fmt(cost - u.balance)} ŻK.</div>` : ''}
-           ${lvl ? `<div class="dim" style="font-size:13px;margin-top:8px">Twój prestiż: ${lvl}${u.prestigeAt ? ` · ostatni ${dateTime(u.prestigeAt)}` : ''}</div>` : ''}`}
+        : `<button class="btn btn-gold" id="pz-go" ${can ? '' : 'disabled'}>${I.crown}${lvl ? `Prestiż ${next}` : 'Zrób prestiż'} · ${fmt(cost)} ŻK</button>
+           ${!reqOk ? `<div class="dim" style="font-size:13px;margin-top:8px">Najpierw zdobądź poziom VIP ${esc(top.name)}.</div>`
+             : u.balance < cost ? `<div class="dim" style="font-size:13px;margin-top:8px">Brakuje Ci ${fmt(cost - u.balance)} ŻK na opłatę.</div>` : ''}
+           ${lvl ? `<div class="dim" style="font-size:13px;margin-top:8px">Twój prestiż: ${lvl} · bonusy ×${pzX(pzMult(lvl))} · maks. stawka ×${pzX(pzBetMult(lvl))}${u.prestigeAt ? ` · ostatni ${dateTime(u.prestigeAt)}` : ''}</div>` : ''}`}
     </div>`;
   }
   function bindPrestige(view) {
@@ -1231,7 +1259,7 @@ const App = (() => {
       openModal({
         title: `Prestiż ${next}`, icon: I.crown,
         body: `<p style="margin-top:0">Na pewno? Zapłacisz <b>${fmt(cost)} ŻK</b>, a Twój obrót, poziom VIP (${esc(u.vip.level)} → Grzesznik) i statystyki wyzerują się. <b>Tego nie da się cofnąć.</b></p>
-          <p class="muted">W zamian przy nicku dostaniesz odznakę ${pzBadge(next)}</p>
+          <p class="muted">W zamian dostaniesz <b class="pos">${fmt(prestigeReward(next))} ŻK</b> nagrody, bonusy ×${pzX(pzMult(next))}, maksymalną stawkę ×${pzX(pzBetMult(next))} i odznakę ${pzBadge(next)} przy nicku.</p>
           <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px"><button class="btn btn-ghost" id="pz-no">Anuluj</button><button class="btn btn-gold" id="pz-yes">${I.crown}Tak, robię prestiż</button></div>`,
         onMount: (m, close) => {
           $('#pz-no', m).onclick = close;
@@ -1242,7 +1270,7 @@ const App = (() => {
               const r = await api('/prestige', {});
               close();
               setUser(r.user);
-              toast(`Prestiż ${r.prestige}! Odznaka jest już przy Twoim nicku.`, 'ok');
+              toast(`Prestiż ${r.prestige}! ${r.reward ? `+${fmt(r.reward)} ŻK nagrody, ` : ''}bonusy ×${pzX(pzMult(r.prestige))}, maks. stawka ×${pzX(pzBetMult(r.prestige))}.`, 'ok');
               await pzLoad(true);
               if (location.hash === '#/vip') vipView(view);
             } catch (ex) { btn.disabled = false; toast(ex.message, 'err'); }

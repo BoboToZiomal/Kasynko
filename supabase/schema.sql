@@ -673,7 +673,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
+  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"prestigeReward":25000,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -691,6 +691,18 @@ language sql immutable set search_path = '' as $$
   select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher","forge":"Piekielna Kuźnia","drill":"Diabelskie Wiertła","cross":"Piekielna Przeprawa"}'::jsonb
 $$;
 
+/** Przywileje prestiżu: mnożnik wszystkich bonusów (+50% za poziom, maks. ×6)
+    i mnożnik maksymalnej stawki (+25% za poziom, maks. ×3). */
+create or replace function kasyno.prestige_mult(p int) returns numeric
+language sql immutable set search_path = '' as $$
+  select least(6, 1 + 0.5 * greatest(coalesce(p, 0), 0))::numeric
+$$;
+
+create or replace function kasyno.prestige_bet_mult(p int) returns numeric
+language sql immutable set search_path = '' as $$
+  select least(3, 1 + 0.25 * greatest(coalesce(p, 0), 0))::numeric
+$$;
+
 /** Obowiązujące limity stawki w grze: własne ustawienie gry albo limit globalny. */
 create or replace function kasyno.game_limits(p_game text, out min_bet numeric, out max_bet numeric)
 language plpgsql stable set search_path = '' as $$
@@ -698,6 +710,8 @@ declare s jsonb := kasyno.settings_all(); gl jsonb := s->'gameLimits'->p_game;
 begin
   min_bet := coalesce((gl->>'minBet')::numeric, (s->>'minBet')::numeric);
   max_bet := coalesce((gl->>'maxBet')::numeric, (s->>'maxBet')::numeric);
+  -- Przywilej prestiżu: wyższa maksymalna stawka zalogowanego gracza (kasyno.auth zapisuje jego prestiż w kasyno.pz).
+  max_bet := round(max_bet * kasyno.prestige_bet_mult(coalesce(nullif(current_setting('kasyno.pz', true), '')::int, 0)), 2);
 end $$;
 
 drop function if exists kasyno.validate_stake(bigint);
@@ -824,11 +838,14 @@ language sql immutable set search_path = '' as $$
   select case p_kind when 'hourly' then interval '1 hour' when 'daily' then interval '24 hours' when 'weekly' then interval '7 days' when 'monthly' then interval '30 days' end
 $$;
 
-/** Kwota bonusu (w setnych ŻK): kwota bazowa z ustawień × mnożnik poziomu VIP (bonus godzinny – bez mnożnika). */
-create or replace function kasyno.bonus_amount(p_kind text, p_wagered bigint) returns bigint
+/** Kwota bonusu (w setnych ŻK): kwota bazowa z ustawień × mnożnik poziomu VIP (bonus godzinny – bez mnożnika VIP)
+    × mnożnik prestiżu (działa na wszystkie bonusy, także godzinny). */
+drop function if exists kasyno.bonus_amount(text, bigint);
+create or replace function kasyno.bonus_amount(p_kind text, p_wagered bigint, p_prestige int default 0) returns bigint
 language sql stable set search_path = '' as $$
   select round(coalesce((kasyno.settings_all() ->> (p_kind || 'Bonus'))::numeric, 0)
-               * case when p_kind = 'hourly' then 1 else (kasyno.vip(p_wagered) ->> 'bonusMult')::numeric end * 100)::bigint
+               * case when p_kind = 'hourly' then 1 else (kasyno.vip(p_wagered) ->> 'bonusMult')::numeric end
+               * kasyno.prestige_mult(p_prestige) * 100)::bigint
 $$;
 
 create or replace function kasyno.bonus_json(u kasyno.users) returns jsonb
@@ -836,7 +853,7 @@ language plpgsql stable set search_path = '' as $$
 declare r jsonb := '{}'; k text; amt bigint; last timestamptz;
 begin
   foreach k in array array['hourly', 'daily', 'weekly', 'monthly'] loop
-    amt := kasyno.bonus_amount(k, u.wagered);
+    amt := kasyno.bonus_amount(k, u.wagered, u.prestige);
     last := case k when 'hourly' then u.last_hourly when 'daily' then u.last_bonus when 'weekly' then u.last_weekly else u.last_monthly end;
     r := r || jsonb_build_object(k, jsonb_build_object(
       'amount', amt,
@@ -855,6 +872,7 @@ begin
     'wagered', u.wagered, 'won', u.won, 'createdAt', kasyno.ms(u.created_at),
     'vip', kasyno.vip(u.wagered),
     'prestige', u.prestige, 'prestigeAt', kasyno.ms(u.prestige_at), 'statsFrom', kasyno.ms(greatest(u.prestige_at, u.stats_from)),
+    'prestigeMult', kasyno.prestige_mult(u.prestige), 'prestigeBetMult', kasyno.prestige_bet_mult(u.prestige),
     'bonus', kasyno.bonus_json(u) -> 'daily',
     'bonuses', kasyno.bonus_json(u),
     'loan', kasyno.loan_brief(u.id),
@@ -879,6 +897,7 @@ begin
   if u.last_seen < now() - interval '30 seconds' then
     update kasyno.users set last_seen = now() where id = u.id;
   end if;
+  perform set_config('kasyno.pz', u.prestige::text, true);
   return u;
 end $$;
 
@@ -1095,7 +1114,7 @@ declare u kasyno.users := kasyno.auth(p_token); amt bigint; per interval; v json
 begin
   if label is null then perform kasyno.fail('Nieznany bonus'); end if;
   if not u.is_approved then perform kasyno.fail('Twoje konto czeka na akceptację administratora'); end if;
-  amt := kasyno.bonus_amount(p_kind, u.wagered);
+  amt := kasyno.bonus_amount(p_kind, u.wagered, u.prestige);
   if amt <= 0 then perform kasyno.fail(label || ' jest wyłączony'); end if;
   per := kasyno.bonus_period(p_kind);
   if p_kind = 'hourly' then
@@ -1113,7 +1132,8 @@ begin
                                     else 'Bonus miesięczny już odebrany – wróć za miesiąc!' end);
   end if;
   v := kasyno.vip(u.wagered);
-  perform kasyno.adjust(u.id, amt, 'bonus', case when p_kind = 'hourly' then label else label || ' · VIP ' || (v ->> 'level') || ' ×' || replace(trim_scale((v ->> 'bonusMult')::numeric)::text, '.', ',') end, null);
+  perform kasyno.adjust(u.id, amt, 'bonus', case when p_kind = 'hourly' then label else label || ' · VIP ' || (v ->> 'level') || ' ×' || replace(trim_scale((v ->> 'bonusMult')::numeric)::text, '.', ',') end
+    || case when u.prestige > 0 then ' · Prestiż ' || u.prestige || ' ×' || replace(trim_scale(kasyno.prestige_mult(u.prestige))::text, '.', ',') else '' end, null);
   return jsonb_build_object('amount', amt, 'kind', p_kind, 'user', kasyno.user_json(u.id));
 end $$;
 
@@ -1125,7 +1145,7 @@ begin
   return jsonb_build_object(
     'minBet', s->'minBet', 'maxBet', s->'maxBet',
     'registrationOpen', s->'registrationOpen', 'hourlyBonus', s->'hourlyBonus', 'dailyBonus', s->'dailyBonus',
-    'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus', 'prestigeCost', s->'prestigeCost',
+    'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus', 'prestigeCost', s->'prestigeCost', 'prestigeReward', s->'prestigeReward',
     'gameLimits', (select jsonb_object_agg(g, jsonb_build_object('minBet', l.min_bet, 'maxBet', l.max_bet))
                    from jsonb_object_keys(kasyno.game_names()) g, lateral kasyno.game_limits(g) l),
     'vipLevels', kasyno.vip_levels(),
@@ -4632,7 +4652,7 @@ begin
         n := round((v #>> '{}')::numeric);
         if n is null or n < 0 or n > 1000 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
-      elsif k in ('startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost') then
+      elsif k in ('startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'prestigeReward') then
         n := round((v #>> '{}')::numeric, 2);
         if n is null or n < 0 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
@@ -5374,24 +5394,41 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 
 -- ═══════════════════════════ PRESTIŻ ═══════════════════════════
-/** Prestiż: gracz płaci (domyślnie 100 000 ŻK), zeruje obrót i wygrane (poziom VIP wraca do Grzesznika),
-    statystyki liczą się od nowa – w zamian dostaje odznakę prestiżu przy nicku (kolejny poziom przy każdym prestiżu).
+/** Prestiż: dostępny dopiero na najwyższym poziomie VIP (Władca Piekieł). Gracz płaci (domyślnie 100 000 ŻK),
+    zeruje obrót i wygrane (poziom VIP wraca do Grzesznika), statystyki liczą się od nowa.
+    W zamian: jednorazowa nagroda (prestigeReward × nowy poziom), odznaka przy nicku oraz stałe przywileje –
+    wyższe bonusy (kasyno.prestige_mult) i wyższa maksymalna stawka (kasyno.prestige_bet_mult).
     Saldo (poza opłatą), historia zakładów, osiągnięcia i wygrane wyzwania zostają. */
 create or replace function public.dk_prestige(p_token text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u kasyno.users := kasyno.auth(p_token);
-        cost bigint := round(coalesce((kasyno.settings_all()->>'prestigeCost')::numeric, 100000) * 100)::bigint;
+        s jsonb := kasyno.settings_all();
+        cost bigint := round(coalesce((s->>'prestigeCost')::numeric, 100000) * 100)::bigint;
         lvl int := u.prestige + 1;
+        reward bigint := round(coalesce((s->>'prestigeReward')::numeric, 25000) * 100)::bigint * (u.prestige + 1);
+        lv jsonb := kasyno.vip_levels();
+        top jsonb := lv -> (jsonb_array_length(lv) - 1);
+        need bigint := round((top->>'from')::numeric * 100)::bigint;
 begin
   if not u.is_approved then perform kasyno.fail('Konto czeka na akceptację administratora'); end if;
   if u.prestige_at > now() - interval '1 minute' then perform kasyno.fail('Poczekaj chwilę przed kolejnym prestiżem'); end if;
+  if u.wagered < need then
+    perform kasyno.fail('Prestiż wymaga poziomu VIP ' || (top->>'name') || ' – brakuje jeszcze '
+      || replace(trim_scale(round((need - u.wagered) / 100.0, 2))::text, '.', ',') || ' ŻK obrotu');
+  end if;
   if u.balance < cost then
     perform kasyno.fail('Prestiż kosztuje ' || replace(trim_scale(round(cost / 100.0, 2))::text, '.', ',') || ' ŻK – masz za mało na koncie');
   end if;
   perform kasyno.adjust(u.id, -cost, 'prestige', 'Prestiż ' || lvl, null);
   update kasyno.users set wagered = 0, won = 0, prestige = lvl, prestige_at = now() where id = u.id;
-  perform kasyno.notify(u.id, 'prestige', 'Prestiż ' || lvl || '!', 'Statystyki i poziom VIP wyzerowane – odznaka prestiżu świeci obok Twojego nicku.', '#/vip');
-  return jsonb_build_object('prestige', lvl, 'cost', cost, 'user', kasyno.user_json(u.id));
+  if reward > 0 then
+    perform kasyno.adjust(u.id, reward, 'prestige', 'Nagroda za prestiż ' || lvl, null);
+  end if;
+  perform kasyno.notify(u.id, 'prestige', 'Prestiż ' || lvl || '!',
+    case when reward > 0 then 'Nagroda: ' || replace(trim_scale(round(reward / 100.0, 2))::text, '.', ',') || ' ŻK. ' else '' end
+    || 'Bonusy ×' || replace(trim_scale(kasyno.prestige_mult(lvl))::text, '.', ',')
+    || ', maks. stawka ×' || replace(trim_scale(kasyno.prestige_bet_mult(lvl))::text, '.', ',') || '. Poziom VIP wyzerowany.', '#/vip');
+  return jsonb_build_object('prestige', lvl, 'cost', cost, 'reward', reward, 'user', kasyno.user_json(u.id));
 end $$;
 
 /** Odznaki prestiżu wszystkich graczy {nick: poziom} – do rysowania przy nickach (tylko dla zalogowanych). */

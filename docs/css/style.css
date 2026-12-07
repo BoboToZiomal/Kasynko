@@ -1681,6 +1681,15 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .pz-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0 0 16px; }
 .pz-cols > div { background: var(--bg); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
 .pz-cols ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted, #aab); }
+.pz-req { background: var(--bg); border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; }
+.pz-req .bar { margin-top: 6px; }
+.pz-req.ok .pct { color: var(--green, #3ddc84); }
+.pz-perks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0 0 12px; }
+.pz-perks > div { background: linear-gradient(135deg, rgba(198,156,109,.16), rgba(198,156,109,.04)); border: 1px solid rgba(198,156,109,.35); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
+.pz-perks b.gold { color: #e3c08d; display: flex; align-items: center; gap: 6px; }
+.pz-perks b.gold svg { width: 16px; height: 16px; }
+.pz-perks ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted, #aab); }
+.pz-perks .pz-big { font-size: 24px; font-weight: 900; color: #ffd98a; margin: 4px 0 2px; }
 .btn-gold { color: #2a1600; background: linear-gradient(135deg, #f6c544, #c69c6d); }
 .btn-gold:hover:not(:disabled) { filter: brightness(1.08); }
 .btn-gold svg { fill: currentColor; stroke: none; }
