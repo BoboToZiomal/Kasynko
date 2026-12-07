@@ -2,7 +2,7 @@
 'use strict';
 
 const Credit = (() => {
-  const { I, api, toast, coin, fmt, amt, pln, esc, dateTime, $, $$, route, onLeave, state, setUser, authModal } = App;
+  const { I, api, toast, coin, fmt, amt, esc, dateTime, $, $$, route, onLeave, state, setUser, authModal } = App;
 
   const STATUS = {
     pending: ['Czeka na decyzję', 'pending'], offered: ['Oferta do przyjęcia', 'online'], active: ['Aktywny', 'online'],
@@ -155,7 +155,7 @@ const Credit = (() => {
           const a = Math.round((Number($('#cr-amount').value) || 0) * 100);
           const i = interest(a, c.rate);
           $('#cr-sum').innerHTML = `<div><span class="muted">Odsetki (${pct(c.rate)})</span><b>${fmt(i)} ŻK</b></div>
-            <div><span class="muted">Do spłaty</span><span><b>${fmt(a + i)} ŻK</b> <span class="dim">≈ ${pln(a + i)}</span></span></div>
+            <div><span class="muted">Do spłaty</span><span><b>${fmt(a + i)} ŻK</b></span></div>
             <div><span class="muted">Termin</span><b>${days} ${days === 1 ? 'dzień' : 'dni'} od teraz</b></div>`;
         };
         $$('#cr-days button').forEach((b) => (b.onclick = () => {

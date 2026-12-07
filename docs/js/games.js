@@ -2,7 +2,7 @@
 'use strict';
 
 const Games = (() => {
-  const { I, api, toast, coin, fmt, amt, pln, esc, $, $$, route, onLeave, setUser, showBalance, requireLogin, state } = App;
+  const { I, api, toast, coin, fmt, amt, esc, $, $$, route, onLeave, setUser, showBalance, requireLogin, state } = App;
 
   // ───────────────────────── wspólne elementy ─────────────────────────
   const store = {
@@ -12,7 +12,7 @@ const Games = (() => {
 
   function betField(id, value) {
     return `<div class="field" style="margin:0">
-      <label for="${id}">Kwota zakładu <span class="dim" id="${id}-pln"></span></label>
+      <label for="${id}">Kwota zakładu</label>
       <div class="input-group">
         <div class="input-wrap"><input class="input" id="${id}" type="number" inputmode="decimal" min="0" step="0.5" value="${value}"><span class="suffix">${coin()}</span></div>
         <button class="ig-btn" data-x="half" type="button">½</button>
@@ -46,7 +46,6 @@ const Games = (() => {
     const input = $('#' + id, root);
     const upd = () => {
       const v = Number(input.value) || 0;
-      $('#' + id + '-pln', root).textContent = '≈ ' + pln(Math.round(v * 100));
       store.set('bet.' + key, v);
     };
     $$('.ig-btn', input.closest('.input-group')).forEach((b) => (b.onclick = () => {
