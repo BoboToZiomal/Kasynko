@@ -525,6 +525,7 @@ create unique index if not exists loans_one_open on kasyno.loans(user_id) where 
 alter table kasyno.users add column if not exists code_fails int not null default 0;
 alter table kasyno.users add column if not exists code_fail_at timestamptz;
 alter table kasyno.users add column if not exists prestige int not null default 0;      -- liczba prestiży (odznaka przy nicku)
+alter table kasyno.users add column if not exists stats_from timestamptz;                -- reset statystyk przez admina: od tej chwili liczą się statystyki
 alter table kasyno.users add column if not exists prestige_at timestamptz;               -- ostatni prestiż: od tej chwili liczą się statystyki
 
 create table if not exists kasyno.settings (
@@ -853,7 +854,7 @@ begin
     'id', u.id, 'username', u.username, 'av', u.avatar_v, 'balance', u.balance, 'isAdmin', u.is_admin, 'approved', u.is_approved,
     'wagered', u.wagered, 'won', u.won, 'createdAt', kasyno.ms(u.created_at),
     'vip', kasyno.vip(u.wagered),
-    'prestige', u.prestige, 'prestigeAt', kasyno.ms(u.prestige_at),
+    'prestige', u.prestige, 'prestigeAt', kasyno.ms(u.prestige_at), 'statsFrom', kasyno.ms(greatest(u.prestige_at, u.stats_from)),
     'bonus', kasyno.bonus_json(u) -> 'daily',
     'bonuses', kasyno.bonus_json(u),
     'loan', kasyno.loan_brief(u.id),
@@ -1160,11 +1161,11 @@ returns jsonb language sql security definer set search_path = '' as $$
     'biggestWins', coalesce((select jsonb_agg(r) from (
         select u.username, u.avatar_v av, b.game, b.bet, b.payout, kasyno.ms(b.created_at) created_at
         from kasyno.bets b join kasyno.users u on u.id = b.user_id
-        where b.payout > b.bet and kasyno.viewer(p_token) is not null order by b.payout - b.bet desc limit 20) r), '[]'::jsonb),
+        where b.payout > b.bet and b.created_at >= coalesce(u.stats_from, '-infinity') and kasyno.viewer(p_token) is not null order by b.payout - b.bet desc limit 20) r), '[]'::jsonb),
     'topMultipliers', coalesce((select jsonb_agg(r) from (
         select u.username, u.avatar_v av, b.game, b.bet, b.payout, kasyno.ms(b.created_at) created_at
         from kasyno.bets b join kasyno.users u on u.id = b.user_id
-        where b.payout > b.bet and kasyno.viewer(p_token) is not null order by b.payout::numeric / b.bet desc limit 20) r), '[]'::jsonb))
+        where b.payout > b.bet and b.created_at >= coalesce(u.stats_from, '-infinity') and kasyno.viewer(p_token) is not null order by b.payout::numeric / b.bet desc limit 20) r), '[]'::jsonb))
 $$;
 
 create or replace function public.dk_history(p_token text default null)
@@ -5157,11 +5158,11 @@ begin
     'totals', (select jsonb_build_object('rounds', count(*), 'bet', coalesce(sum(bet), 0), 'payout', coalesce(sum(payout), 0),
                  'wins', count(*) filter (where payout > bet), 'first', kasyno.ms(min(created_at)),
                  'bestWin', coalesce(max(payout - bet), 0), 'bestX', coalesce(max(case when bet > 0 then payout::numeric / bet end), 0))
-               from kasyno.bets where user_id = u.id and created_at >= coalesce(u.prestige_at, '-infinity')),
+               from kasyno.bets where user_id = u.id and created_at >= coalesce(greatest(u.prestige_at, u.stats_from), '-infinity')),
     'games', coalesce((select jsonb_agg(g order by g.rounds desc) from (
         select game, count(*) rounds, sum(bet) bet, sum(payout) payout, count(*) filter (where payout > bet) wins,
                max(payout - bet) best_win, max(case when bet > 0 then round(payout::numeric / bet, 2) end) best_x
-        from kasyno.bets where user_id = u.id and created_at >= coalesce(u.prestige_at, '-infinity') group by game) g), '[]'::jsonb),
+        from kasyno.bets where user_id = u.id and created_at >= coalesce(greatest(u.prestige_at, u.stats_from), '-infinity') group by game) g), '[]'::jsonb),
     'balance', coalesce((select jsonb_agg(jsonb_build_object('day', d.day, 'balance', d.bal) order by d.day) from (
         select distinct on (date_trunc('day', created_at at time zone 'Europe/Warsaw'))
                to_char(date_trunc('day', created_at at time zone 'Europe/Warsaw'), 'YYYY-MM-DD') as day, balance_after bal
@@ -5318,16 +5319,16 @@ begin
     'createdAt', kasyno.ms(t.created_at), 'lastSeen', kasyno.ms(t.last_seen),
     'online', t.last_seen > now() - interval '5 minutes',
     'balance', t.balance, 'wagered', t.wagered, 'won', t.won, 'vip', kasyno.vip(t.wagered),
-    'prestige', t.prestige, 'prestigeAt', kasyno.ms(t.prestige_at),
+    'prestige', t.prestige, 'prestigeAt', kasyno.ms(t.prestige_at), 'statsFrom', kasyno.ms(greatest(t.prestige_at, t.stats_from)),
     'totals', (select jsonb_build_object('rounds', count(*), 'wins', count(*) filter (where payout > bet),
                  'bestWin', coalesce(max(payout - bet), 0), 'bestX', coalesce(max(case when bet > 0 then payout::numeric / bet end), 0))
-               from kasyno.bets where user_id = t.id and created_at >= coalesce(t.prestige_at, '-infinity')),
+               from kasyno.bets where user_id = t.id and created_at >= coalesce(greatest(t.prestige_at, t.stats_from), '-infinity')),
     'games', coalesce((select jsonb_agg(g order by g.rounds desc) from (
         select game, count(*) rounds, sum(bet) bet, sum(payout) payout,
                max(case when bet > 0 then round(payout::numeric / bet, 2) end) best_x
-        from kasyno.bets where user_id = t.id and created_at >= coalesce(t.prestige_at, '-infinity') group by game order by count(*) desc limit 6) g), '[]'::jsonb),
+        from kasyno.bets where user_id = t.id and created_at >= coalesce(greatest(t.prestige_at, t.stats_from), '-infinity') group by game order by count(*) desc limit 6) g), '[]'::jsonb),
     'biggest', (select jsonb_build_object('game', game, 'bet', bet, 'payout', payout, 'at', kasyno.ms(created_at))
-                from kasyno.bets where user_id = t.id and created_at >= coalesce(t.prestige_at, '-infinity') and payout > bet order by payout - bet desc, id limit 1),
+                from kasyno.bets where user_id = t.id and created_at >= coalesce(greatest(t.prestige_at, t.stats_from), '-infinity') and payout > bet order by payout - bet desc, id limit 1),
     'challengeWins', (select count(*) from kasyno.challenge_awards where user_id = t.id and place = 1),
     'achievements', kasyno.ach_json(t.id));
 end $$;
@@ -5412,6 +5413,33 @@ begin
     perform kasyno.notify(p_user_id, 'avatar', 'Administrator usunął Twój avatar', 'Możesz ustawić nowy w profilu.', '#/profile');
   end if;
   return '{"ok":true}';
+end $$;
+
+-- Reset statystyk przez admina: jeden gracz albo wszyscy. Statystyki, rekordy w profilu i w rankingu wygranych
+-- liczą się od tej chwili (historia gier zostaje). Opcjonalnie zeruje też obrót – poziom VIP wraca do początku.
+-- Saldo, osiągnięcia i prestiż zostają bez zmian.
+create or replace function public.dk_admin_reset_stats(p_token text default null, p_user_id bigint default null,
+                                                       p_all boolean default false, p_vip boolean default false)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a kasyno.users := kasyno.auth_admin(p_token); ids bigint[]; i bigint;
+begin
+  if coalesce(p_all, false) then
+    select array_agg(id) into ids from kasyno.users;
+  else
+    if p_user_id is null or not exists (select 1 from kasyno.users where id = p_user_id) then perform kasyno.fail('Nie ma takiego gracza'); end if;
+    ids := array[p_user_id];
+  end if;
+  update kasyno.users set stats_from = now(),
+         wagered = case when p_vip then 0 else wagered end, won = case when p_vip then 0 else won end
+  where id = any(ids);
+  foreach i in array coalesce(ids, '{}') loop
+    if i <> a.id then
+      perform kasyno.notify(i, 'stats', 'Administrator zresetował statystyki',
+        case when p_all then 'Nowy sezon! ' else '' end || 'Twoje statystyki i rekordy liczą się od nowa.'
+          || case when p_vip then ' Obrót też wyzerowano – poziom VIP zaczyna się od początku.' else '' end, '#/stats');
+    end if;
+  end loop;
+  return jsonb_build_object('ok', true, 'count', coalesce(cardinality(ids), 0));
 end $$;
 
 -- ───────────────────────────── uprawnienia ─────────────────────────────

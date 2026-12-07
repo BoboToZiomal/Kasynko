@@ -366,6 +366,32 @@
     });
   }
 
+  /** Reset statystyk: jednego gracza (u) albo wszystkich (u = null). */
+  function resetStatsModal(u) {
+    const who = u ? `gracza <b>${esc(u.username)}</b>` : '<b>wszystkich graczy</b>';
+    openModal({
+      title: u ? `Reset statystyk – ${esc(u.username)}` : 'Reset statystyk wszystkich graczy', icon: I.list,
+      body: `<p style="margin-top:0">Statystyki ${who} będą liczone od teraz: liczba gier, wygrane, najlepsze trafienia,
+          rekordy w profilu i wpisy w rankingu największych wygranych.</p>
+        <p class="muted" style="font-size:14px">Bez zmian zostają: saldo, historia gier, osiągnięcia i prestiż.</p>
+        <label class="check" style="margin:10px 0 16px"><input type="checkbox" id="rs-vip"> Zeruj też obrót – poziom VIP wraca do początku</label>
+        ${u ? '' : '<div class="field"><label for="rs-confirm"><span>Wpisz <b>RESET</b>, aby potwierdzić</span></label><input class="input" id="rs-confirm" autocomplete="off"></div>'}
+        <button class="btn btn-red btn-block" id="rs-go">Resetuj statystyki</button>`,
+      onMount(m, close) {
+        $('#rs-go', m).onclick = async () => {
+          if (!u && $('#rs-confirm', m).value.trim().toUpperCase() !== 'RESET') return toast('Wpisz RESET, aby potwierdzić', 'err');
+          try {
+            const r = await api('/admin/reset-stats', { userId: u ? u.id : null, all: !u, vip: $('#rs-vip', m).checked });
+            toast(u ? `Zresetowano statystyki gracza ${u.username}` : `Zresetowano statystyki ${r.count} graczy`, 'ok');
+            close();
+            if (!u || u.id === state.user.id) { const { user } = await api('/me'); setUser(user); }
+            if (u) users();
+          } catch (e) { toast(e.message, 'err'); }
+        };
+      },
+    });
+  }
+
   function moreModal(u) {
     const self = u.id === state.user.id;
     openModal({
@@ -376,6 +402,7 @@
           <button class="btn btn-sm ${u.is_blocked ? '' : 'btn-red'}" data-a="block" ${self ? 'disabled' : ''}>${u.is_blocked ? 'Odblokuj konto' : 'Zablokuj konto'}</button>
           <button class="btn btn-sm" data-a="hist">${I.history}Pełna historia</button>
           <button class="btn btn-sm" data-a="pass">${I.key}Ustaw nowe hasło</button>
+          <button class="btn btn-sm" data-a="stats">${I.list}Resetuj statystyki</button>
           ${u.av ? '<button class="btn btn-sm" data-a="avatar">Usuń avatar</button>' : ''}
           ${u.is_approved === false ? '<button class="btn btn-green btn-sm" data-a="approve">Akceptuj konto</button>' : ''}
           <button class="btn btn-sm btn-ghost" data-a="delete" ${self || u.is_admin ? 'disabled title="Nie można usunąć administratora"' : ''} style="margin-left:auto;color:#ff8aa2">Usuń konto</button>
@@ -412,6 +439,7 @@
         };
         modal.querySelector('[data-a="pass"]').onclick = () => $('#m-pass', modal).classList.toggle('hidden');
         modal.querySelector('[data-a="hist"]').onclick = () => { close(); openHistory(u.id); };
+        modal.querySelector('[data-a="stats"]').onclick = () => { close(); resetStatsModal(u); };
         const avb = modal.querySelector('[data-a="avatar"]');
         if (avb) avb.onclick = async () => {
           if (!confirm(`Usunąć avatar gracza ${u.username}? Dostanie o tym powiadomienie.`)) return;
@@ -708,6 +736,12 @@
       <input class="input" type="number" name="${k}" step="${step}" min="0" value="${s[k]}"></div>`;
     const offList = () => state.config?.disabledGames || [];
     body().innerHTML = `
+      <div class="card" style="max-width:560px;margin-bottom:16px">
+        <h3 style="margin-top:0">Reset statystyk</h3>
+        <p class="muted" style="font-size:14px;margin:0 0 12px">Nowy sezon: statystyki i rekordy wszystkich graczy liczą się od nowa (saldo, historia i osiągnięcia zostają).
+          Pojedynczego gracza zresetujesz w zakładce Gracze → „Więcej”.</p>
+        <button class="btn btn-red" id="s-reset-all">${I.list}Resetuj statystyki wszystkich</button>
+      </div>
       <div class="card games-onoff" style="max-width:560px;margin-bottom:16px">
         <h3 style="margin-top:0">Gry – włączanie i wyłączanie</h3>
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Działa od razu, bez zapisywania. Wyłączona gra nie przyjmuje nowych stawek, a gracze widzą informację, że jest chwilowo wyłączona. Kto ma trwającą grę (np. odkryte pola w Minach), może ją dokończyć.</p>
@@ -806,6 +840,7 @@
         toast(`Jackpot ustawiony: ${fmt(Math.round(pool * 100))} ŻK`, 'ok');
       } catch (ex) { toast(ex.message, 'err'); }
     };
+    $('#s-reset-all').onclick = () => resetStatsModal(null);
     $('#st').onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target;

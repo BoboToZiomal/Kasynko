@@ -217,6 +217,7 @@ const App = (() => {
     [/^\/admin\/users\/(\d+)\/approve$/, (m, b) => ['dk_admin_approve', { p_user_id: +m[1], p_approve: !!b.approve }]],
     [/^\/admin\/users\/(\d+)\/delete$/, (m) => ['dk_admin_delete_user', { p_user_id: +m[1] }]],
     [/^\/admin\/users\/(\d+)\/access$/, (m) => ['dk_admin_access', { p_user_id: +m[1] }]],
+    [/^\/admin\/reset-stats$/, (m, b) => ['dk_admin_reset_stats', { p_user_id: b.userId ?? null, p_all: !!b.all, p_vip: !!b.vip }]],
     [/^\/admin\/users\/(\d+)\/avatar$/, (m) => ['dk_admin_avatar_remove', { p_user_id: +m[1] }]],
     [/^\/admin\/users\/(\d+)\/password$/, (m, b) => ['dk_admin_password', { p_user_id: +m[1], p_password: b.password }]],
     [/^\/admin\/transactions(?:\?user=(\d+))?$/, (m) => ['dk_admin_transactions', { p_user_id: m[1] ? +m[1] : null }]],
