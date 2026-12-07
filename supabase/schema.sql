@@ -660,7 +660,7 @@ end $$;
 -- Gry z osobnymi limitami stawek (klucz → nazwa do komunikatów).
 create or replace function kasyno.game_names() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher"}'::jsonb
+  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher","forge":"Piekielna Kuźnia","drill":"Diabelskie Wiertła"}'::jsonb
 $$;
 
 /** Obowiązujące limity stawki w grze: własne ustawienie gry albo limit globalny. */
@@ -1285,6 +1285,36 @@ begin
     'won', won, 'payout', payout, 'bet', bet, 'user', kasyno.user_json(u.id));
 end $$;
 
+-- ═══════════════════════════ GRA: Diabelskie Wiertła (RTP 99%) ═══════════════════════════
+-- Trzy wiertła wiercą jednocześnie; każde zatrzymuje się na losowym mnożniku (jak w Crashu: ⌊99 / (1 − r)⌋ / 100, min. 1×,
+-- r = 0…999 999 / 1 000 000, maks. 1000×). Gracz wybiera jedno wiertło i mnożnik docelowy – wygrywa cel × stawka,
+-- jeśli jego wiertło dowierci się co najmniej do celu. Szansa wygranej = 99% / cel.
+create or replace function public.dk_drill(p_token text default null, p_amount numeric default null, p_target numeric default null, p_pick int default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  u kasyno.users := kasyno.auth(p_token);
+  bet bigint := kasyno.cents(p_amount);
+  t numeric := round(p_target, 2);
+  res numeric[] := '{}'; r int; i int; won boolean; payout bigint;
+begin
+  perform kasyno.validate_stake(bet, 'drill');
+  if t is null or t < 1.01 or t > 1000 then perform kasyno.fail('Mnożnik docelowy: od 1,01 do 1000'); end if;
+  if p_pick is null or p_pick not between 0 and 2 then perform kasyno.fail('Wybierz wiertło'); end if;
+  perform kasyno.take_bet(u.id, bet, 'drill');
+  perform kasyno.fair_user(u.id);
+  for i in 1..3 loop
+    r := kasyno.rand_int(1000000);
+    res := res || least(1000, greatest(1, (99000000 / (1000000 - r)::bigint) / 100.0));
+  end loop;
+  won := res[p_pick + 1] >= t;
+  payout := case when won then floor(bet * t) else 0 end;
+  perform kasyno.pay_win(u.id, payout, 'drill');
+  perform kasyno.record_bet(u.id, 'drill', bet, payout,
+    jsonb_build_object('target', t, 'pick', p_pick, 'results', to_jsonb(res), 'result', res[p_pick + 1], 'multiplier', t));
+  return jsonb_build_object('results', to_jsonb(res), 'target', t, 'pick', p_pick, 'won', won, 'payout', payout, 'bet', bet,
+    'chance', round(99 / t, 4), 'user', kasyno.user_json(u.id));
+end $$;
+
 -- ═══════════════════════════ GRA: Plinko (RTP ≈ 98–99%) ═══════════════════════════
 /** Mnożniki przegródek: ryzyko → liczba rzędów → tablica (od lewej do prawej). */
 create or replace function kasyno.plinko_tables() returns jsonb
@@ -1508,6 +1538,181 @@ begin
   return kasyno.slot_settle(u.id, 'zule', bet, cost, least(bx + scx, cap), fs, payout,
     jsonb_build_object('buy', buy, 'x', tot, 'freeSpins', nfs, 'fsMult', tm, 'capped', capped),
     jsonb_build_object('bet', bet, 'cost', cost, 'buy', buy, 'base', base, 'baseX', bx, 'scatterX', scx, 'fsStart', 15,
+      'freeX', fsx, 'totalX', tot, 'capped', capped, 'payout', payout));
+end $$;
+
+-- ═══════════════════════════ GRA: Piekielna Kuźnia (automat 6×5, skupiska, RTP ≈ 96%) ═══════════════════════════
+-- Wygrywa skupisko 5+ takich samych symboli stykających się bokami. Wygrane symbole znikają, reszta opada, nowe spadają
+-- z góry (kaskada). Pole, na którym coś wybuchło, się ROZGRZEWA; każdy kolejny wybuch na rozgrzanym polu daje mnożnik
+-- ×2, potem ×4, ×8 … aż do ×128. Wygrana skupiska × suma mnożników na jego polach.
+-- ZŁOTE MONETY (0,2–50× stawki) wypłaca MŁOT – na koniec spinu każdy młot zbiera wszystkie monety (× mnożnik pola pod monetą).
+-- PIECZĘCIE: 3 = Żar (10 darmowych spinów, rozgrzane pola zostają do końca bonusu), 4 = Płomień (wszystkie pola od razu
+-- rozgrzane), 5+ = Inferno (wszystkie pola od razu ×2). W bonusie 3+ pieczęcie = +5 spinów. Maks. wygrana 10 000×.
+
+/** Tabela wypłat (× stawka) za skupiska 5, 6, 7, 8–9, 10–12 i 13+ symboli. */
+create or replace function kasyno.kz_pay() returns jsonb
+language sql immutable set search_path = '' as $$
+  select '{"h1":[4,6,10,20,60,200],"h2":[2.5,4,6,12,32,100],"h3":[1.6,3,4,8,20,60],
+           "l1":[0.8,1.2,2,4,10,32],"l2":[0.6,1,1.6,3.2,8,25],"l3":[0.5,0.8,1.2,2.5,6,16],"l4":[0.4,0.7,1,2,5,12]}'::jsonb
+$$;
+
+/** Ceny kupna bonusu (× stawka): Żar (3 pieczęcie) i Inferno (5 pieczęci). */
+create or replace function kasyno.kz_buy_price(p_tier int) returns int
+language sql immutable set search_path = '' as $$
+  select case p_tier when 1 then 64 when 3 then 330 end
+$$;
+
+/** Symbol na jedno pole. 'C' + wartość w dziesiątych stawki = moneta (np. C5 = 0,5×), 'H' = młot, 'S' = pieczęć. */
+create or replace function kasyno.kz_cell(fs boolean) returns text
+language plpgsql volatile set search_path = '' as $$
+declare
+  syms text[] := array['h1','h2','h3','l1','l2','l3','l4','S','C','H'];
+  w int[] := case when fs then array[20,25,30,230,250,270,290,9,50,18] else array[40,50,60,180,200,220,240,11,15,4] end;
+  cv int[] := array[2,5,10,20,50,100,250,500];
+  cw int[] := array[400,300,150,80,40,20,8,2];
+  r int; i int; j int; t int := 0;
+begin
+  for i in 1..10 loop t := t + w[i]; end loop;
+  r := kasyno.rand_int(t);
+  for i in 1..10 loop
+    if r < w[i] then
+      if syms[i] <> 'C' then return syms[i]; end if;
+      r := kasyno.rand_int(1000);
+      for j in 1..8 loop
+        if r < cw[j] then return 'C' || cv[j]; end if;
+        r := r - cw[j];
+      end loop;
+    end if;
+    r := r - w[i];
+  end loop;
+  return 'l4';
+end $$;
+
+/** Skupiska 5+ (pola stykające się bokami). Siatka kolumnami: indeks = kolumna*5 + wiersz (0 = góra). */
+create or replace function kasyno.kz_clusters(g text[]) returns jsonb
+language plpgsql immutable set search_path = '' as $$
+declare
+  pay jsonb := kasyno.kz_pay(); seen boolean[] := array_fill(false, array[30]); out jsonb := '[]';
+  i int; c int; k int; s text; st int[]; cells int[]; nb int[];
+begin
+  for i in 0..29 loop
+    continue when seen[i + 1] or not (pay ? g[i + 1]);
+    s := g[i + 1]; st := array[i]; cells := '{}'; seen[i + 1] := true;
+    while cardinality(st) > 0 loop
+      c := st[cardinality(st)]; st := st[1:cardinality(st) - 1];
+      cells := cells || c;
+      nb := '{}';
+      if c % 5 > 0 then nb := nb || (c - 1); end if;
+      if c % 5 < 4 then nb := nb || (c + 1); end if;
+      if c >= 5 then nb := nb || (c - 5); end if;
+      if c < 25 then nb := nb || (c + 5); end if;
+      foreach k in array nb loop
+        if not seen[k + 1] and g[k + 1] = s then seen[k + 1] := true; st := st || k; end if;
+      end loop;
+    end loop;
+    if cardinality(cells) >= 5 then
+      out := out || jsonb_build_object('s', s, 'cells', (select jsonb_agg(x order by x) from unnest(cells) x));
+    end if;
+  end loop;
+  return out;
+end $$;
+
+/** Jeden spin z kaskadami. p_m: mnożniki pól na starcie (0 zimne, 1 rozgrzane, 2–128).
+    Zwraca grid (start), mStart, steps [{wins:[{s,n,cells,mult,x}], removed, grid, m}], x (skupiska), coins (suma monet
+    z mnożnikami pól), ham (młoty), coinX (wypłata monet), sc (pieczęcie), m (mnożniki na koniec). */
+create or replace function kasyno.kz_spin(fs boolean, p_m int[]) returns jsonb
+language plpgsql volatile set search_path = '' as $$
+declare
+  pay jsonb := kasyno.kz_pay(); m int[] := p_m; g text[]; start text[]; ng text[]; col text[];
+  steps jsonb := '[]'; wins jsonb; cl jsonb; c jsonb; rem boolean[]; remi int[];
+  n int; mult int; sx numeric; x numeric := 0; i int; r int; k int; sc int := 0; ham int := 0; coins numeric := 0;
+begin
+  g := array(select kasyno.kz_cell(fs) from generate_series(1, 30));
+  start := g;
+  loop
+    cl := kasyno.kz_clusters(g);
+    exit when jsonb_array_length(cl) = 0;
+    wins := '[]'; rem := array_fill(false, array[30]);
+    for c in select * from jsonb_array_elements(cl) loop
+      n := jsonb_array_length(c->'cells');
+      select coalesce(sum(m[v::int + 1]) filter (where m[v::int + 1] >= 2), 0) into mult from jsonb_array_elements_text(c->'cells') v;
+      sx := (pay->(c->>'s')->>(case when n >= 13 then 5 when n >= 10 then 4 when n >= 8 then 3 else n - 5 end))::numeric * greatest(mult, 1);
+      x := x + sx;
+      wins := wins || jsonb_build_object('s', c->>'s', 'n', n, 'cells', c->'cells', 'mult', mult, 'x', sx);
+      for k in select v::int from jsonb_array_elements_text(c->'cells') v loop rem[k + 1] := true; end loop;
+    end loop;
+    remi := '{}';
+    for i in 1..30 loop
+      if rem[i] then
+        remi := remi || (i - 1);
+        m[i] := case when m[i] = 0 then 1 when m[i] = 1 then 2 else least(m[i] * 2, 128) end;
+      end if;
+    end loop;
+    ng := '{}';
+    for k in 0..5 loop
+      col := '{}';
+      for r in 0..4 loop
+        if not rem[k * 5 + r + 1] then col := col || g[k * 5 + r + 1]; end if;
+      end loop;
+      while cardinality(col) < 5 loop col := kasyno.kz_cell(fs) || col; end loop;
+      ng := ng || col;
+    end loop;
+    g := ng;
+    steps := steps || jsonb_build_object('wins', wins, 'removed', to_jsonb(remi), 'grid', to_jsonb(g), 'm', to_jsonb(m));
+  end loop;
+  for i in 1..30 loop
+    if g[i] = 'S' then sc := sc + 1;
+    elsif g[i] = 'H' then ham := ham + 1;
+    elsif left(g[i], 1) = 'C' then coins := coins + substr(g[i], 2)::numeric / 10 * (case when m[i] >= 2 then m[i] else 1 end);
+    end if;
+  end loop;
+  return jsonb_build_object('grid', to_jsonb(start), 'mStart', to_jsonb(p_m), 'steps', steps, 'x', x, 'coins', coins, 'ham', ham,
+    'coinX', case when ham > 0 then coins * ham else 0 end, 'sc', sc, 'm', to_jsonb(m));
+end $$;
+
+/** Spin (p_buy: null = zwykły, 'zar' = kupiony Żar, 'inferno' = kupione Inferno). */
+create or replace function public.dk_forge_spin(p_token text default null, p_amount numeric default null, p_buy text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  u kasyno.users := kasyno.auth(p_token);
+  bet bigint := kasyno.cents(p_amount);
+  buy text := nullif(btrim(coalesce(p_buy, '')), '');
+  tier int := 0; cost bigint; base jsonb; sp jsonb; fs jsonb := '[]'; m int[];
+  tot numeric := 0; bx numeric := 0; left_ int := 0; spinx numeric; fsx numeric := 0; capped boolean := false; payout bigint; nfs int := 0;
+  cap constant numeric := 10000;
+begin
+  if buy is not null and buy not in ('zar', 'inferno') then perform kasyno.fail('Nieznany bonus'); end if;
+  perform kasyno.slot_no_pending(u.id, 'forge');
+  perform kasyno.validate_stake(bet, 'forge');
+  cost := case buy when 'zar' then bet * kasyno.kz_buy_price(1) when 'inferno' then bet * kasyno.kz_buy_price(3) else bet end;
+  perform kasyno.take_bet(u.id, cost, 'forge');
+  perform kasyno.fair_user(u.id);
+  if buy is null then
+    base := kasyno.kz_spin(false, array_fill(0, array[30]));
+    bx := (base->>'x')::numeric + (base->>'coinX')::numeric;
+    tot := bx;
+    tier := case when (base->>'sc')::int >= 5 then 3 when (base->>'sc')::int = 4 then 2 when (base->>'sc')::int = 3 then 1 else 0 end;
+  else
+    tier := case buy when 'zar' then 1 else 3 end;
+  end if;
+  if tier > 0 then
+    left_ := 10;
+    m := array_fill(case tier when 3 then 2 when 2 then 1 else 0 end, array[30]);
+  end if;
+  while left_ > 0 and tot < cap loop
+    left_ := left_ - 1; nfs := nfs + 1;
+    sp := kasyno.kz_spin(true, m);
+    m := array(select jsonb_array_elements_text(sp->'m')::int);
+    spinx := (sp->>'x')::numeric + (sp->>'coinX')::numeric;
+    if (sp->>'sc')::int >= 3 then left_ := left_ + 5; end if;
+    fsx := fsx + spinx; tot := tot + spinx;
+    fs := fs || (sp || jsonb_build_object('spinX', spinx, 'left', left_, 'retrig', (sp->>'sc')::int >= 3, 'cum', least(tot, cap)));
+  end loop;
+  if tot >= cap then tot := cap; capped := true; end if;
+  payout := floor(bet * tot);
+  return kasyno.slot_settle(u.id, 'forge', bet, cost, least(bx, cap), fs, payout,
+    jsonb_build_object('buy', buy, 'tier', tier, 'x', tot, 'freeSpins', nfs, 'capped', capped),
+    jsonb_build_object('bet', bet, 'cost', cost, 'buy', buy is not null, 'side', tier::text, 'tier', tier, 'base', base, 'baseX', bx, 'fsStart', 10,
       'freeX', fsx, 'totalX', tot, 'capped', capped, 'payout', payout));
 end $$;
 
@@ -4783,7 +4988,7 @@ returns table(user_id bigint, username text, value numeric, place bigint)
 language sql stable set search_path = '' as $$
   select x.user_id, u.username, x.value, rank() over (order by x.value desc) from (
     select b.user_id,
-           case p_kind when 'mult' then max(case when b.bet >= 100 and b.game not in ('slots', 'zule', 'nvp') then round(b.payout::numeric / b.bet, 2) end)
+           case p_kind when 'mult' then max(case when b.bet >= 100 and b.game not in ('slots', 'zule', 'nvp', 'forge') then round(b.payout::numeric / b.bet, 2) end)
                        when 'win' then max(b.payout - b.bet)::numeric
                        when 'loss' then sum(b.bet - b.payout)::numeric
                        when 'wagered' then sum(b.bet)::numeric

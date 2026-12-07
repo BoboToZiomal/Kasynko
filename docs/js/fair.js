@@ -110,6 +110,11 @@ const Fair = (() => {
         return { cpJx: ((jx - 500) / 500) * 0.04, cpJackpot: j < tier * 5, cpSpawn: sp < 18 ? (ty < 40 ? 'fire' : ty < 70 ? 'gem' : ty < 90 ? 'cup' : 'skull') : null,
           cpX: ((x - 500) / 500) * 0.35, cpTier: tier };
       }
+      case 'drill': {                                      // jak public.dk_drill: trzy wiertła
+        const results = [];
+        for (let i = 0; i < 3; i++) results.push(Math.min(1000, Math.max(1, Math.floor(99000000 / (1000000 - (await rng(1000000)))) / 100)));
+        return { drillResults: results };
+      }
       case 'blackjack': case 'live_blackjack': {
         const s = await shoe(rng);
         return { next: s.slice(-8).reverse() };            // karty dobierane od końca buta
@@ -125,7 +130,7 @@ if (typeof App !== 'undefined') (() => {
   const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
   const GAMES = {
     roulette: 'Ruletka', live_roulette: 'Ruletka Live', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
-    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher',
+    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Diabelskie Wiertła',
   };
   const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier' };
 
@@ -162,6 +167,11 @@ if (typeof App !== 'undefined') (() => {
         · nowa nagroda na stole: <b>${r.cpSpawn ? N[r.cpSpawn] : 'brak'}</b>${r.cpSpawn ? ` (spada ${pct(r.cpX)} od środka; tylko gdy na stole są mniej niż 3 nagrody)` : ''}
         <div class="dim" style="font-size:12px;margin-top:6px">Dalej działa już tylko fizyka stołu: spychacz pcha wrzuconą monetę, a ona popycha monety, w które trafi.
         Co wypadnie za przednią krawędź – wygrywasz, za boczną – wpada do rynny.</div>`;
+    }
+    if ('drillResults' in r) {
+      const N = ['Płomień', 'Kryształ', 'Czaszka'], x = (v) => v.toFixed(2).replace('.', ',');
+      return `Wiertła dowierciły się do: ${r.drillResults.map((v, i) => `${N[i]} <b>${x(v)}×</b>`).join(' · ')}
+        <div class="dim" style="font-size:12px;margin-top:6px">Wygrywasz, gdy wybrane wiertło dojdzie co najmniej do Twojego mnożnika docelowego.</div>`;
     }
     if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
     return '';
