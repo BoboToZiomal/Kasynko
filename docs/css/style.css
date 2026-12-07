@@ -1660,3 +1660,4 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
   #cp-canvas { height: clamp(360px, 72vw, 520px); }
   .cp-win.big .cp-win-t { font-size: 32px; }
 }
+.gx-quiet { font-size: 13px; padding: 8px 12px; margin-bottom: 8px; border-radius: 10px; background: var(--bg); border: 1px dashed var(--line); }

@@ -82,7 +82,7 @@ const Fair = (() => {
       }
       case 'stock24': {                                    // jak kasyno.gx_gen: plotka + 150 ticków odcinka (60 s) dla 8 spółek
         let ev = null;
-        if ((await rng(100)) < 30) {
+        if ((await rng(100)) < 50) {
           const rumor = await rng(150), result = rumor + 50 + (await rng(101)), k = await rng(10);
           if (k < 6) { const target = await rng(8), tpl = await rng(6), size = 4 + (await rng(9)); ev = { kind: 'company', target, tpl, size }; }
           else if (k < 9) { const target = await rng(4), tpl = await rng(2), size = 3 + (await rng(6)); ev = { kind: 'market', target, tpl, size }; }

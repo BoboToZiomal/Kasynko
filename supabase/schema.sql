@@ -2940,7 +2940,7 @@ create or replace function kasyno.gx_markets() returns text[]
 language sql immutable set search_path = '' as $$ select array['tech', 'energy', 'finance', 'consumer'] $$;
 
 /** Odcinek kursów z ziarna (odtwarzalny na stronie Uczciwość).
-    Najpierw plotka: los(100) < 30 → jest; tick plotki los(150), opóźnienie wyniku 50 + los(101) ticków (20–60 s),
+    Najpierw plotka: los(100) < 50 → jest (średnio co 2 min); tick plotki los(150), opóźnienie wyniku 50 + los(101) ticków (20–60 s),
     rodzaj los(10): 0–5 spółka (los(8), szablon los(6), skok 4 + los(9)%), 6–8 rynek (los(4), szablon los(2), skok 3 + los(6)%),
     9 cała giełda (szablon los(3), skok 2 + los(5)%); kierunek los(2) = 1 → w górę. Skok ×(1 ± skok%) – średnio 1, bez przewagi.
     Potem 150 ticków po 0,4 s, ale kurs zmienia się tylko co ~15 s – w tickach 38, 75, 113 i 150: dla 4 rynków i 8 spółek po jednej
@@ -2954,7 +2954,7 @@ declare vm int[] := array[3, 3, 3, 3, 2, 2, 2, 2]; vc int[] := array[4, 4, 3, 3,
 begin
   perform kasyno.fair_start(p_seed, 'stock24', p_nonce);
   ev := null;
-  if kasyno.rand_int(100) < 30 then
+  if kasyno.rand_int(100) < 50 then
     r := kasyno.rand_int(150);
     d := 50 + kasyno.rand_int(101);
     k := kasyno.rand_int(10);
