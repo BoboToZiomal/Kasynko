@@ -431,7 +431,7 @@
     const view3d = wheel3d(view, wheel);
     onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); });
     const board = $('#board'), stage = $('#lr-stage');
-    let st = null, spunRound = null, landedRound = null, poppedRound = null, backRound = null, histKey = '';
+    let st = null, preparedRound = null, spunRound = null, landedRound = null, poppedRound = null, backRound = null, histKey = '';
     const pending = new Map();
     const chipStack = new Map();          // pole → kolejne żetony położone w tej rundzie (do zdejmowania prawym przyciskiem)
     let sendTimer = 0, sending = false;
@@ -557,6 +557,8 @@
       syncUser(r.user);
       if (prevRound !== undefined && prevRound !== st.roundId) { $$('.win, .lose', board).forEach((c) => c.classList.remove('win', 'lose')); chipStack.clear(); view3d.hide(); }
       drawBoard(); drawStatus(); drawResults();
+      // w czasie zakładów fizyka kulki liczy w tle rzuty pasujące do długości kręcenia
+      if (st.phase === 'betting' && preparedRound !== st.roundId) { preparedRound = st.roundId; wheel.prepare((st.spinMs - 300) / 1000); }
       // zamknięcie zakładów: plansza odjeżdża, wjeżdża koło 3D; kulka ląduje na koniec fazy kręcenia
       if (st.phase !== 'betting' && st.number !== null && spunRound !== st.roundId) {
         spunRound = st.roundId;
