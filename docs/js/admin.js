@@ -769,7 +769,7 @@
         ${num('maxBet', 'Maksymalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('prestigeCost', 'Koszt prestiżu', 'ŻK · gracz płaci tyle, by wyzerować statystyki i dostać odznakę (wymaga VIP Władca Piekieł)')}
         ${num('prestigeReward', 'Nagroda za prestiż', 'ŻK × poziom prestiżu · wypłacana jednorazowo (0 = brak)')}
-        ${num('achRewardMult', 'Mnożnik nagród za osiągnięcia', '× · zwykłe 10, rzadkie 50, epickie 200, legendarne 1000 ŻK razy mnożnik (0 = bez nagród)')}
+        ${num('achRewardMult', 'Mnożnik nagród za osiągnięcia', '× · zwykłe 100, rzadkie 500, epickie 2000, legendarne 10 000 ŻK razy mnożnik (0 = bez nagród)')}
         <label class="check" style="margin:6px 0 18px"><input type="checkbox" name="registrationOpen" ${s.registrationOpen ? 'checked' : ''}> Rejestracja nowych kont otwarta</label>
 
         <h3 style="margin-top:8px">Ochrona przed multikontami</h3>

@@ -5185,7 +5185,7 @@ $$;
 /** Nagroda (w groszach ŻK) i punkty za osiągnięcie danej rzadkości. */
 create or replace function kasyno.ach_reward(p_r text) returns bigint
 language sql stable set search_path = '' as $$
-  select round((case p_r when 'l' then 1000 when 'e' then 200 when 'r' then 50 else 10 end)
+  select round((case p_r when 'l' then 10000 when 'e' then 2000 when 'r' then 500 else 100 end)
                * greatest(0, coalesce((kasyno.settings_all()->>'achRewardMult')::numeric, 1)) * 100)::bigint
 $$;
 create or replace function kasyno.ach_points(p_r text) returns int
