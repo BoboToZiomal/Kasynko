@@ -164,6 +164,13 @@ const Sound = (() => {
     countdown: () => tone(1050, 0.06, { vol: 0.09 }),
     myturn: () => { tone(988, 0.12, { type: 'triangle', vol: 0.15 }); tone(1319, 0.2, { type: 'triangle', vol: 0.15, delay: 0.12 }); },
     bonus: () => [1047, 1319, 1568, 2093, 2637].forEach((f, i) => tone(f, 0.18, { vol: 0.12, delay: i * 0.06 })),
+    achieve: (big = false) => {                          // odblokowane osiągnięcie – krótka fanfara, przy rzadkich dłuższa
+      [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.16, { type: 'triangle', vol: 0.14, delay: i * 0.08 }));
+      tone(2093, 0.5, { vol: 0.08, delay: 0.34 });
+      if (big) [1568, 1976, 2349, 3136].forEach((f, i) => tone(f, 0.22, { type: 'triangle', vol: 0.1, delay: 0.6 + i * 0.07 }));
+      hiss(0.4, { freq: 6000, q: 0.8, vol: 0.05, delay: 0.3 });
+    },
+    coins: () => [0, 0.05, 0.11, 0.16, 0.23, 0.3].forEach((d, i) => tone(2400 + (i % 3) * 300, 0.06, { type: 'triangle', vol: 0.08, delay: d, attack: 0.002 })),
     error: () => tone(190, 0.16, { type: 'square', vol: 0.05, filter: 700 }),
   };
 

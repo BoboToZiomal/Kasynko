@@ -683,7 +683,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"prestigeReward":25000,"adsEnabled":false,"adsTest":false,"adsClient":"ca-pub-5399189990508356","adsSlot":"","adsRewardEnabled":false,"adsReward":20,"adsRewardDaily":5,"adsRewardGap":3,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
+  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"prestigeReward":25000,"achRewardMult":1,"adsEnabled":false,"adsTest":false,"adsClient":"ca-pub-5399189990508356","adsSlot":"","adsRewardEnabled":false,"adsReward":20,"adsRewardDaily":5,"adsRewardGap":3,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -912,7 +912,10 @@ begin
     'bonuses', kasyno.bonus_json(u),
     'loan', kasyno.loan_brief(u.id),
     'tokens', coalesce((select jsonb_object_agg(t.game, t.amount) from kasyno.game_tokens t where t.user_id = u.id and t.amount > 0), '{}'::jsonb),
-    'unread', (select count(*) from kasyno.notifications n where n.user_id = u.id and n.read_at is null));
+    'unread', (select count(*) from kasyno.notifications n where n.user_id = u.id and n.read_at is null),
+    'ach', jsonb_build_object('n', (select count(*) from kasyno.user_achievements a where a.user_id = u.id),
+                              'claim', (select count(*) from kasyno.user_achievements a where a.user_id = u.id and a.claimed_at is null)),
+    'badge', u.badge);
 end $$;
 
 /** Sprawdza token sesji i zwraca gracza. */
@@ -1180,7 +1183,7 @@ begin
   return jsonb_build_object(
     'minBet', s->'minBet', 'maxBet', s->'maxBet',
     'registrationOpen', s->'registrationOpen', 'hourlyBonus', s->'hourlyBonus', 'dailyBonus', s->'dailyBonus',
-    'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus', 'prestigeCost', s->'prestigeCost', 'prestigeReward', s->'prestigeReward',
+    'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus', 'prestigeCost', s->'prestigeCost', 'prestigeReward', s->'prestigeReward', 'achRewardMult', s->'achRewardMult',
     'ads', case when coalesce((s->>'adsEnabled')::boolean, false) and coalesce(s->>'adsClient', '') <> '' then jsonb_build_object(
       'client', s->>'adsClient', 'slot', nullif(s->>'adsSlot', ''), 'test', coalesce((s->>'adsTest')::boolean, false),
       'reward', coalesce((s->>'adsRewardEnabled')::boolean, false) and coalesce((s->>'adsReward')::numeric, 0) > 0) end,
@@ -4413,6 +4416,7 @@ begin
     and not exists (select 1 from kasyno.promo_redemptions r where r.code = c.code and r.user_id = u.id)
   order by c.created_at limit 1;
   if code is null then perform kasyno.fail('Ktoś był szybszy – tego kodu już tu nie ma'); end if;
+  perform kasyno.ach_grant(u.id, 'hidden_key');
   return public.dk_redeem_code(p_token, code) || '{"hidden":true}'::jsonb;
 end $$;
 
@@ -4438,7 +4442,7 @@ begin
     'totalPaid', coalesce(sum(payout), 0),
     'houseProfit', coalesce(sum(bet) - sum(payout), 0),
     'rounds', count(*),
-    'minted', (select coalesce(sum(amount), 0) from kasyno.transactions where type in ('admin', 'start', 'bonus', 'code', 'ad')),
+    'minted', (select coalesce(sum(amount), 0) from kasyno.transactions where type in ('admin', 'start', 'bonus', 'code', 'ad', 'achievement')),
     'perGame', coalesce((select jsonb_agg(g) from (
         select game, count(*) rounds, sum(bet) bet, sum(payout) payout from kasyno.bets group by game order by count(*) desc) g), '[]'::jsonb))
   into r from kasyno.bets;
@@ -4705,7 +4709,7 @@ begin
         n := round((v #>> '{}')::numeric);
         if n is null or n < 0 or n > 1000 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
-      elsif k in ('startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'prestigeReward') then
+      elsif k in ('startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'prestigeReward', 'achRewardMult') then
         n := round((v #>> '{}')::numeric, 2);
         if n is null or n < 0 then perform kasyno.fail('Nieprawidłowa wartość: ' || k); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
@@ -5111,7 +5115,8 @@ begin
   if char_length(b) > 200 then perform kasyno.fail('Wiadomość może mieć maks. 200 znaków'); end if;
   if u.chat_last is not null and u.chat_last > now() - interval '1500 milliseconds' then perform kasyno.fail('Zwolnij – za szybko piszesz'); end if;
   insert into kasyno.chat(room, user_id, body) values (p_room, u.id, b);
-  update kasyno.users set chat_last = now() where id = u.id;
+  update kasyno.users set chat_last = now(), chat_count = chat_count + 1 where id = u.id;
+  if u.chat_count + 1 >= 50 then perform kasyno.ach_grant(u.id, 'chatter'); end if;
   delete from kasyno.chat where created_at < now() - interval '7 days';
   return jsonb_build_object('messages', kasyno.chat_json(p_room, u.id, p_after));
 end $$;
@@ -5125,102 +5130,254 @@ begin
 end $$;
 
 -- ═══════════════════════════ OSIĄGNIĘCIA ═══════════════════════════
+-- Rzadkość: c – zwykłe, r – rzadkie, e – epickie, l – legendarne. Kategoria: start, wygrane, gry, inne.
+-- Nagrodę (ŻK zależnie od rzadkości × ustawienie achRewardMult) gracz odbiera sam na stronie osiągnięć.
+alter table kasyno.user_achievements add column if not exists claimed_at timestamptz;
+alter table kasyno.users add column if not exists badge text;
+alter table kasyno.users add column if not exists chat_count int not null default 0;
+
 create or replace function kasyno.ach_list() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '[{"code":"first_bet","name":"Pierwszy krok","desc":"Postaw pierwszy zakład","icon":"🎲"},
-           {"code":"regular","name":"Stały bywalec","desc":"Rozegraj 100 rund","icon":"🪑"},
-           {"code":"veteran","name":"Weteran","desc":"Rozegraj 1000 rund","icon":"🎖️"},
-           {"code":"all_games","name":"Obieżyświat","desc":"Zagraj w każdą grę w kasynie","icon":"🧭"},
-           {"code":"x10","name":"Dziesiątka","desc":"Wygraj co najmniej ×10 stawki","icon":"🔟"},
-           {"code":"x100","name":"Setka","desc":"Wygraj co najmniej ×100 stawki","icon":"💯"},
-           {"code":"x1000","name":"Tysiąc diabłów","desc":"Wygraj co najmniej ×1000 stawki","icon":"😈"},
-           {"code":"big_win","name":"Gruba ryba","desc":"Wygraj na czysto 1000 ŻK w jednej rundzie","icon":"🐟"},
-           {"code":"zero","name":"Zero!","desc":"Wygraj na zerze w ruletce","icon":"🟢"},
-           {"code":"blackjack","name":"Oczko","desc":"Dostań blackjacka","icon":"🃏"},
-           {"code":"crash10","name":"Kosmonauta","desc":"Wypłać w Crashu przy ×10 lub więcej","icon":"🚀"},
-           {"code":"sapper","name":"Saper","desc":"Odkryj 10 kryształów w Minach i wypłać","icon":"💎"},
-           {"code":"tower_top","name":"Na szczycie","desc":"Zdobądź ostatnie piętro Diabelskiej Wieży","icon":"🗼"},
-           {"code":"plinko100","name":"Kulka szczęścia","desc":"Traf w Plinko przegródkę ×100 lub więcej","icon":"🔴"},
-           {"code":"zule_bonus","name":"Pierwsza ustawka","desc":"Zagraj bonus w Łódzkiej Ustawce","icon":"👊"},
-           {"code":"battle","name":"Walka mnożników","desc":"Zobacz walkę żuli w Drezdenko kontra Chybice","icon":"🩴"},
-           {"code":"loan_repaid","name":"Wypłacalny","desc":"Spłać kredyt w terminie","icon":"🏦"},
-           {"code":"loan_fast","name":"Szybki zwrot","desc":"Spłać kredyt w mniej niż godzinę","icon":"⚡"},
-           {"code":"vip_czart","name":"Czart","desc":"Osiągnij poziom VIP Czart","icon":"👹"},
-           {"code":"vip_demon","name":"Demon","desc":"Osiągnij poziom VIP Demon","icon":"🔥"},
-           {"code":"vip_lord","name":"Władca Piekieł","desc":"Osiągnij najwyższy poziom VIP","icon":"👑"},
-           {"code":"champion","name":"Mistrz tygodnia","desc":"Wygraj wyzwanie tygodniowe","icon":"🏆"}]'::jsonb
+  select '[{"code":"first_bet","name":"Pierwszy krok","desc":"Postaw pierwszy zakład","icon":"🎲","r":"c","cat":"start"},
+           {"code":"regular","name":"Stały bywalec","desc":"Rozegraj 100 rund","icon":"🪑","r":"c","cat":"start"},
+           {"code":"veteran","name":"Weteran","desc":"Rozegraj 1000 rund","icon":"🎖️","r":"r","cat":"start"},
+           {"code":"marathon","name":"Maratończyk","desc":"Rozegraj 5000 rund","icon":"🏃","r":"e","cat":"start"},
+           {"code":"daily7","name":"Codzienny gość","desc":"Zagraj w 7 różnych dni","icon":"📅","r":"r","cat":"start"},
+           {"code":"all_games","name":"Obieżyświat","desc":"Zagraj w każdą grę w kasynie","icon":"🧭","r":"e","cat":"start"},
+           {"code":"night_owl","name":"Nocny marek","desc":"Postaw zakład między 2:00 a 5:00 w nocy","icon":"🦉","r":"c","cat":"start"},
+           {"code":"high_roller","name":"Gruby portfel","desc":"Postaw co najmniej 500 ŻK w jednym zakładzie","icon":"💼","r":"r","cat":"start"},
+           {"code":"x10","name":"Dziesiątka","desc":"Wygraj co najmniej ×10 stawki","icon":"🔟","r":"c","cat":"wygrane"},
+           {"code":"x100","name":"Setka","desc":"Wygraj co najmniej ×100 stawki","icon":"💯","r":"r","cat":"wygrane"},
+           {"code":"x1000","name":"Tysiąc diabłów","desc":"Wygraj co najmniej ×1000 stawki","icon":"😈","r":"l","cat":"wygrane"},
+           {"code":"big_win","name":"Gruba ryba","desc":"Wygraj na czysto 1000 ŻK w jednej rundzie","icon":"🐟","r":"r","cat":"wygrane"},
+           {"code":"huge_win","name":"Worek złota","desc":"Wygraj na czysto 10 000 ŻK w jednej rundzie","icon":"💰","r":"l","cat":"wygrane"},
+           {"code":"streak5","name":"Passa","desc":"Wygraj 5 rund z rzędu","icon":"🔥","r":"r","cat":"wygrane"},
+           {"code":"phoenix","name":"Feniks","desc":"Po 10 przegranych z rzędu wygraj co najmniej ×5 stawki","icon":"🐦‍🔥","r":"e","cat":"wygrane"},
+           {"code":"zero","name":"Zero!","desc":"Wygraj na zerze w ruletce","icon":"🟢","r":"r","cat":"gry"},
+           {"code":"blackjack","name":"Oczko","desc":"Dostań blackjacka","icon":"🃏","r":"c","cat":"gry"},
+           {"code":"crash10","name":"Kosmonauta","desc":"Wypłać w Crashu przy ×10 lub więcej","icon":"🚀","r":"r","cat":"gry"},
+           {"code":"sapper","name":"Saper","desc":"Odkryj 10 kryształów w Minach i wypłać","icon":"💎","r":"r","cat":"gry"},
+           {"code":"tower_top","name":"Na szczycie","desc":"Zdobądź ostatnie piętro Diabelskiej Wieży","icon":"🗼","r":"e","cat":"gry"},
+           {"code":"plinko100","name":"Kulka szczęścia","desc":"Traf w Plinko przegródkę ×100 lub więcej","icon":"🔴","r":"e","cat":"gry"},
+           {"code":"zule_bonus","name":"Pierwsza ustawka","desc":"Zagraj bonus w Łódzkiej Ustawce","icon":"👊","r":"r","cat":"gry"},
+           {"code":"battle","name":"Walka mnożników","desc":"Zobacz walkę żuli w Drezdenko kontra Chybice","icon":"🩴","r":"r","cat":"gry"},
+           {"code":"forge_bonus","name":"Kowal losu","desc":"Uruchom bonus w Piekielnej Kuźni (bez kupowania)","icon":"⚒️","r":"r","cat":"gry"},
+           {"code":"cp_jackpot","name":"Spychacz fortuny","desc":"Traf jackpot w Coin Pusherze","icon":"🪙","r":"l","cat":"gry"},
+           {"code":"stock_x2","name":"Rekin giełdowy","desc":"Sprzedaj akcje w Diabelskiej Giełdzie z zyskiem ×2 lub więcej","icon":"📈","r":"r","cat":"gry"},
+           {"code":"cross_all","name":"Na drugą stronę","desc":"Przejdź wszystkie pasy w Piekielnej Przeprawie","icon":"🐐","r":"e","cat":"gry"},
+           {"code":"drill50","name":"Głębinowiec","desc":"Wygraj w Diabelskich Wiertłach z celem ×50 lub wyższym","icon":"⛏️","r":"e","cat":"gry"},
+           {"code":"spin_win","name":"Rekin pokerowy","desc":"Wygraj turniej Poker Spin","icon":"♠️","r":"r","cat":"gry"},
+           {"code":"spin_x10","name":"Kręcioł","desc":"Wygraj turniej Poker Spin z mnożnikiem ×10 lub wyższym","icon":"🎰","r":"e","cat":"gry"},
+           {"code":"loan_repaid","name":"Wypłacalny","desc":"Spłać kredyt w terminie","icon":"🏦","r":"c","cat":"inne"},
+           {"code":"loan_fast","name":"Szybki zwrot","desc":"Spłać kredyt w mniej niż godzinę","icon":"⚡","r":"r","cat":"inne"},
+           {"code":"chatter","name":"Gaduła","desc":"Napisz 50 wiadomości na czacie","icon":"💬","r":"c","cat":"inne"},
+           {"code":"hidden_key","name":"Poszukiwacz skarbów","desc":"Znajdź ukryty kluczyk z kodem","icon":"🗝️","r":"r","cat":"inne"},
+           {"code":"rich","name":"Krezus","desc":"Miej na koncie 100 000 ŻK","icon":"🏰","r":"e","cat":"inne"},
+           {"code":"collector10","name":"Kolekcjoner","desc":"Zdobądź 10 osiągnięć","icon":"🧩","r":"r","cat":"inne"},
+           {"code":"collector25","name":"Łowca odznak","desc":"Zdobądź 25 osiągnięć","icon":"🏅","r":"e","cat":"inne"},
+           {"code":"vip_czart","name":"Czart","desc":"Osiągnij poziom VIP Czart","icon":"👹","r":"r","cat":"inne"},
+           {"code":"vip_demon","name":"Demon","desc":"Osiągnij poziom VIP Demon","icon":"🔥","r":"e","cat":"inne"},
+           {"code":"vip_lord","name":"Władca Piekieł","desc":"Osiągnij najwyższy poziom VIP","icon":"👑","r":"l","cat":"inne"},
+           {"code":"prestige1","name":"Odrodzony","desc":"Zdobądź pierwszy poziom prestiżu","icon":"♻️","r":"l","cat":"inne"},
+           {"code":"champion","name":"Mistrz tygodnia","desc":"Wygraj wyzwanie tygodniowe","icon":"🏆","r":"l","cat":"inne"}]'::jsonb
+$$;
+
+/** Nagroda (w groszach ŻK) i punkty za osiągnięcie danej rzadkości. */
+create or replace function kasyno.ach_reward(p_r text) returns bigint
+language sql stable set search_path = '' as $$
+  select round((case p_r when 'l' then 1000 when 'e' then 200 when 'r' then 50 else 10 end)
+               * greatest(0, coalesce((kasyno.settings_all()->>'achRewardMult')::numeric, 1)) * 100)::bigint
+$$;
+create or replace function kasyno.ach_points(p_r text) returns int
+language sql immutable set search_path = '' as $$
+  select case p_r when 'l' then 100 when 'e' then 50 when 'r' then 25 else 10 end
+$$;
+/** Tytuły za punkty osiągnięć. */
+create or replace function kasyno.ach_titles() returns jsonb
+language sql immutable set search_path = '' as $$
+  select '[{"from":0,"name":"Nowicjusz"},{"from":100,"name":"Bywalec"},{"from":300,"name":"Hazardzista"},
+           {"from":600,"name":"Łowca odznak"},{"from":1000,"name":"Kolekcjoner"},{"from":1500,"name":"Legenda piekła"}]'::jsonb
 $$;
 
 create or replace function kasyno.ach_grant(p_uid bigint, p_code text) returns void
 language plpgsql set search_path = '' as $$
-declare a jsonb;
+declare a jsonb; n int;
 begin
+  select value into a from jsonb_array_elements(kasyno.ach_list()) where value->>'code' = p_code;
+  if a is null then return; end if;
   insert into kasyno.user_achievements(user_id, code) values (p_uid, p_code) on conflict do nothing;
   if found then
-    select value into a from jsonb_array_elements(kasyno.ach_list()) where value->>'code' = p_code;
-    perform kasyno.notify(p_uid, 'achievement', 'Nowe osiągnięcie: ' || (a->>'icon') || ' ' || (a->>'name'), a->>'desc', '#/achievements');
+    perform kasyno.notify(p_uid, 'achievement', 'Nowe osiągnięcie: ' || (a->>'icon') || ' ' || (a->>'name'),
+      (a->>'desc') || case when kasyno.ach_reward(a->>'r') > 0
+        then ' · nagroda ' || trim_scale(kasyno.ach_reward(a->>'r') / 100.0) || ' ŻK czeka do odebrania' else '' end, '#/achievements');
+    select count(*) into n from kasyno.user_achievements where user_id = p_uid;
+    if n >= 10 then perform kasyno.ach_grant(p_uid, 'collector10'); end if;
+    if n >= 25 then perform kasyno.ach_grant(p_uid, 'collector25'); end if;
   end if;
 end $$;
 
 /** Sprawdzenie osiągnięć po zakładzie (wywoływane z record_bet). */
 create or replace function kasyno.ach_on_bet(p_uid bigint, p_game text, p_bet bigint, p_payout bigint, d jsonb) returns void
 language plpgsql set search_path = '' as $$
-declare own text[]; x numeric; n bigint; w bigint;
-  procedure_codes text[] := '{}'; c text;
+declare own text[]; x numeric; n bigint; w bigint; bal bigint; h int;
+  codes text[] := '{}'; c text; recent bigint[];
 begin
   own := array(select code from kasyno.user_achievements where user_id = p_uid);
   x := case when p_bet > 0 then p_payout::numeric / p_bet else 0 end;
-  procedure_codes := array['first_bet'];
-  if x >= 10 then procedure_codes := procedure_codes || 'x10'::text; end if;
-  if x >= 100 then procedure_codes := procedure_codes || 'x100'::text; end if;
-  if x >= 1000 then procedure_codes := procedure_codes || 'x1000'::text; end if;
-  if p_payout - p_bet >= 100000 then procedure_codes := procedure_codes || 'big_win'::text; end if;
-  if p_game in ('roulette', 'live_roulette') and p_payout > 0 and (d->>'number')::int = 0 then procedure_codes := procedure_codes || 'zero'::text; end if;
-  if p_game in ('blackjack', 'live_blackjack') and exists (select 1 from jsonb_array_elements(coalesce(d->'hands', '[]')) h where h->>'result' = 'blackjack') then
-    procedure_codes := procedure_codes || 'blackjack'::text; end if;
-  if p_game = 'crash' and coalesce((d->>'cashout')::numeric, 0) >= 10 then procedure_codes := procedure_codes || 'crash10'::text; end if;
-  if p_game = 'mines' and p_payout > 0 and coalesce((d->>'safe')::int, 0) >= 10 then procedure_codes := procedure_codes || 'sapper'::text; end if;
-  if p_game = 'tower' and p_payout > 0 and coalesce((d->>'level')::int, 0) >= 9 then procedure_codes := procedure_codes || 'tower_top'::text; end if;
-  if p_game = 'plinko' and coalesce((d->>'multiplier')::numeric, 0) >= 100 then procedure_codes := procedure_codes || 'plinko100'::text; end if;
-  if p_game = 'zule' and coalesce((d->>'freeSpins')::int, 0) > 0 then procedure_codes := procedure_codes || 'zule_bonus'::text; end if;
-  if p_game = 'nvp' and coalesce((d->>'battles')::int, 0) > 0 then procedure_codes := procedure_codes || 'battle'::text; end if;
-  if not ('regular' = any(own) and 'veteran' = any(own)) then
+  codes := array['first_bet'];
+  if x >= 10 then codes := codes || 'x10'::text; end if;
+  if x >= 100 then codes := codes || 'x100'::text; end if;
+  if x >= 1000 then codes := codes || 'x1000'::text; end if;
+  if p_payout - p_bet >= 100000 then codes := codes || 'big_win'::text; end if;
+  if p_payout - p_bet >= 1000000 then codes := codes || 'huge_win'::text; end if;
+  if p_bet >= 50000 then codes := codes || 'high_roller'::text; end if;
+  h := extract(hour from now() at time zone 'Europe/Warsaw');
+  if h >= 2 and h < 5 then codes := codes || 'night_owl'::text; end if;
+  if p_game in ('roulette', 'live_roulette') and p_payout > 0 and (d->>'number')::int = 0 then codes := codes || 'zero'::text; end if;
+  if p_game in ('blackjack', 'live_blackjack') and exists (select 1 from jsonb_array_elements(coalesce(d->'hands', '[]')) hh where hh->>'result' = 'blackjack') then
+    codes := codes || 'blackjack'::text; end if;
+  if p_game = 'crash' and coalesce((d->>'cashout')::numeric, 0) >= 10 then codes := codes || 'crash10'::text; end if;
+  if p_game = 'mines' and p_payout > 0 and coalesce((d->>'safe')::int, 0) >= 10 then codes := codes || 'sapper'::text; end if;
+  if p_game = 'tower' and p_payout > 0 and coalesce((d->>'level')::int, 0) >= 9 then codes := codes || 'tower_top'::text; end if;
+  if p_game = 'plinko' and coalesce((d->>'multiplier')::numeric, 0) >= 100 then codes := codes || 'plinko100'::text; end if;
+  if p_game = 'zule' and coalesce((d->>'freeSpins')::int, 0) > 0 then codes := codes || 'zule_bonus'::text; end if;
+  if p_game = 'nvp' and coalesce((d->>'battles')::int, 0) > 0 then codes := codes || 'battle'::text; end if;
+  if p_game = 'forge' and coalesce((d->>'freeSpins')::int, 0) > 0 and (d->>'buy') is null then codes := codes || 'forge_bonus'::text; end if;
+  if p_game = 'coinpush' and coalesce((d->>'jackpot')::bigint, 0) > 0 then codes := codes || 'cp_jackpot'::text; end if;
+  if p_game = 'stock' and p_payout >= 2 * p_bet and p_bet > 0 then codes := codes || 'stock_x2'::text; end if;
+  if p_game = 'cross' and p_payout > 0 and coalesce((d->>'step')::int, 0) >= coalesce((d->>'lanes')::int, 99) then codes := codes || 'cross_all'::text; end if;
+  if p_game = 'drill' and p_payout > 0 and coalesce((d->>'target')::numeric, 0) >= 50 then codes := codes || 'drill50'::text; end if;
+  if p_game = 'spin' and coalesce((d->>'place')::int, 0) = 1 then
+    codes := codes || 'spin_win'::text;
+    if coalesce((d->>'mult')::int, 0) >= 10 then codes := codes || 'spin_x10'::text; end if;
+  end if;
+  -- serie: ostatnie 11 rund gracza (ta runda jest już zapisana)
+  if not ('streak5' = any(own) and 'phoenix' = any(own)) then
+    recent := array(select case when b.payout > b.bet then 1 else 0 end from kasyno.bets b where b.user_id = p_uid order by b.id desc limit 11);
+    if cardinality(recent) >= 5 and recent[1] + recent[2] + recent[3] + recent[4] + recent[5] = 5 then codes := codes || 'streak5'::text; end if;
+    if cardinality(recent) = 11 and x >= 5 and (select sum(v) from unnest(recent[2:11]) v) = 0 then codes := codes || 'phoenix'::text; end if;
+  end if;
+  if not ('regular' = any(own) and 'veteran' = any(own) and 'marathon' = any(own)) then
     select count(*) into n from kasyno.bets where user_id = p_uid;
-    if n >= 100 then procedure_codes := procedure_codes || 'regular'::text; end if;
-    if n >= 1000 then procedure_codes := procedure_codes || 'veteran'::text; end if;
+    if n >= 100 then codes := codes || 'regular'::text; end if;
+    if n >= 1000 then codes := codes || 'veteran'::text; end if;
+    if n >= 5000 then codes := codes || 'marathon'::text; end if;
+  end if;
+  -- liczymy dni tylko przy pierwszym zakładzie danego dnia (żeby nie skanować historii przy każdej rundzie)
+  if not ('daily7' = any(own))
+     and (select count(*) from (select 1 from kasyno.bets b where b.user_id = p_uid
+          and b.created_at >= ((now() at time zone 'Europe/Warsaw')::date)::timestamp at time zone 'Europe/Warsaw' limit 2) z) = 1
+     and (select count(distinct (b.created_at at time zone 'Europe/Warsaw')::date) from kasyno.bets b where b.user_id = p_uid) >= 7 then
+    codes := codes || 'daily7'::text;
   end if;
   if not ('all_games' = any(own)) and
      (select count(distinct game) from kasyno.bets where user_id = p_uid) >= (select count(*) from jsonb_object_keys(kasyno.game_names())) then
-    procedure_codes := procedure_codes || 'all_games'::text;
+    codes := codes || 'all_games'::text;
   end if;
-  select wagered into w from kasyno.users where id = p_uid;
-  if w >= 5000000 then procedure_codes := procedure_codes || 'vip_czart'::text; end if;
-  if w >= 25000000 then procedure_codes := procedure_codes || 'vip_demon'::text; end if;
-  if w >= 100000000 then procedure_codes := procedure_codes || 'vip_lord'::text; end if;
-  foreach c in array procedure_codes loop
+  select wagered, balance into w, bal from kasyno.users where id = p_uid;
+  if w >= 5000000 then codes := codes || 'vip_czart'::text; end if;
+  if w >= 25000000 then codes := codes || 'vip_demon'::text; end if;
+  if w >= 100000000 then codes := codes || 'vip_lord'::text; end if;
+  if bal >= 10000000 then codes := codes || 'rich'::text; end if;
+  foreach c in array codes loop
     if not (c = any(own)) then perform kasyno.ach_grant(p_uid, c); end if;
   end loop;
 end $$;
 
-create or replace function kasyno.ach_json(p_uid bigint) returns jsonb
-language sql stable set search_path = '' as $$
+drop function if exists kasyno.ach_json(bigint);
+/** Lista osiągnięć gracza z postępem, nagrodami i podsumowaniem (punkty, tytuł, wyróżniona odznaka). */
+create or replace function kasyno.ach_json(p_uid bigint, p_full boolean default true) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare u kasyno.users; nb bigint; ng bigint; nd bigint; na bigint; tot bigint; pts int; list jsonb; ttl jsonb; nxt jsonb;
+begin
+  select * into u from kasyno.users where id = p_uid;
+  select count(*) into tot from kasyno.users where is_approved;
+  select count(*) into na from kasyno.user_achievements where user_id = p_uid;
+  if p_full then
+    select count(*), count(distinct game), count(distinct (created_at at time zone 'Europe/Warsaw')::date) into nb, ng, nd
+    from kasyno.bets where user_id = p_uid;
+  end if;
   select coalesce(jsonb_agg(a.value || jsonb_build_object(
-      'unlockedAt', (select kasyno.ms(ua.unlocked_at) from kasyno.user_achievements ua where ua.user_id = p_uid and ua.code = a.value->>'code'),
-      'pct', round(100.0 * (select count(*) from kasyno.user_achievements ua where ua.code = a.value->>'code')
-                   / greatest(1, (select count(*) from kasyno.users where is_approved)))) order by a.ord), '[]'::jsonb)
+      'unlockedAt', kasyno.ms(ua.unlocked_at),
+      'claimed', ua.claimed_at is not null,
+      'reward', kasyno.ach_reward(a.value->>'r'),
+      'points', kasyno.ach_points(a.value->>'r'),
+      'pct', round(100.0 * (select count(*) from kasyno.user_achievements x where x.code = a.value->>'code') / greatest(1, tot)),
+      'progress', case when p_full and ua.unlocked_at is null then case a.value->>'code'
+          when 'regular' then jsonb_build_array(nb, 100) when 'veteran' then jsonb_build_array(nb, 1000)
+          when 'marathon' then jsonb_build_array(nb, 5000) when 'daily7' then jsonb_build_array(nd, 7)
+          when 'all_games' then jsonb_build_array(ng, (select count(*) from jsonb_object_keys(kasyno.game_names())))
+          when 'collector10' then jsonb_build_array(na, 10) when 'collector25' then jsonb_build_array(na, 25)
+          when 'chatter' then jsonb_build_array(u.chat_count, 50)
+          when 'rich' then jsonb_build_array(u.balance / 100, 100000)
+          when 'vip_czart' then jsonb_build_array(u.wagered / 100, 50000)
+          when 'vip_demon' then jsonb_build_array(u.wagered / 100, 250000)
+          when 'vip_lord' then jsonb_build_array(u.wagered / 100, 1000000) end end) order by a.ord), '[]'::jsonb)
+    into list
   from jsonb_array_elements(kasyno.ach_list()) with ordinality a(value, ord)
-$$;
+  left join kasyno.user_achievements ua on ua.user_id = p_uid and ua.code = a.value->>'code';
+  select coalesce(sum(kasyno.ach_points(a.value->>'r')), 0) into pts
+  from jsonb_array_elements(kasyno.ach_list()) a join kasyno.user_achievements ua on ua.user_id = p_uid and ua.code = a.value->>'code';
+  select value into ttl from jsonb_array_elements(kasyno.ach_titles()) where (value->>'from')::int <= pts order by (value->>'from')::int desc limit 1;
+  select value into nxt from jsonb_array_elements(kasyno.ach_titles()) where (value->>'from')::int > pts order by (value->>'from')::int limit 1;
+  return jsonb_build_object('list', list, 'points', pts,
+    'maxPoints', (select sum(kasyno.ach_points(value->>'r')) from jsonb_array_elements(kasyno.ach_list())),
+    'title', ttl->>'name', 'titleFrom', (ttl->>'from')::int, 'next', nxt, 'badge', u.badge,
+    'toClaim', (select coalesce(sum(kasyno.ach_reward(a.value->>'r')), 0) from jsonb_array_elements(kasyno.ach_list()) a
+                join kasyno.user_achievements ua on ua.user_id = p_uid and ua.code = a.value->>'code' and ua.claimed_at is null));
+end $$;
 
 create or replace function public.dk_achievements(p_token text default null, p_user text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid bigint := kasyno.session_uid(p_token); target bigint; nm text;
+declare uid bigint := kasyno.session_uid(p_token); target bigint; nm text; j jsonb;
 begin
   if p_user is not null and kasyno.viewer(p_token) is null then perform kasyno.fail('Zaloguj się, aby oglądać profile graczy'); end if;
   if p_user is not null then select id, username into target, nm from kasyno.users where lower(username) = lower(p_user);
   else target := uid; select username into nm from kasyno.users where id = uid; end if;
   if target is null then perform kasyno.fail('Zaloguj się albo podaj gracza'); end if;
-  return jsonb_build_object('username', nm, 'achievements', kasyno.ach_json(target));
+  j := kasyno.ach_json(target, target = uid);
+  if target is distinct from uid then j := j - 'toClaim'; end if;
+  return jsonb_build_object('username', nm, 'achievements', j->'list', 'summary', j - 'list', 'me', target = uid);
 end $$;
+
+/** Odbiór nagród za osiągnięcia (jednej albo wszystkich naraz). */
+create or replace function public.dk_ach_claim(p_token text default null, p_code text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); total bigint := 0; n int := 0; r record;
+begin
+  for r in select ua.code, a.value->>'r' rr from kasyno.user_achievements ua
+           join jsonb_array_elements(kasyno.ach_list()) a on a.value->>'code' = ua.code
+           where ua.user_id = u.id and ua.claimed_at is null and (p_code is null or ua.code = p_code) loop
+    total := total + kasyno.ach_reward(r.rr); n := n + 1;
+    update kasyno.user_achievements set claimed_at = now() where user_id = u.id and code = r.code;
+  end loop;
+  if n = 0 then perform kasyno.fail('Nie masz nagród do odebrania'); end if;
+  if total > 0 then perform kasyno.adjust(u.id, total, 'achievement', 'Nagrody za osiągnięcia (' || n || ')', null); end if;
+  return jsonb_build_object('claimed', n, 'amount', total, 'user', kasyno.user_json(u.id));
+end $$;
+
+/** Wyróżniona odznaka przy nicku (tylko zdobyta; null = brak). */
+create or replace function public.dk_ach_feature(p_token text default null, p_code text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); ic text;
+begin
+  if p_code is not null then
+    if not exists (select 1 from kasyno.user_achievements where user_id = u.id and code = p_code) then
+      perform kasyno.fail('Najpierw zdobądź to osiągnięcie'); end if;
+    select value->>'icon' into ic from jsonb_array_elements(kasyno.ach_list()) where value->>'code' = p_code;
+  end if;
+  update kasyno.users set badge = p_code where id = u.id;
+  return jsonb_build_object('badge', p_code, 'icon', ic);
+end $$;
+
+/** Znaczki przy nickach: prestiż i wyróżniona odznaka (dla zalogowanych). */
+create or replace function public.dk_nick_marks(p_token text default null)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_object_agg(u.username, jsonb_build_object('p', u.prestige,
+           'b', (select a.value->>'icon' from jsonb_array_elements(kasyno.ach_list()) a where a.value->>'code' = u.badge),
+           'bn', (select a.value->>'name' from jsonb_array_elements(kasyno.ach_list()) a where a.value->>'code' = u.badge))), '{}'::jsonb)
+  from kasyno.users u where (u.prestige > 0 or u.badge is not null) and u.is_approved and kasyno.viewer(p_token) is not null
+$$;
 
 -- ═══════════════════════════ STATYSTYKI GRACZA ═══════════════════════════
 create or replace function public.dk_my_stats(p_token text default null)
@@ -5382,11 +5539,12 @@ end $$;
 /** Profil dowolnego gracza: od kiedy gra, VIP, statystyki, ulubione gry, osiągnięcia i wygrane wyzwania. */
 create or replace function public.dk_profile(p_token text default null, p_username text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid bigint := kasyno.viewer(p_token); t kasyno.users;
+declare uid bigint := kasyno.viewer(p_token); t kasyno.users; aj jsonb;
 begin
   if uid is null then perform kasyno.fail('Zaloguj się, aby oglądać profile graczy'); end if;
   select * into t from kasyno.users where lower(username) = lower(btrim(coalesce(p_username, '')));
   if not found or not t.is_approved then perform kasyno.fail('Nie ma takiego gracza'); end if;
+  aj := kasyno.ach_json(t.id, false);
   return jsonb_build_object(
     'username', t.username, 'av', t.avatar_v, 'isAdmin', t.is_admin, 'me', coalesce(t.id = uid, false),
     'createdAt', kasyno.ms(t.created_at), 'lastSeen', kasyno.ms(t.last_seen),
@@ -5403,7 +5561,7 @@ begin
     'biggest', (select jsonb_build_object('game', game, 'bet', bet, 'payout', payout, 'at', kasyno.ms(created_at))
                 from kasyno.bets where user_id = t.id and created_at >= coalesce(greatest(t.prestige_at, t.stats_from), '-infinity') and payout > bet order by payout - bet desc, id limit 1),
     'challengeWins', (select count(*) from kasyno.challenge_awards where user_id = t.id and place = 1),
-    'achievements', kasyno.ach_json(t.id));
+    'achievements', aj->'list', 'achSummary', aj - 'list' - 'toClaim');
 end $$;
 
 -- ═══════════════════════════ OSTATNIO GRANE (strona główna) ═══════════════════════════
@@ -6224,6 +6382,7 @@ begin
     case when reward > 0 then 'Nagroda: ' || replace(trim_scale(round(reward / 100.0, 2))::text, '.', ',') || ' ŻK. ' else '' end
     || 'Bonusy ×' || replace(trim_scale(kasyno.prestige_mult(lvl))::text, '.', ',')
     || ', maks. stawka ×' || replace(trim_scale(kasyno.prestige_bet_mult(lvl))::text, '.', ',') || '. Poziom VIP wyzerowany.', '#/vip');
+  perform kasyno.ach_grant(u.id, 'prestige1');
   return jsonb_build_object('prestige', lvl, 'cost', cost, 'reward', reward, 'user', kasyno.user_json(u.id));
 end $$;
 
