@@ -2388,3 +2388,10 @@ body.nav-open .scrim { animation: fadeIn .4s ease; }
 @media (prefers-reduced-motion: reduce) {
   #view, .view-in > *, .view-in .tile { animation: none !important; transition: none !important; }
 }
+
+/* Stopka: linki do stron z treścią (poradniki, regulamin…) */
+.footer .foot-links { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.footer .foot-links a { color: var(--muted); text-decoration: none; transition: color .3s ease; }
+.footer .foot-links a:hover { color: var(--text); }
+.seo-intro { max-width: 760px; margin: 40px auto; line-height: 1.7; color: var(--muted); }
+.seo-intro h1 { color: var(--text); font-size: 26px; line-height: 1.25; }

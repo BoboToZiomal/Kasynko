@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Matematyka gier losowych – wartość oczekiwana, przewaga kasyna, wariancja | Diabełskie Kasyno</title>
+  <meta name="description" content="Wartość oczekiwana, przewaga kasyna, wariancja, prawo wielkich liczb i błąd hazardzisty – wyjaśnione na przykładach z ruletki, kości i automatów.">
+  <link rel="canonical" href="https://diabelskiekasyno.online/poradniki/matematyka-gier.html">
+  <meta name="theme-color" content="#0f212e">
+  <meta name="google-adsense-account" content="ca-pub-5399189990508356">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Matematyka gier losowych – wartość oczekiwana, przewaga kasyna, wariancja | Diabełskie Kasyno">
+  <meta property="og:description" content="Wartość oczekiwana, przewaga kasyna, wariancja, prawo wielkich liczb i błąd hazardzisty – wyjaśnione na przykładach z ruletki, kości i automatów.">
+  <meta property="og:url" content="https://diabelskiekasyno.online/poradniki/matematyka-gier.html">
+  <meta property="og:locale" content="pl_PL">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='22' r='16.5' fill='%23d1153a'/%3E%3Ccircle cx='20' cy='22' r='10.5' fill='%23140d1e'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../css/static.css?v=1">
+</head>
+<body>
+<header class="st-top"><div class="in">
+  <a class="st-logo" href="../"><i></i>Diabełskie Kasyno</a>
+  <nav><a href="../poradniki/" class="on">Poradniki</a><a href="../gry.html">Gry</a><a href="../uczciwosc.html">Uczciwość</a><a href="../o-kasynie.html">O kasynie</a><a class="cta" href="../">Zagraj za darmo</a></nav>
+</div></header>
+<main>
+  <div class="crumbs"><a href="../">Diabełskie Kasyno</a> › <a href="../poradniki/">Poradniki</a> › Matematyka gier losowych</div>
+  <article>
+    <h1>Matematyka gier losowych w prostych słowach</h1>
+    <p class="meta">Poradnik · aktualizacja: 8 grudnia 2026</p>
+    <p class="lead">Za każdą grą kasynową stoi kilka prostych pojęć matematycznych. Kto je rozumie, przestaje wierzyć w „systemy” i „gorące serie”, a zaczyna
+      widzieć grę taką, jaka jest: rozrywką z przewidywalnym średnim kosztem i nieprzewidywalnym przebiegiem.</p>
+
+    <h2>1. Wartość oczekiwana</h2>
+    <p><b>Wartość oczekiwana</b> (EV) to średni wynik zakładu, gdyby powtarzać go nieskończenie wiele razy. Liczy się ją, mnożąc każdy możliwy wynik przez jego
+      prawdopodobieństwo i sumując:</p>
+    <div class="formula">EV = Σ (prawdopodobieństwo wyniku × zysk lub strata)</div>
+    <p>Rzut monetą, w którym wygrywasz 1 żeton za orła i tracisz 1 za reszkę, ma EV = 0,5 × 1 + 0,5 × (−1) = 0. To gra „sprawiedliwa”. Zakład na czerwone w
+      ruletce: (18/37) × 1 + (19/37) × (−1) = −1/37 ≈ −0,027. Średnio tracisz 2,7% stawki.</p>
+
+    <h2>2. Przewaga kasyna i RTP</h2>
+    <p><b>Przewaga kasyna</b> to ujemna wartość oczekiwana wyrażona w procentach stawki. <b>RTP</b> to jej odwrotność: 100% minus przewaga. Porównanie gier
+      w Diabełskim Kasynie:</p>
+    <div class="tbl"><table>
+      <tr><th>Gra</th><th class="n">Przewaga kasyna</th><th class="n">RTP</th></tr>
+      <tr><td>Blackjack (strategia podstawowa)</td><td class="n">≈ 0,5%</td><td class="n">≈ 99,5%</td></tr>
+      <tr><td>Kości, Crash, Miny, Wieża, Przeprawa, Wiertła</td><td class="n">1%</td><td class="n">99%</td></tr>
+      <tr><td>Plinko</td><td class="n">1–2%</td><td class="n">98–99%</td></tr>
+      <tr><td>Ruletka europejska</td><td class="n">2,7%</td><td class="n">97,3%</td></tr>
+      <tr><td>Automaty</td><td class="n">3,4–4%</td><td class="n">96–96,6%</td></tr>
+      <tr><td>Poker Spin (równi rywale)</td><td class="n">≈ 5,3%</td><td class="n">≈ 94,7%</td></tr>
+    </table></div>
+    <p>W pokerze liczba ta zależy od umiejętności: lepszy gracz wygrywa częściej niż co trzeci turniej i może mieć zwrot powyżej 100%.</p>
+
+    <h2>3. Obrót, a nie stawka</h2>
+    <p>Przewaga kasyna działa na <b>obrót</b> – sumę wszystkich postawionych żetonów – a nie na saldo, z którym zaczynasz. Jeśli masz 100 żetonów i grasz
+      w ruletkę po 10 żetonów przez 100 spinów, Twój obrót to 1000 żetonów, a oczekiwana strata to 27 żetonów, choć „wydałeś” tylko 100 na start. Wygrane są
+      ponownie stawiane i każda z nich znowu podlega przewadze kasyna. Dlatego szybkie gry (Crash, automaty) mogą kosztować więcej w ciągu godziny niż wolne,
+      nawet przy niższej przewadze.</p>
+
+    <h2>4. Wariancja: dlaczego wyniki tak skaczą</h2>
+    <p>Wartość oczekiwana mówi, ile tracisz średnio. <b>Wariancja</b> (i jej pierwiastek – odchylenie standardowe) mówi, jak bardzo pojedyncze wyniki odbiegają
+      od średniej. Zakład na kolor w ruletce ma odchylenie około 1 stawki na spin; zakład na pojedynczą liczbę – prawie 6 stawek. Oba kosztują średnio 2,7%,
+      ale drugi daje znacznie większe wahania.</p>
+    <p>W krótkim okresie wariancja dominuje nad przewagą kasyna: po 20 spinach na kolor możesz być na sporym plusie albo minusie. W długim okresie wygrywa
+      przewaga kasyna – i tu wchodzi prawo wielkich liczb.</p>
+
+    <h2>5. Prawo wielkich liczb</h2>
+    <p>Im więcej razy powtarzasz zakład, tym bliżej średniej (procentowo) jest Twój łączny wynik. Odchylenie łącznego wyniku rośnie jak pierwiastek z liczby
+      zakładów, a oczekiwana strata – liniowo. Przykład dla zakładu 1 żetonu na kolor:</p>
+    <div class="tbl"><table>
+      <tr><th class="n">Liczba spinów</th><th class="n">Oczekiwana strata</th><th class="n">Typowe odchylenie (±)</th><th class="n">Szansa na plus</th></tr>
+      <tr><td class="n">10</td><td class="n">0,3</td><td class="n">3,2</td><td class="n">≈ 34%</td></tr>
+      <tr><td class="n">100</td><td class="n">2,7</td><td class="n">10</td><td class="n">≈ 36%</td></tr>
+      <tr><td class="n">1 000</td><td class="n">27</td><td class="n">32</td><td class="n">≈ 19%</td></tr>
+      <tr><td class="n">10 000</td><td class="n">270</td><td class="n">100</td><td class="n">≈ 0,3%</td></tr>
+    </table></div>
+    <p>Po 10 spinach ponad jedna trzecia graczy jest na plusie, a co czwarty wychodzi dokładnie na zero. Po 10 000 spinów na plusie jest mniej niż 1 gracz na 300. Kasyno, które przyjmuje miliony zakładów, ma wynik niemal dokładnie równy
+      swojej przewadze.</p>
+
+    <h2>6. Błąd hazardzisty</h2>
+    <p>Prawo wielkich liczb nie oznacza, że los „wyrównuje” serie. Jeśli czerwone wypadło 10 razy z rzędu, szansa na czarne w następnym spinie nadal wynosi 18/37.
+      Wyniki wyrównują się procentowo, bo kolejne tysiące spinów „rozcieńczają” dziwną serię – a nie dlatego, że koło coś nadrabia. Wiara, że po serii przegranych
+      „należy się” wygrana, to <b>błąd hazardzisty</b>. Jest też odwrotny błąd: przekonanie, że trwa „gorąca passa” i trzeba grać dalej.</p>
+
+    <h2>7. Systemy progresji</h2>
+    <p>Martingale, d'Alembert, Fibonacci, Labouchère – wszystkie zmieniają wysokość stawek w zależności od poprzednich wyników. Żaden nie zmienia wartości
+      oczekiwanej pojedynczego zakładu, a suma zakładów o ujemnej wartości oczekiwanej zawsze ma ujemną wartość oczekiwaną. Systemy zmieniają wyłącznie
+      kształt wyników: zwykle dają wiele małych wygranych i rzadkie, ale bardzo duże przegrane.</p>
+
+    <h2>Podsumowanie</h2>
+    <ul>
+      <li>Każda gra kasynowa (poza pokerem między graczami) ma ujemną wartość oczekiwaną.</li>
+      <li>Koszt gry to przewaga kasyna × obrót. Mniejsze stawki i wolniejsza gra = niższy koszt rozrywki.</li>
+      <li>Wariancja decyduje o przebiegu sesji, przewaga kasyna – o wyniku na dłuższą metę.</li>
+      <li>Przeszłe wyniki nie wpływają na przyszłe losowania.</li>
+    </ul>
+  </article>
+  <section class="related"><h2>Czytaj dalej</h2><div class="cards"><a href="../poradniki/ruletka.html"><b>Ruletka europejska</b><span>Przewaga 2,7% krok po kroku.</span></a><a href="../poradniki/blackjack.html"><b>Blackjack – strategia podstawowa</b><span>Gra, w której decyzje mają znaczenie.</span></a><a href="../odpowiedzialna-gra.html"><b>Odpowiedzialna gra</b><span>Jak grać dla zabawy i rozpoznać sygnały ostrzegawcze.</span></a></div></section>
+</main>
+<footer class="st-foot"><div class="in">
+  <nav><a href="../o-kasynie.html">O kasynie</a><a href="../gry.html">Gry w kasynie</a><a href="../poradniki/">Poradniki</a><a href="../uczciwosc.html">Uczciwość losowań</a><a href="../odpowiedzialna-gra.html">Odpowiedzialna gra</a><a href="../regulamin.html">Regulamin</a><a href="../prywatnosc.html">Polityka prywatności</a></nav>
+  <div><b>Diabełskie Kasyno</b> to darmowa gra towarzyska na wirtualne żetony kalcyjne (ŻK). Żetonów nie można kupić ani wymienić na pieniądze – nie ma tu
+    zakładów na prawdziwe pieniądze ani nagród rzeczowych. Serwis jest przeznaczony wyłącznie dla osób pełnoletnich (18+). Grając, graj dla zabawy i z umiarem.</div>
+</div></footer>
+</body>
+</html>
