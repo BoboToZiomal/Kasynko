@@ -141,7 +141,10 @@ const App = (() => {
     [/^\/prestige$/, () => ['dk_prestige', {}]],
     [/^\/ads\/reward$/, () => ['dk_ad_reward', {}]],
     [/^\/prestige\/list$/, () => ['dk_prestige_list', {}]],
+    [/^\/nickmarks$/, () => ['dk_nick_marks', {}]],
     [/^\/achievements$/, (m, b) => ['dk_achievements', { p_user: b?.user ?? null }]],
+    [/^\/achievements\/claim$/, (m, b) => ['dk_ach_claim', { p_code: b?.code ?? null }]],
+    [/^\/achievements\/feature$/, (m, b) => ['dk_ach_feature', { p_code: b?.code ?? null }]],
     [/^\/fair$/, () => ['dk_fair_state', {}]],
     [/^\/fair\/rotate$/, (m, b) => ['dk_fair_rotate', { p_client: b.client ?? null }]],
     [/^\/credit\/request$/, (m, b) => ['dk_credit_request', { p_amount: b.amount, p_days: b.days, p_note: b.note ?? null }]],
@@ -240,7 +243,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
-    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_spin_state', 'dk_rpreset_list', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_recent_games', 'dk_hidden_codes']);
+    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_spin_state', 'dk_rpreset_list', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_nick_marks', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -542,8 +545,9 @@ const App = (() => {
 
   // ───────────────────────── saldo ─────────────────────────
   function setUser(user) {
-    const prev = state.user?.balance;
+    const prev = state.user?.balance, prevAch = state.user?.ach?.n;
     state.user = user;
+    if (user?.ach && prevAch !== undefined && user.ach.n > prevAch && typeof Social !== "undefined") Social.achUnlocked();
     state.shownBalance = null;
     renderChrome();
     if (user && prev !== undefined && prev !== user.balance) flashBalance(user.balance > prev);
@@ -838,7 +842,7 @@ const App = (() => {
         ${u ? `<div class="side-label">Konto</div>
           ${link('history', 'history', 'Historia gier')}
           ${link('stats', 'list', 'Statystyki')}
-          ${link('achievements', 'star', 'Osiągnięcia')}
+          ${link('achievements', 'star', 'Osiągnięcia', u.ach?.claim ? `<span class="side-badge ok gift">🎁 ${u.ach.claim}</span>` : '')}
           ${link('profile', 'user', 'Profil')}
           ${u.isAdmin ? link('admin', 'shield', 'Panel admina') : ''}` : ''}
       </nav>
@@ -1005,7 +1009,8 @@ const App = (() => {
       ${u ? `<section class="section">
         <div class="section-head"><h2>${I.crown}<a href="#/vip">Postęp VIP</a></h2></div>
         ${vipCard(u)}
-      </section>` : ''}
+      </section>
+      <section class="section" id="home-ach"></section>` : ''}
 
       <section class="section">
         <div class="cat-cards" id="recent-cards"></div>
@@ -1073,6 +1078,7 @@ const App = (() => {
     $('#guest-more', view)?.addEventListener('click', welcomeModal);
     $('#random-game').onclick = () => { location.hash = '#/' + GAMES[Math.floor(Math.random() * GAMES.length)].id; };
 
+    if (u && typeof Social !== 'undefined') Social.homeAch($('#home-ach'));
     // ostatnio grane (tylko zalogowani)
     let recent = null;
     const rundy = (n) => { const d = n % 10, t = n % 100; return `${n} ${n === 1 ? 'runda' : d >= 2 && d <= 4 && (t < 12 || t > 14) ? 'rundy' : 'rund'}`; };
@@ -1390,7 +1396,7 @@ const App = (() => {
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';
   }
-  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', loan: 'Kredyt', repay: 'Spłata kredytu', tokens: 'Żetony specjalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny', prestige: 'Prestiż', ad: 'Reklama' };
+  const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', loan: 'Kredyt', repay: 'Spłata kredytu', tokens: 'Żetony specjalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny', prestige: 'Prestiż', ad: 'Reklama', achievement: 'Osiągnięcie' };
 
   function historyView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć historię.</div>'; return; }
@@ -1452,8 +1458,8 @@ const App = (() => {
     for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1 && (n.classList.contains('ava') || n.getElementsByClassName('ava').length)) avScan(n);
   }).observe(document.documentElement, { childList: true, subtree: true });
 
-  // ───────────────────────── prestiż (odznaka przy nicku) ─────────────────────────
-  // nk(nick) = nick + pusty znacznik <i class="pz">; odznaki wszystkich graczy pobieramy jedną listą (dk_prestige_list).
+  // ───────────────────────── znaczki przy nicku: prestiż i wyróżniona odznaka ─────────────────────────
+  // nk(nick) = nick + puste znaczniki <i class="pz"> (prestiż) i <i class="nb"> (odznaka); dane wszystkich graczy jedną listą (dk_nick_marks).
   let PZ = new Map(), pzAt = 0, pzBusy = false;
   const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
   const pzLabel = (n) => ROMAN[n] || String(n);
@@ -1464,11 +1470,11 @@ const App = (() => {
     return `<i class="pz on ${cls}" data-l="${Math.min(n, 5)}" title="Prestiż ${n}">${I.crown}${pzLabel(n)}</i>`;
   }
   function nk(name) {
-    const s = String(name ?? '');
-    return `${esc(s)}<i class="pz" data-pz="${esc(s)}"></i>`;
+    const s = esc(String(name ?? ''));
+    return `${s}<i class="nb" data-nb="${s}"></i><i class="pz" data-pz="${s}"></i>`;
   }
   function pzPaint(el) {
-    const n = PZ.get(el.dataset.pz.toLowerCase()) || 0;
+    const m = PZ.get(el.dataset.pz.toLowerCase()), n = m?.p || 0;
     if (Number(el.dataset.n || 0) === n) return;
     el.dataset.n = n;
     el.classList.toggle('on', n > 0);
@@ -1476,22 +1482,38 @@ const App = (() => {
     el.title = n ? `Prestiż ${n}` : '';
     el.innerHTML = n ? `${I.crown}${pzLabel(n)}` : '';
   }
+  function nbPaint(el) {
+    const m = PZ.get(el.dataset.nb.toLowerCase()), b = m?.b || '';
+    if ((el.dataset.b || '') === b) return;
+    el.dataset.b = b;
+    el.classList.toggle('on', !!b);
+    el.title = b ? `Odznaka: ${m.bn}` : '';
+    el.textContent = b;
+  }
+  const paintAll = () => { document.querySelectorAll('.pz[data-pz]').forEach(pzPaint); document.querySelectorAll('.nb[data-nb]').forEach(nbPaint); };
   async function pzLoad(force = false) {
     if (pzBusy || !state.user || (!force && Date.now() - pzAt < 120000)) return;
     pzBusy = true; pzAt = Date.now();
     try {
-      const r = await api('/prestige/list');
-      PZ = new Map(Object.entries(r || {}).map(([k, v]) => [k.toLowerCase(), Number(v) || 0]));
-    } catch { /* bez odznak */ }
+      const r = await api('/nickmarks');
+      PZ = new Map(Object.entries(r || {}).map(([k, v]) => [k.toLowerCase(), v || {}]));
+    } catch { /* bez znaczków */ }
     pzBusy = false;
-    document.querySelectorAll('.pz[data-pz]').forEach(pzPaint);
+    paintAll();
+  }
+  /** Ustawia od razu własną odznakę (po wybraniu na stronie osiągnięć). */
+  function nbSet(name, icon, title) {
+    const k = String(name).toLowerCase(), m = { ...(PZ.get(k) || {}) };
+    m.b = icon || null; m.bn = title || '';
+    PZ.set(k, m);
+    paintAll();
   }
   new MutationObserver((list) => {
     let any = false;
     for (const m of list) for (const n of m.addedNodes) {
       if (n.nodeType !== 1) continue;
-      const els = n.classList.contains('pz') && n.dataset.pz !== undefined ? [n] : n.querySelectorAll('.pz[data-pz]');
-      for (const el of els) { pzPaint(el); any = true; }
+      const els = (n.matches('.pz[data-pz], .nb[data-nb]')) ? [n] : n.querySelectorAll('.pz[data-pz], .nb[data-nb]');
+      for (const el of els) { if (el.dataset.pz !== undefined) pzPaint(el); else nbPaint(el); any = true; }
     }
     if (any) pzLoad();
   }).observe(document.documentElement, { childList: true, subtree: true });
@@ -1591,6 +1613,6 @@ const App = (() => {
   return {
     state, I, api, toast, openModal, authModal, walletModal, setUser, showBalance, requireLogin,
     route, onLeave, render, start, coin, logoSvg, fmt, amt, esc, ago, dateTime, $, $$,
-    GAMES, gameName, gameOff, loginWall, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut, nk, pzBadge,
+    GAMES, gameName, gameOff, loginWall, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut, nk, pzBadge, nbSet, pzLoad,
   };
 })();

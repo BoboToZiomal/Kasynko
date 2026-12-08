@@ -129,7 +129,8 @@ const Games = (() => {
    * Koło kręci się bez przerwy; kulka toczy się po torze w przeciwną stronę, zwalnia,
    * spada, odbija się od przegródek i ląduje w wylosowanej kieszeni (wynik zna już baza).
    */
-  function createWheel(canvas, wrap) {
+  /** Koło ruletki na canvasie. opts.ball3d: kulki nie rysujemy (tylko jej cień) – rysuje ją widok 3D na podstawie ball(). */
+  function createWheel(canvas, wrap, opts = {}) {
     const ctx = canvas.getContext('2d');
     const TAU = Math.PI * 2;
     const SEG = TAU / 37;
@@ -150,12 +151,12 @@ const Games = (() => {
     let theta = Math.random() * TAU;    // kąt koła
     let rest = null;                    // indeks kieszeni, w której leży kulka
     let spin = null;                    // trwający rzut kulki
-    let last = performance.now(), raf = 0, alive = true;
+    let last = performance.now(), raf = 0, alive = true, paused = false;
 
     function render() {
-      const css = wrap.clientWidth || 300;
+      const css = (wrap.clientWidth || 300) * (opts.res || 1);     // res > 1: ostrzejszy obraz przy najeździe kamery
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      size = Math.round(css * dpr);
+      size = Math.min(2048, Math.round(css * dpr));
       R = size / 2;
       canvas.width = canvas.height = size;
 
@@ -278,6 +279,7 @@ const Games = (() => {
       const br = R * R_BALL;
       ctx.fillStyle = 'rgba(0,0,0,.4)';
       ctx.beginPath(); ctx.arc(x + br * 0.35, y + br * 0.5, br * 1.05, 0, TAU); ctx.fill();
+      if (opts.ball3d) return;
       const g = ctx.createRadialGradient(x - br * 0.35, y - br * 0.4, br * 0.1, x, y, br);
       g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#dfe5ee'); g.addColorStop(1, '#8e9aab');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, br, 0, TAU); ctx.fill();
@@ -288,6 +290,7 @@ const Games = (() => {
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       theta = (theta + OMEGA * dt) % TAU;
+      if (paused) { if (spin) ballState(now); raf = requestAnimationFrame(frame); return; }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, size, size);
       ctx.drawImage(stat, 0, 0);
@@ -297,12 +300,23 @@ const Games = (() => {
       raf = requestAnimationFrame(frame);
     }
 
-    const ro = new ResizeObserver(() => { if (Math.round((wrap.clientWidth || 300) * Math.min(window.devicePixelRatio || 1, 2)) !== size) render(); });
+    const ro = new ResizeObserver(() => { if (Math.min(2048, Math.round((wrap.clientWidth || 300) * (opts.res || 1) * Math.min(window.devicePixelRatio || 1, 2))) !== size) render(); });
     ro.observe(wrap);
     render();
     raf = requestAnimationFrame(frame);
 
     return {
+      /** Położenie kulki w układzie koła (−1…1 względem promienia, y w dół) albo null. */
+      ball(now = performance.now()) {
+        const b = spin || rest !== null ? ballState(now) : null;
+        if (!b) return null;
+        const a = theta + b.phi;
+        return { x: Math.sin(a) * b.r, y: -Math.cos(a) * b.r, r: b.r, size: R_BALL };
+      },
+      /** Postęp rzutu 0…1 (null, gdy kulka nie leci). */
+      progress(now = performance.now()) { return spin ? Math.min(1, (now - spin.t0) / spin.T) : null; },
+      /** Wstrzymuje rysowanie (np. gdy koło jest schowane); koło i kulka „kręcą się” dalej w tle. */
+      pause(v) { paused = !!v; },
       /** Kładzie kulkę od razu w kieszeni z danym numerem. */
       setRest(number) { if (!spin) rest = WHEEL.indexOf(number); },
       /** Rzuca kulkę; obietnica spełnia się, gdy kulka wyląduje w kieszeni z numerem `number`. */

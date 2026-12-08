@@ -45,7 +45,8 @@ const Social = (() => {
       const d = await api('/notifications');
       if (lastUnread !== null && d.unread > lastUnread) {
         const fresh = d.items.filter((n) => !n.read)[0];
-        if (fresh) { toast(fresh.title, 'ok'); Sound.play('bonus'); }
+        if (fresh?.kind === 'achievement') achCheck();
+        else if (fresh) { toast(fresh.title, 'ok'); Sound.play('bonus'); }
       }
       lastUnread = d.unread;
       setUnread(d.unread);
@@ -124,7 +125,7 @@ const Social = (() => {
       const wall = d.locked ? App.loginWall('Ranking wyzwań') : '';
       $('#ch-body').innerHTML = `${wall}
         <div class="card ch-top"><div><b>Tydzień ${new Date(d.weekStart).toLocaleDateString('pl-PL')} – ${new Date(d.weekEnd - 1).toLocaleDateString('pl-PL')}</b>
-          <div class="muted">Koniec za ${left(d.weekEnd - Date.now())}. Po zakończeniu tygodnia nagrody trafiają automatycznie do 3 najlepszych graczy w każdej kategorii. Remis = to samo miejsce i ta sama nagroda (ex aequo).</div></div></div>
+          <div class="muted">Koniec za ${left(d.weekEnd - Date.now()).replace(/\.$/, '')}. Po zakończeniu tygodnia nagrody trafiają automatycznie do 3 najlepszych graczy w każdej kategorii. Remis = to samo miejsce i ta sama nagroda (ex aequo).</div></div></div>
         <div class="ch-grid">${d.kinds.map((k) => `<div class="card ch-card">
           <div class="ch-h"><h3>${esc(k.name)}</h3></div>
           <p class="dim ch-desc">${esc(k.desc)}</p>
@@ -141,27 +142,239 @@ const Social = (() => {
   });
 
   // ───────── osiągnięcia ─────────
-  function achGrid(list) {
-    return `<div class="ach-grid">${list.map((a) => `<div class="ach${a.unlockedAt ? ' got' : ''}" title="${esc(a.desc)}">
-      <div class="ach-icon">${a.icon}</div><div class="ach-txt"><b>${esc(a.name)}</b><span>${esc(a.desc)}</span>
-      <small>${a.unlockedAt ? `zdobyte ${dateTime(a.unlockedAt)}` : 'jeszcze nie'} · ma ${a.pct}% graczy</small></div></div>`).join('')}</div>`;
+  const RAR = { c: 'Zwykłe', r: 'Rzadkie', e: 'Epickie', l: 'Legendarne' };
+  const RORD = { l: 0, e: 1, r: 2, c: 3 };
+  const CATS = { start: 'Start', wygrane: 'Wygrane', gry: 'Gry', inne: 'Inne' };
+  const nf = (n) => Number(n).toLocaleString('pl-PL', { maximumFractionDigits: 2 });
+  const zkc = (c) => `${nf(c / 100)} ŻK`;
+  const featName = (d) => d.achievements.find((a) => a.code === d.summary.badge);
+  /** Kafelek osiągnięcia (me = własne – z przyciskami odbioru i wyróżnienia). */
+  function achCard(a, me, badge) {
+    const got = !!a.unlockedAt, pr = a.progress, feat = got && a.code === badge;
+    const prog = pr && pr[1] ? `<div class="ach-prog"><i style="width:${Math.min(100, (pr[0] / pr[1]) * 100).toFixed(1)}%"></i></div>
+      <small class="ach-pn">${nf(Math.min(pr[0], pr[1]))} / ${nf(pr[1])}</small>` : '';
+    const act = !me ? '' : got
+      ? `<div class="ach-act">${a.claimed ? `<span class="ach-paid">✓ odebrano ${zkc(a.reward)}</span>` : `<button type="button" class="btn btn-sm btn-green ach-claim" data-claim="${a.code}">🎁 Odbierz ${zkc(a.reward)}</button>`}
+          <button type="button" class="btn btn-sm ach-feat${feat ? ' on' : ''}" data-feat="${feat ? '' : a.code}" title="${feat ? 'Usuń odznakę spod nicka' : 'Pokazuj tę odznakę przy swoim nicku'}">${feat ? '★ Przy nicku' : '☆ Wyróżnij'}</button></div>`
+      : `<div class="ach-act"><span class="ach-rew">🎁 ${zkc(a.reward)}</span></div>`;
+    return `<div class="ach r-${a.r}${got ? ' got' : ''}${got && me && !a.claimed ? ' claim' : ''}${feat ? ' feat' : ''}" data-code="${a.code}">
+      <div class="ach-icon">${a.icon}</div>
+      <div class="ach-txt"><div class="ach-top"><b>${esc(a.name)}</b><span class="ach-rar">${RAR[a.r] || ''}</span></div>
+        <span>${esc(a.desc)}</span>${prog}
+        <small>${got ? `zdobyte ${dateTime(a.unlockedAt)}` : 'do zdobycia'} · ma ${a.pct}% graczy · ${a.points} pkt</small>${act}</div></div>`;
   }
+  function achHero(d) {
+    const sm = d.summary, list = d.achievements, got = list.filter((a) => a.unlockedAt);
+    const nx = sm.next, from = sm.titleFrom || 0;
+    const pct = nx ? ((sm.points - from) / (nx.from - from)) * 100 : 100;
+    const fa = featName(d);
+    const rc = Object.keys(RAR).map((r) => { const all = list.filter((a) => a.r === r); return `<span class="ah-r r-${r}"><i></i>${RAR[r]} <b>${all.filter((a) => a.unlockedAt).length}/${all.length}</b></span>`; }).join('');
+    return `<div class="card ach-hero">
+      <div class="ah-main">
+        <div class="ah-badge${fa ? ` r-${fa.r}` : ''}">${fa ? fa.icon : '🏅'}</div>
+        <div class="ah-who"><small>${d.me ? 'Twój tytuł' : `Tytuł gracza ${esc(d.username)}`}</small><h2>${esc(sm.title)}</h2>
+          <div class="ah-sub"><b>${sm.points}</b> / ${sm.maxPoints} pkt · <b>${got.length}</b> / ${list.length} odznak</div></div>
+        ${d.me ? `<div class="ah-claim">${sm.toClaim ? `<div class="ah-gift">🎁 Do odebrania <b>${zkc(sm.toClaim)}</b></div><button type="button" class="btn btn-green" id="ac-claim-all">Odbierz wszystkie</button>`
+          : '<div class="dim">Wszystkie nagrody odebrane ✓</div>'}</div>` : ''}
+      </div>
+      <div class="ah-next"><div class="ah-nl">${nx ? `Następny tytuł: <b>${esc(nx.name)}</b> <span class="dim">· brakuje ${nx.from - sm.points} pkt</span>` : '<b>Najwyższy tytuł zdobyty!</b>'}</div>
+        <div class="ah-bar"><i style="width:${Math.max(2, Math.min(100, pct)).toFixed(1)}%"></i></div></div>
+      <div class="ah-rars">${rc}</div>
+    </div>`;
+  }
+  /** Lecące monety z przycisku do salda. */
+  function coinBurst(from) {
+    const w = document.querySelector('.wallet .bal') || document.querySelector('.wallet');
+    if (!from || !w || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const a = from.getBoundingClientRect(), b = w.getBoundingClientRect();
+    for (let i = 0; i < 10; i++) {
+      const c = document.createElement('i');
+      c.className = 'fly-coin';
+      document.body.appendChild(c);
+      const x0 = a.left + a.width / 2 + (Math.random() - 0.5) * 40, y0 = a.top + a.height / 2;
+      const x1 = b.left + 26, y1 = b.top + b.height / 2, mx = (x0 + x1) / 2 + (Math.random() - 0.5) * 160, my = Math.min(y0, y1) - 60 - Math.random() * 80;
+      c.animate([
+        { transform: `translate(${x0}px,${y0}px) scale(.6)`, opacity: 0 },
+        { transform: `translate(${mx}px,${my}px) scale(1.1)`, opacity: 1, offset: 0.45 },
+        { transform: `translate(${x1}px,${y1}px) scale(.5)`, opacity: 0.9 },
+      ], { duration: 750 + i * 45, delay: i * 40, easing: 'cubic-bezier(.4,0,.6,1)' }).onfinish = () => c.remove();
+    }
+  }
+  /** Konfetti (bez bibliotek) – krótka eksplozja z punktu. */
+  function confetti(x, y, n = 70, colors = ['#f6c544', '#ff5a6e', '#00e701', '#5ab0ff', '#c86bff', '#fff']) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (let i = 0; i < n; i++) {
+      const c = document.createElement('i');
+      c.className = 'confetti';
+      c.style.background = colors[i % colors.length];
+      if (i % 3 === 0) c.style.borderRadius = '50%';
+      document.body.appendChild(c);
+      const ang = Math.random() * Math.PI * 2, sp = 120 + Math.random() * 260;
+      const dx = Math.cos(ang) * sp, dy = Math.sin(ang) * sp - 140;
+      c.animate([
+        { transform: `translate(${x}px,${y}px) rotate(0deg)`, opacity: 1 },
+        { transform: `translate(${x + dx}px,${y + dy}px) rotate(${360 + Math.random() * 360}deg)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(${x + dx * 1.25}px,${y + dy + 320}px) rotate(${720 + Math.random() * 360}deg)`, opacity: 0 },
+      ], { duration: 1400 + Math.random() * 900, easing: 'cubic-bezier(.15,.7,.4,1)' }).onfinish = () => c.remove();
+    }
+  }
+  async function claim(code, btn) {
+    try {
+      const r = await api('/achievements/claim', code ? { code } : {});
+      coinBurst(btn);
+      Sound.play('coins');
+      setTimeout(() => setUser(r.user), 700);
+      toast(`Odebrano ${zkc(r.amount)} za ${r.claimed === 1 ? 'osiągnięcie' : `osiągnięcia (${r.claimed})`}`, 'ok');
+      return r;
+    } catch (e) { toast(e.message, 'err'); return null; }
+  }
+  async function feature(code) {
+    try {
+      const r = await api('/achievements/feature', { code: code || null });
+      App.nbSet(state.user.username, r.icon, code ? achCache?.find((a) => a.code === code)?.name : '');
+      toast(code ? 'Odznaka będzie widoczna przy Twoim nicku' : 'Usunięto odznakę spod nicka', 'ok');
+      return true;
+    } catch (e) { toast(e.message, 'err'); return false; }
+  }
+  let achCache = null;
   route('achievements', async (view) => {
     if (!state.user) { view.innerHTML = `<h1 class="page-title">${I.star}Osiągnięcia</h1><div class="card"><p class="muted">Zaloguj się, aby zbierać odznaki.</p><button class="btn btn-green" id="ac-login">Zaloguj się</button></div>`; $('#ac-login').onclick = () => authModal('login'); return; }
     view.innerHTML = `<h1 class="page-title">${I.star}Osiągnięcia</h1><div id="ac-body"><div class="empty">Ładowanie…</div></div>`;
+    let d, filt = 'all', cat = 'all';
+    try { const p = sessionStorage.getItem('dk-ach-f'); if (p) [filt, cat] = p.split('|'); } catch { /* bez pamięci */ }
+    const grid = () => {
+      const list = d.achievements.filter((a) => (cat === 'all' || a.cat === cat)
+        && (filt === 'all' || (filt === 'got' ? a.unlockedAt : filt === 'todo' ? !a.unlockedAt : a.unlockedAt && !a.claimed)));
+      // do zdobycia: najbliższe ukończenia na górze
+      if (filt === 'todo') list.sort((x, y) => ((y.progress ? y.progress[0] / y.progress[1] : 0) - (x.progress ? x.progress[0] / x.progress[1] : 0)) || RORD[y.r] - RORD[x.r]);
+      $('#ac-grid').innerHTML = list.length ? list.map((a) => achCard(a, true, d.summary.badge)).join('') : '<div class="empty">Nic tu nie ma.</div>';
+    };
+    const draw = () => {
+      achCache = d.achievements;
+      const n = (f) => d.achievements.filter((a) => (f === 'got' ? a.unlockedAt : f === 'todo' ? !a.unlockedAt : a.unlockedAt && !a.claimed)).length;
+      $('#ac-body').innerHTML = `${achHero(d)}
+        <div class="ach-filters">
+          <div class="tabs" id="ac-f">${[['all', 'Wszystkie', d.achievements.length], ['got', 'Zdobyte', n('got')], ['todo', 'Do zdobycia', n('todo')], ['claim', 'Do odebrania', n('claim')]]
+            .map(([k, t, c]) => `<button type="button" data-f="${k}" class="${filt === k ? 'active' : ''}">${t} <span class="tab-n">${c}</span></button>`).join('')}</div>
+          <div class="ach-cats" id="ac-c">${[['all', 'Wszystkie'], ...Object.entries(CATS)].map(([k, t]) => `<button type="button" data-c="${k}" class="${cat === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+        </div>
+        <div class="ach-grid" id="ac-grid"></div>`;
+      grid();
+    };
+    const reload = async () => { d = await api('/achievements', {}); draw(); };
+    try { await reload(); } catch (e) { $('#ac-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    $('#ac-body').addEventListener('click', async (e) => {
+      const f = e.target.closest('[data-f]'), c = e.target.closest('[data-c]');
+      if (f || c) {
+        if (f) filt = f.dataset.f; else cat = c.dataset.c;
+        try { sessionStorage.setItem('dk-ach-f', `${filt}|${cat}`); } catch { /* bez pamięci */ }
+        $$('#ac-f button').forEach((b) => b.classList.toggle('active', b.dataset.f === filt));
+        $$('#ac-c button').forEach((b) => b.classList.toggle('on', b.dataset.c === cat));
+        grid(); return;
+      }
+      const cl = e.target.closest('[data-claim]'), all = e.target.closest('#ac-claim-all'), ft = e.target.closest('[data-feat]');
+      if (cl || all) {
+        const btn = cl || all;
+        btn.disabled = true;
+        const card = cl?.closest('.ach');
+        if (await claim(cl?.dataset.claim, btn)) { card?.classList.add('just-claimed'); setTimeout(() => reload().catch(() => {}), 650); } else btn.disabled = false;
+      } else if (ft) {
+        ft.disabled = true;
+        if (await feature(ft.dataset.feat)) await reload().catch(() => {}); else ft.disabled = false;
+      }
+    });
+  });
+
+  // ───────── okienko „osiągnięcie odblokowane” ─────────
+  // Pokazujemy osiągnięcia zdobyte po ostatnio widzianym (pamięć w przeglądarce) – bez powtórek i bez starych.
+  const seenKey = () => `dk-ach-seen-${state.user?.id}`;
+  let popQ = [], popBusy = false, checkT = 0;
+  function achUnlocked() { clearTimeout(checkT); checkT = setTimeout(achCheck, 2200); }   // po chwili – żeby nie zdradzić wyniku przed końcem animacji gry
+  async function achCheck() {
+    if (!state.user) return;
     try {
       const d = await api('/achievements', {});
-      const got = d.achievements.filter((a) => a.unlockedAt).length;
-      $('#ac-body').innerHTML = `<div class="card ach-sum"><b>${got} / ${d.achievements.length}</b> odznak zdobytych
-        <div class="cr-bar" style="margin-top:8px"><i style="width:${(got / d.achievements.length) * 100}%"></i></div></div>${achGrid(d.achievements)}`;
-    } catch (e) { $('#ac-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
-  });
-  /** Odznaki w profilu. */
+      achCache = d.achievements;
+      let seen = null;
+      try { seen = Number(localStorage.getItem(seenKey())) || null; } catch { /* bez pamięci */ }
+      const max = Math.max(0, ...d.achievements.map((a) => a.unlockedAt || 0));
+      try { localStorage.setItem(seenKey(), String(Math.max(max, seen || 0))); } catch { /* bez pamięci */ }
+      if (seen === null) return;                      // pierwsze uruchomienie – stare odznaki nie wyskakują
+      const fresh = d.achievements.filter((a) => a.unlockedAt > seen && !a.claimed).sort((x, y) => x.unlockedAt - y.unlockedAt);
+      popQ.push(...fresh.filter((a) => !popQ.some((q) => q.code === a.code)));
+      nextPop();
+    } catch { /* ignoruj */ }
+  }
+  function nextPop() {
+    if (popBusy || !popQ.length) return;
+    popBusy = true;
+    const a = popQ.shift();
+    const el = document.createElement('div');
+    el.className = `ach-pop r-${a.r}`;
+    el.innerHTML = `<div class="ap-rays"></div><button type="button" class="ap-x" aria-label="Zamknij">${I.close}</button>
+      <div class="ap-k">Osiągnięcie odblokowane!</div>
+      <div class="ap-ico">${a.icon}</div>
+      <div class="ap-name">${esc(a.name)}</div>
+      <div class="ap-desc">${esc(a.desc)}</div>
+      <div class="ap-meta"><span class="ach-rar">${RAR[a.r]}</span> +${a.points} pkt</div>
+      <div class="ap-btns"><button type="button" class="btn btn-green" data-ap="claim">🎁 Odbierz ${zkc(a.reward)}</button><a class="btn" href="#/achievements" data-ap="go">Zobacz</a></div>`;
+    document.body.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('in'));
+    Sound.play('achieve', a.r === 'e' || a.r === 'l');
+    const r = el.getBoundingClientRect();
+    setTimeout(() => confetti(r.left + r.width / 2, r.top + 70, a.r === 'l' ? 140 : a.r === 'e' ? 100 : 60), 250);
+    let t = setTimeout(done, 9000);
+    el.addEventListener('pointerenter', () => clearTimeout(t));
+    el.addEventListener('pointerleave', () => { clearTimeout(t); t = setTimeout(done, 4000); });
+    function done() {
+      clearTimeout(t);
+      if (!el.isConnected) return;
+      el.classList.remove('in'); el.classList.add('out');
+      setTimeout(() => { el.remove(); popBusy = false; nextPop(); }, 380);
+    }
+    el.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-ap], .ap-x');
+      if (!b) return;
+      if (b.dataset.ap === 'claim') { b.disabled = true; if (await claim(a.code, b)) { b.textContent = '✓ Odebrano'; setTimeout(done, 900); } else b.disabled = false; }
+      else done();
+    });
+  }
+  setTimeout(achCheck, 4000);   // ustawia punkt startowy (i pokazuje zdobyte, gdy strona była zamknięta po ostatniej wizycie)
+
+  /** Karta na stronie głównej: tytuł, punkty, nagrody do odebrania i 3 najbliższe osiągnięcia. */
+  async function homeAch(el) {
+    if (!el || !state.user) return;
+    try {
+      const d = await api('/achievements', {});
+      if (!el.isConnected) return;
+      const sm = d.summary, fa = featName(d), got = d.achievements.filter((a) => a.unlockedAt).length;
+      const todo = d.achievements.filter((a) => !a.unlockedAt);
+      const ratio = (a) => (a.progress && a.progress[1] ? a.progress[0] / a.progress[1] : -1);
+      const near = todo.filter((a) => ratio(a) > 0).sort((x, y) => ratio(y) - ratio(x)).slice(0, 3);
+      for (const a of todo) { if (near.length >= 3) break; if (!near.includes(a)) near.push(a); }
+      el.innerHTML = `<div class="section-head"><h2>${I.star}<a href="#/achievements">Osiągnięcia</a></h2><a class="btn btn-sm" href="#/achievements">Wszystkie</a></div>
+        <div class="card home-ach">
+          <a class="ha-sum" href="#/achievements"><div class="ah-badge ha-badge${fa ? ` r-${fa.r}` : ''}">${fa ? fa.icon : '🏅'}</div>
+            <div class="ha-who"><small>Twój tytuł</small><b>${esc(sm.title)}</b><span>${sm.points} pkt · ${got} / ${d.achievements.length} odznak</span></div></a>
+          ${sm.toClaim ? `<a class="btn btn-green ha-claim" href="#/achievements">🎁 Odbierz ${zkc(sm.toClaim)}</a>` : ''}
+          <div class="ha-list">${near.map((a) => `<a class="ha-item r-${a.r}" href="#/achievements" title="${esc(a.desc)}">
+            <span class="ha-ico">${a.icon}</span><span class="ha-txt"><b>${esc(a.name)}</b>
+            ${a.progress && a.progress[1] ? `<span class="ach-prog"><i style="width:${Math.min(100, ratio(a) * 100).toFixed(1)}%"></i></span><small>${nf(Math.min(a.progress[0], a.progress[1]))} / ${nf(a.progress[1])}</small>`
+              : `<small>${esc(a.desc)}</small>`}</span><span class="ach-rar">${RAR[a.r]}</span></a>`).join('')}</div>
+        </div>`;
+    } catch { el.innerHTML = ''; }
+  }
+
+  /** Odznaki w profilu / statystykach – kolorowe wg rzadkości, wyróżniona pierwsza. */
+  function badgeRow(list, badge) {
+    const got = list.filter((a) => a.unlockedAt).sort((x, y) => (y.code === badge) - (x.code === badge) || RORD[x.r] - RORD[y.r]);
+    return got.length ? `<div class="badge-row">${got.map((a) => `<span class="badge-ico r-${a.r}${a.code === badge ? ' feat' : ''}" title="${esc(a.name)} (${RAR[a.r]}) – ${esc(a.desc)}">${a.icon}</span>`).join('')}</div>` : '';
+  }
   async function badges(el, user) {
     try {
       const d = await api('/achievements', user ? { user } : {});
-      const got = d.achievements.filter((a) => a.unlockedAt);
-      el.innerHTML = got.length ? `<div class="badge-row">${got.map((a) => `<span class="badge-ico" title="${esc(a.name)} – ${esc(a.desc)}">${a.icon}</span>`).join('')}</div>`
+      el.innerHTML = badgeRow(d.achievements, d.summary.badge)
+        ? `<div class="badge-title">🏅 <b>${esc(d.summary.title)}</b> <span class="dim">· ${d.summary.points} pkt</span></div>${badgeRow(d.achievements, d.summary.badge)}`
         : '<div class="dim">Jeszcze bez odznak – <a href="#/achievements">zobacz, co można zdobyć</a>.</div>';
     } catch { el.innerHTML = ''; }
   }
@@ -243,6 +456,7 @@ const Social = (() => {
         <div class="pp-who"><div class="pp-name">${nk(p.username)} ${p.isAdmin ? '<span class="badge admin">Admin</span>' : ''}</div>
           <div class="pp-sub"><span class="pp-dot ${p.online ? 'on' : ''}"></span>${p.online ? 'online' : `ostatnio ${ago(p.lastSeen)}`}
             · w kasynie ${since(p.createdAt)} (${new Date(p.createdAt).toLocaleDateString('pl-PL')})</div>
+          ${p.achSummary ? `<div class="pp-title">🏅 ${esc(p.achSummary.title)}</div>` : ''}
           <div class="pp-sub">${I.crown} VIP: <b>${esc(p.vip.level)}</b>${p.prestige ? ` · prestiż: <b>${p.prestige}</b>${p.prestigeAt ? ` <span class="dim">(statystyki od ${new Date(p.prestigeAt).toLocaleDateString('pl-PL')})</span>` : ''}` : ''}${p.challengeWins ? ` · 🏆 wygrane wyzwania: <b>${p.challengeWins}</b>` : ''}</div></div>
       </div>
       <div class="pp-stats">
@@ -258,9 +472,8 @@ const Social = (() => {
       <div class="pp-sec"><h4>Ulubione gry</h4>
         ${p.games.length ? `<div class="pp-games">${p.games.map((g) => `<div><b>${esc(gameName(g.game))}</b><span>${rund(g.rounds)}${g.best_x ? ` · najlepiej ×${Number(g.best_x).toLocaleString('pl-PL')}` : ''}</span></div>`).join('')}</div>`
           : '<div class="dim">Jeszcze nie grał.</div>'}</div>
-      <div class="pp-sec"><h4>Odznaki <span class="dim">${got.length} / ${p.achievements.length}</span></h4>
-        ${got.length ? `<div class="badge-row">${got.map((a) => `<span class="badge-ico" title="${esc(a.name)} – ${esc(a.desc)}">${a.icon}</span>`).join('')}</div>`
-          : '<div class="dim">Jeszcze bez odznak.</div>'}</div>
+      <div class="pp-sec"><h4>Odznaki <span class="dim">${got.length} / ${p.achievements.length}${p.achSummary ? ` · ${p.achSummary.points} pkt` : ''}</span></h4>
+        ${badgeRow(p.achievements, p.achSummary?.badge) || '<div class="dim">Jeszcze bez odznak.</div>'}</div>
       ${p.me ? '<div class="pp-sec"><a class="btn btn-sm" href="#/stats">Moje pełne statystyki</a> <a class="btn btn-sm" href="#/achievements">Wszystkie osiągnięcia</a></div>' : ''}
     </div>`;
   }
@@ -384,5 +597,5 @@ const Social = (() => {
   }
 
   void onLeave;
-  return { openBell, setUnread, chat, badges, profileModal, avatarModal };
+  return { openBell, setUnread, chat, badges, profileModal, avatarModal, achUnlocked, confetti, homeAch };
 })();
