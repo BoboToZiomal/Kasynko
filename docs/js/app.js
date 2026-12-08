@@ -24,6 +24,7 @@ const App = (() => {
     history: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'),
     user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>'),
     shield: svg('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>'),
+    book: svg('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 8h7M9 11.5h5"/>'),
     heart: svg('<path d="M12 20s-8-4.5-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15.5 12 20 12 20z"/>'),
     wallet: svg('<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M7 6V4h10v2"/><circle cx="16.5" cy="14.5" r="1.3" fill="currentColor"/>'),
     search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
@@ -871,6 +872,7 @@ const App = (() => {
           ${u.isAdmin ? link('admin', 'shield', 'Panel admina') : ''}` : ''}
       </nav>
       <nav class="side-group">
+        <a class="side-link" href="poradniki/">${I.book}<span>Poradniki</span></a>
         ${link('fair', 'shield', 'Uczciwość')}
         <a class="side-link" href="#" id="resp-link">${I.heart}<span>Graj odpowiedzialnie</span></a>
       </nav>
@@ -1006,6 +1008,20 @@ const App = (() => {
       big: 'BONUS<br>CO 1H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #0e0830 100%)' },
     { tag: '#BLACKJACK', title: 'Pokonaj krupiera — blackjack płaci 3 do 2', cta: 'Usiądź przy stole', href: '#/blackjack',
       big: '21', bg: 'radial-gradient(circle at 72% 45%, #1fbf75 0%, #0b6b45 35%, #0b2f3a 65%, #0e0830 100%)' },
+    { tag: '#PORADNIKI', title: 'Naucz się zasad, szans i strategii — poradniki do każdej gry', cta: 'Czytaj poradniki', href: 'poradniki/',
+      big: '35:1<br>21', bg: 'radial-gradient(circle at 72% 45%, #3b82f6 0%, #4c1d95 36%, #1e1240 66%, #0e0830 100%)' },
+  ];
+
+  // Poradniki (osobne strony HTML w docs/poradniki) – kafelki na stronie głównej.
+  const GUIDES = [
+    ['ruletka', 'Ruletka', 'Zakłady, wypłaty i szanse', '35:1', '#e0213f, #7c0f2c, #16301f'],
+    ['blackjack', 'Blackjack', 'Strategia podstawowa w tabelach', '21', '#1fbf75, #0b6b45, #0b2f3a'],
+    ['poker-texas-holdem', 'Poker', 'Układy, outy i turniej', 'A♠ K♠', '#3b82f6, #4c1d95, #1e1240'],
+    ['crash', 'Crash', 'Kiedy wypłacić', '×2,00', '#ff7a1a, #b5179e, #3a0b4e'],
+    ['kosci', 'Kości', 'Szansa a mnożnik', '99/x', '#22d3ee, #0e7490, #12324a'],
+    ['miny-i-wieza', 'Miny i Wieża', 'Mnożniki i szanse', '5×5', '#f6c544, #b45309, #3b1d0b'],
+    ['plinko', 'Plinko', 'Rozkład kulek i ryzyko', 'C(n,k)', '#ec4899, #9d174d, #3a0b2e'],
+    ['automaty-rtp', 'Automaty', 'RTP i zmienność', '96%', '#a855f7, #6b21a8, #2a0b3a'],
   ];
 
   function homeView(view) {
@@ -1062,6 +1078,13 @@ const App = (() => {
       <section class="section">
         <div class="section-head"><h2>${I.roulette}Ostatnie numery ruletki</h2></div>
         <div class="card"><div class="last-nums" id="home-nums" style="max-width:none"><span class="muted">Brak spinów — zakręć jako pierwszy!</span></div></div>
+      </section>
+      <section class="section">
+        <div class="section-head"><h2>${I.book}Poradniki</h2><a class="section-more" href="poradniki/">Wszystkie poradniki ›</a></div>
+        <div class="guide-grid">${GUIDES.map(([f, t, d, big, c]) => {
+          const [a, b, e] = c.split(', ');
+          return `<a class="guide-tile" href="poradniki/${f}.html" style="--g-bg:radial-gradient(circle at 70% 40%, ${a} 0%, ${b} 40%, ${e} 75%, #0e0818 100%)">
+            <span class="g-art">${big}</span><b>${t}</b><small>${d}</small></a>`; }).join('')}</div>
       </section>
       ${window.Ads?.slot('section') || ''}`;
     window.Ads?.fill(view);
