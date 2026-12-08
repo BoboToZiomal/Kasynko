@@ -54,33 +54,138 @@
   }
 
   // ═════════════════════════ RULETKA NA ŻYWO ═════════════════════════
-  /** Koło ruletki w 3D (CSS 3D): blat z canvasa, drewniana obudowa z grubością, kulka jako kula i ruchoma kamera,
-      która krąży nad kołem, a gdy kulka zwalnia – najeżdża na kieszeń. */
+  /** Koło ruletki w 3D (CSS 3D): prawdziwa misa – wysoki drewniany tor kulki, pochyły zjazd z odbijaczami,
+      wirnik z polami numerów, zagłębione kieszenie z przegródkami i stożek z krzyżakiem pośrodku.
+      Kulka toczy się po torze, zjeżdża w dół i wpada do kieszeni; kamera krąży i najeżdża na nią. */
   function wheel3d(root, wheel) {
     const vw = $('#lr-wheelview', root), views = $('#lr-views', root), boardView = $('#lr-boardview', root);
-    const world = $('#w3-world', root), ballEl = $('#w3-ball', root), rim = $('#w3-rim', root), lip = $('#w3-lip', root);
+    const world = $('#w3-world', root), ballEl = $('#w3-ball', root), shadowEl = $('#w3-shadow', root);
+    const statG = $('#w3-static', root), rotor = $('#w3-rotor', root), table = $('#w3-table', root);
     const reveal = $('#w3-reveal', root), caption = $('#w3-caption', root);
-    const N = 72;
+    const N = 72, P = 37, SEG = 360 / P;
+    // wysokości i promienie (ułamki promienia koła): tor u góry, zjazd, pola numerów, dno kieszeni, stożek
+    const ZT = 0.16, ZR = 0.03, ZP = -0.055, ZF = 0.005, ZC = 0.14, ZTAB = -0.13;
+    const R_TR = 0.84, R_RING = 0.8, R_PK = 0.69, R_IN = 0.56, R_TOP = 0.12, R_BALL = 0.037;
     const ease = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
     const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-    let D = 0, on = false, raf = 0, alive = true, t0 = 0, offAt = 0, last = 0, landed = false;
+    const light = (a) => 0.38 + 0.62 * (0.5 - 0.5 * Math.cos(((a - 25) * Math.PI) / 180));   // światło z przodu, z lewej
+    /** Wysokość powierzchni misy w odległości r od środka (tor → zjazd → pola → kieszeń). */
+    const zSurf = (r) => (r >= R_TR ? ZT : r >= R_RING ? ZR + ((ZT - ZR) * (r - R_RING)) / (R_TR - R_RING)
+      : ZR + (ZP - ZR) * smooth(R_PK + 0.012, R_PK - 0.02, r));
+    let D = 0, Rr = 0, on = false, raf = 0, alive = true, t0 = 0, offAt = 0, last = 0, landed = false;
     const cam = { tilt: 12, yaw: -75, zoom: 0.45, fx: 0, fy: 0, ty: -40 };
-    const BASE = { tilt: 50, yaw: -14, zoom: 1, ty: 0 };
+    const BASE = { tilt: 54, yaw: -14, zoom: 1, ty: 0 };
+
+    /** Pierścień z N paneli: górna krawędź na (r1, z1), dolna na (r2, z2) – ściana, stożek albo pochylnia. */
+    function ring(cls, n, r1, z1, r2, z2, style = () => '', off = 0) {
+      const L = Math.hypot(r1 - r2, z2 - z1) * Rr;
+      const th = (Math.atan2(z2 - z1, r1 - r2) * 180) / Math.PI;
+      const w1 = (2 * Math.PI * r1 * Rr) / n + 1.2, w2 = (2 * Math.PI * r2 * Rr) / n + 1.2, w = Math.max(w1, w2);
+      const clip = Math.abs(w1 - w2) > 0.6 ? `clip-path:polygon(${((w - w1) / 2).toFixed(2)}px 0,${((w + w1) / 2).toFixed(2)}px 0,${((w + w2) / 2).toFixed(2)}px 100%,${((w - w2) / 2).toFixed(2)}px 100%);` : '';
+      return Array.from({ length: n }, (_, i) => {
+        const a = (i * 360) / n + off;
+        return `<i class="${cls}" style="width:${w.toFixed(2)}px;height:${L.toFixed(2)}px;margin-left:${(-w / 2).toFixed(2)}px;${clip}transform:rotateZ(${a}deg) translate3d(0,${(-r1 * Rr).toFixed(2)}px,${(z1 * Rr).toFixed(2)}px) rotateX(${th.toFixed(2)}deg);${style(i, a)}"></i>`;
+      }).join('');
+    }
+    /** Płaski pierścień z canvasa na wysokości z. */
+    function disc(cls, z, draw) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const S = Math.min(2048, Math.round(D * dpr * 1.5)), R = S / 2;
+      const c = document.createElement('canvas');
+      c.width = c.height = S;
+      const g = c.getContext('2d');
+      g.translate(R, R);
+      draw(g, R);
+      c.className = cls;
+      c.style.cssText = `width:${D}px;height:${D}px;margin:${-D / 2}px 0 0 ${-D / 2}px;transform:translateZ(${(z * Rr).toFixed(2)}px)`;
+      return c;
+    }
+    const annulus = (g, R, r1, r2) => { g.beginPath(); g.arc(0, 0, R * r1, 0, Math.PI * 2); g.arc(0, 0, R * r2, 0, Math.PI * 2, true); };
 
     function build() {
       const w = views.clientWidth || 600, h = Math.max(views.clientHeight, 320);
-      const d = Math.round(Math.max(220, Math.min(w * 0.78, h * 1.15, 480)));
+      const d = Math.round(Math.max(220, Math.min(w * 0.78, h * 1.12, 480)));
       if (d === D) return;
-      D = d;
+      D = d; Rr = D / 2;
       world.style.setProperty('--d', `${D}px`);
-      const pw = (Math.PI * D) / N + 1.5;
-      const panels = (cls, rot) => Array.from({ length: N }, (_, i) => {
-        const a = (i * 360) / N;
-        const light = 0.32 + 0.68 * (0.5 - 0.5 * Math.cos(((a - 20) * Math.PI) / 180));   // światło z przodu, z lewej
-        return `<i class="${cls}" style="width:${pw}px;margin-left:${-pw / 2}px;transform:rotateZ(${a}deg) translateY(${-D / 2}px) rotateX(${rot}deg);filter:brightness(${light.toFixed(2)})"></i>`;
-      }).join('');
-      rim.innerHTML = panels('w3-wall', -90);
-      lip.innerHTML = panels('w3-lipp', 90);
+      table.style.transform = `translateZ(${(ZTAB * Rr).toFixed(1)}px)`;
+      const colOf = (i) => { const n = G.WHEEL[i]; return n === 0 ? 'green' : App.colorOf(n); };
+      const BAND = { green: '#16a35c', red: '#d81f45', black: '#1d242b' }, PK = { green: '#0b6e3c', red: '#8f0f29', black: '#0d1115' };
+
+      // ── część nieruchoma ──
+      statG.innerHTML = [
+        ring('w3-wall', N, 1, ZT, 1, ZTAB, (i, a) => `filter:brightness(${light(a).toFixed(2)})`),                    // zewnętrzna ściana obudowy
+        ring('w3-lipp', N, 1, ZT, 1, ZT + 0.035, (i, a) => `filter:brightness(${(0.55 + 0.45 * light(a + 180)).toFixed(2)})`),   // kant obudowy
+        ring('w3-apron', N, R_TR, ZT, R_RING, ZR, (i, a) => `filter:brightness(${(0.45 + 0.55 * light(a + 180)).toFixed(2)})`),   // zjazd z toru do wirnika
+        ring('w3-inner', P, R_IN, ZP, R_IN, ZF, (i, a) => `filter:brightness(${(0.5 + 0.5 * light(a + 180)).toFixed(2)})`),     // wewnętrzna ścianka kieszeni
+        ring('w3-cone', 48, R_IN, ZF, R_TOP, ZC, (i, a) => `filter:brightness(${light(a).toFixed(2)})`),                       // stożek
+        // odbijacze (romby) na zjeździe
+        Array.from({ length: 8 }, (_, k) => {
+          const a = k * 45 + 22.5, th = (Math.atan2(ZR - ZT, R_TR - R_RING) * 180) / Math.PI, L = Math.hypot(R_TR - R_RING, ZT - ZR) * Rr;
+          return `<b class="w3-dia" style="width:${(0.05 * Rr).toFixed(1)}px;height:${(0.08 * Rr).toFixed(1)}px;margin-left:${(-0.025 * Rr).toFixed(1)}px;transform:rotateZ(${a}deg) translate3d(0,${(-R_TR * Rr).toFixed(1)}px,${(ZT * Rr).toFixed(1)}px) rotateX(${th.toFixed(1)}deg) translate3d(0,${(L * 0.3).toFixed(1)}px,1.5px)"></b>`;
+        }).join(''),
+        `<b class="w3-spindle" id="w3-spindle"></b>`,
+      ].join('');
+      statG.prepend(disc('w3-flat', ZT, (g, R) => {                                                                     // obudowa i tor kulki
+        let gr = g.createRadialGradient(0, 0, R * 0.92, 0, 0, R);
+        gr.addColorStop(0, '#5a3418'); gr.addColorStop(0.55, '#9a6230'); gr.addColorStop(1, '#3a1e0a');
+        g.fillStyle = gr; annulus(g, R, 1, 0.93); g.fill();
+        gr = g.createRadialGradient(0, 0, R * R_TR, 0, 0, R * 0.93);
+        gr.addColorStop(0, '#1a100a'); gr.addColorStop(0.5, '#4e301b'); gr.addColorStop(1, '#24150b');
+        g.fillStyle = gr; annulus(g, R, 0.93, R_TR); g.fill();
+        g.strokeStyle = '#d6b05a'; g.lineWidth = R * 0.012; g.beginPath(); g.arc(0, 0, R * 0.93, 0, Math.PI * 2); g.stroke();
+        gr = g.createLinearGradient(-R, -R, R, R);                                                                     // odblask lakieru
+        gr.addColorStop(0, 'rgba(255,255,255,.16)'); gr.addColorStop(0.5, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(0,0,0,.25)');
+        g.fillStyle = gr; annulus(g, R, 1, R_TR); g.fill();
+      }));
+      const top = disc('w3-flat', ZC, (g, R) => {                                                                        // czubek stożka
+        const gr = g.createRadialGradient(-R * 0.04, -R * 0.05, R * 0.01, 0, 0, R * R_TOP);
+        gr.addColorStop(0, '#fff1b8'); gr.addColorStop(0.6, '#d8a845'); gr.addColorStop(1, '#8a5f1c');
+        g.fillStyle = gr; g.beginPath(); g.arc(0, 0, R * (R_TOP + 0.004), 0, Math.PI * 2); g.fill();
+      });
+      statG.appendChild(top);
+
+      // ── wirnik (obraca się) ──
+      rotor.innerHTML = [
+        ring('w3-pwall', P, R_PK, ZR, R_PK, ZP, (i) => `background:linear-gradient(180deg,${BAND[colOf(i)]},${PK[colOf(i)]} 60%,#05080a)`, 0),   // ścianka kieszeni pod polem numeru
+        // przegródki między kieszeniami
+        Array.from({ length: P }, (_, i) => `<b class="w3-fret" style="width:${((ZF - ZP) * Rr).toFixed(2)}px;height:${((R_PK - R_IN) * Rr).toFixed(2)}px;transform:rotateZ(${(i * SEG - SEG / 2).toFixed(3)}deg) translate3d(0,${(-R_PK * Rr).toFixed(2)}px,${(ZF * Rr).toFixed(2)}px) rotateY(90deg)"></b>`).join(''),
+        // krzyżak na stożku
+        Array.from({ length: 4 }, (_, k) => {
+          const r1 = 0.4, z1 = ZF + ((ZC - ZF) * (R_IN - r1)) / (R_IN - R_TOP) + 0.012;
+          const th = (Math.atan2(ZC + 0.012 - z1, r1 - R_TOP) * 180) / Math.PI, L = Math.hypot(r1 - R_TOP, ZC + 0.012 - z1) * Rr, bw = 0.035 * Rr;
+          return `<b class="w3-spoke" style="width:${bw.toFixed(1)}px;height:${L.toFixed(1)}px;margin-left:${(-bw / 2).toFixed(1)}px;transform:rotateZ(${k * 90}deg) translate3d(0,${(-r1 * Rr).toFixed(1)}px,${(z1 * Rr).toFixed(1)}px) rotateX(${th.toFixed(1)}deg)"></b>
+            <b class="w3-knob" style="width:${(0.075 * Rr).toFixed(1)}px;height:${(0.075 * Rr).toFixed(1)}px;margin:${(-0.0375 * Rr).toFixed(1)}px 0 0 ${(-0.0375 * Rr).toFixed(1)}px;transform:rotateZ(${k * 90}deg) translate3d(0,${(-r1 * Rr).toFixed(1)}px,${(z1 * Rr + 1).toFixed(1)}px) rotateX(${th.toFixed(1)}deg)"></b>`;
+        }).join(''),
+      ].join('');
+      rotor.prepend(disc('w3-flat', ZP, (g, R) => {                                                                     // dno kieszeni
+        G.WHEEL.forEach((n, i) => {
+          const a0 = -Math.PI / 2 + ((i - 0.5) * 2 * Math.PI) / P, a1 = a0 + (2 * Math.PI) / P;
+          g.fillStyle = PK[colOf(i)];
+          g.beginPath(); g.arc(0, 0, R * (R_PK + 0.01), a0, a1); g.arc(0, 0, R * (R_IN - 0.01), a1, a0, true); g.closePath(); g.fill();
+        });
+        const gr = g.createRadialGradient(0, 0, R * R_IN, 0, 0, R * R_PK);                                            // cień przy ściankach
+        gr.addColorStop(0, 'rgba(0,0,0,.45)'); gr.addColorStop(0.35, 'rgba(0,0,0,0)'); gr.addColorStop(0.7, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.55)');
+        g.fillStyle = gr; annulus(g, R, R_PK + 0.01, R_IN - 0.01); g.fill();
+      }));
+      rotor.appendChild(disc('w3-flat', ZR, (g, R) => {                                                                  // pola z numerami
+        G.WHEEL.forEach((n, i) => {
+          const a0 = -Math.PI / 2 + ((i - 0.5) * 2 * Math.PI) / P, a1 = a0 + (2 * Math.PI) / P;
+          g.fillStyle = BAND[colOf(i)];
+          g.beginPath(); g.arc(0, 0, R * R_RING, a0, a1); g.arc(0, 0, R * R_PK, a1, a0, true); g.closePath(); g.fill();
+          g.save(); g.rotate(a0 + Math.PI / P + Math.PI / 2);
+          g.fillStyle = '#fff'; g.font = `700 ${Math.round(R * 0.068)}px Rubik, Arial, sans-serif`;
+          g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText(String(n), 0, -R * ((R_RING + R_PK) / 2));
+          g.restore();
+          g.strokeStyle = '#e2bf68'; g.lineWidth = R * 0.006;
+          const cs = Math.cos(a0), sn = Math.sin(a0);
+          g.beginPath(); g.moveTo(cs * R * R_PK, sn * R * R_PK); g.lineTo(cs * R * R_RING, sn * R * R_RING); g.stroke();
+        });
+        g.strokeStyle = '#e2bf68'; g.lineWidth = R * 0.012;
+        g.beginPath(); g.arc(0, 0, R * (R_PK + 0.004), 0, Math.PI * 2); g.stroke();
+        g.lineWidth = R * 0.008; g.beginPath(); g.arc(0, 0, R * (R_RING - 0.004), 0, Math.PI * 2); g.stroke();
+      }));
     }
 
     function frame(now) {
@@ -108,10 +213,16 @@
       const k = t < 1100 && !offAt ? 1 : 1 - Math.exp(-dt * 5);   // wygładzanie – drgania kulki nie trzęsą kamerą
       for (const key of Object.keys(target)) cam[key] += (target[key] - cam[key]) * (key === 'fx' || key === 'fy' || key === 'zoom' ? k : 1);
       world.style.transform = `translateY(${cam.ty}px) rotateX(${cam.tilt}deg) rotateZ(${cam.yaw}deg) scale3d(${cam.zoom},${cam.zoom},${cam.zoom}) translate3d(${-cam.fx}px,${-cam.fy}px,0)`;
+      rotor.style.transform = `rotateZ(${wheel.angle()}rad)`;
+      const bill = `rotateZ(${-cam.yaw}deg) rotateX(${-cam.tilt}deg)`;   // zwrócone do kamery
+      const sp = $('#w3-spindle', statG), ss = 0.075 * Rr;
+      if (sp) sp.style.cssText = `width:${ss}px;height:${ss}px;margin:${-ss / 2}px 0 0 ${-ss / 2}px;transform:translate3d(0,0,${(ZC * Rr + ss * 0.42).toFixed(1)}px) ${bill}`;
       if (b) {
-        const r = b.size * D;                            // średnica kulki
-        ballEl.style.cssText = `width:${r}px;height:${r}px;margin:${-r / 2}px 0 0 ${-r / 2}px;opacity:1;transform:translate3d(${b.x * (D / 2)}px,${b.y * (D / 2)}px,${r * 0.55}px) rotateZ(${-cam.yaw}deg) rotateX(${-cam.tilt}deg)`;
-      } else ballEl.style.opacity = 0;
+        const d = R_BALL * D, z = zSurf(b.r) * Rr;      // średnica kulki, wysokość podłoża pod nią
+        const x = b.x * Rr, y = b.y * Rr;
+        ballEl.style.cssText = `width:${d}px;height:${d}px;margin:${-d / 2}px 0 0 ${-d / 2}px;opacity:1;transform:translate3d(${x}px,${y}px,${z + d * 0.53}px) ${bill}`;
+        shadowEl.style.cssText = `width:${d * 1.3}px;height:${d * 1.3}px;margin:${-d * 0.65}px 0 0 ${-d * 0.65}px;opacity:1;transform:translate3d(${x + d * 0.18}px,${y + d * 0.22}px,${z + 0.6}px)`;
+      } else { ballEl.style.opacity = 0; shadowEl.style.opacity = 0; }
       raf = requestAnimationFrame(frame);
     }
     function stop() {
@@ -134,7 +245,6 @@
         vw.classList.add('on');
         reveal.className = 'w3-reveal'; reveal.innerHTML = '';
         caption.classList.add('on');
-        wheel.pause(false);
         t0 = performance.now() + 450; last = 0;            // kamera rusza, gdy plansza już odjeżdża
         cancelAnimationFrame(raf);
         raf = requestAnimationFrame(frame);
@@ -228,11 +338,12 @@
             </div>
             <div class="lr-wheelview" id="lr-wheelview" aria-hidden="true">
               <div class="w3-scene"><div class="w3-world" id="w3-world">
-                <div class="w3-table"></div>
-                <div class="w3-rim" id="w3-rim"></div>
-                <div class="wheel-wrap w3-disc" id="wheel-wrap"><canvas id="wheel"></canvas></div>
-                <div class="w3-lip" id="w3-lip"></div>
+                <div class="w3-table" id="w3-table"></div>
+                <div class="w3-g" id="w3-static"></div>
+                <div class="w3-g" id="w3-rotor"></div>
+                <div class="w3-shadow" id="w3-shadow"></div>
                 <div class="w3-ball" id="w3-ball"></div>
+                <div class="wheel-wrap w3-disc" id="wheel-wrap"><canvas id="wheel"></canvas></div>
               </div></div>
               <div class="w3-caption" id="w3-caption">Kręcimy…</div>
               <div class="w3-reveal" id="w3-reveal"></div>
@@ -242,7 +353,7 @@
       </div>
       ${G.gameFooter('Ruletka na żywo', 'live_roulette', ' (łącznie w rundzie)')}`;
 
-    const wheel = G.createWheel($('#wheel'), $('#wheel-wrap'), { ball3d: true, res: 1.7 });
+    const wheel = G.createWheel($('#wheel'), $('#wheel-wrap'), { ball3d: true });
     let alive = true;
     const view3d = wheel3d(view, wheel);
     onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); });
@@ -313,7 +424,6 @@
         pct = Math.max(0, Math.min(100, (left / (st.cycleMs - st.betMs - st.spinMs)) * 100));
       }
       $('#lr-status .ls-text').innerHTML = text;
-      $('#lr-boardview')?.classList.toggle('closing', st.phase === 'betting' && bettingLeft() < 4000);
       $('#lr-bar').style.width = pct + '%';
       $('#lr-status').className = `live-status ${st.phase}`;
     }
