@@ -60,7 +60,7 @@
       i wpada do kieszeni; kamera krąży i najeżdża na nią. Elementy rysujemy od najniższych do najwyższych
       (misa oglądana z góry), więc bliższe, wyższe części zasłaniają kieszenie tak jak w prawdziwym kole. */
   function wheel3d(root, wheel) {
-    const vw = $('#lr-wheelview', root), views = $('#lr-views', root), boardView = $('#lr-boardview', root);
+    const vw = $('#lr-wheelview', root), boardView = $('#lr-boardview', root);
     const cv = $('#w3-cv', root);
     const gl3 = Wheel3D.createRenderer(cv);                 // WebGL: prawdziwa bryła z buforem głębi
     const ctx = gl3 ? null : cv.getContext('2d');           // bez WebGL – zastępczy rysunek na canvasie 2D
@@ -83,9 +83,10 @@
       band: { green: hex('#16a35c'), red: hex('#d81f45'), black: hex('#1d242b') },
       pk: { green: hex('#0b6e3c'), red: hex('#8f0f29'), black: hex('#0e1216') },
     };
-    let W = 0, H = 0, dpr = 1, on = false, raf = 0, alive = true, t0 = 0, offAt = 0, last = 0, landed = false;
-    const cam = { tilt: 12, yaw: -75, zoom: 0.45, fx: 0, fy: 0, ty: -40 };
+    let W = 0, H = 0, dpr = 1, on = false, raf = 0, alive = true, visible = true, last = 0, landed = false, orbit = 0;
     const BASE = { tilt: 52, yaw: -14, zoom: 1, ty: 0 };
+    const IDLE = { tilt: 46, zoom: 0.96 };              // koło między rundami: całe w kadrze, wirnik się kręci
+    const cam = { tilt: IDLE.tilt, yaw: BASE.yaw, zoom: IDLE.zoom, fx: 0, fy: 0, ty: 0 };
 
     // ── siatka (w jednostkach promienia koła; x w prawo, y w dół, z w górę) ──
     const at = (a, r, z) => [Math.sin(a) * r, -Math.cos(a) * r, z];
@@ -145,7 +146,7 @@
     const ballKeyAt = (k) => { let i = 0; while (i < polys.length && polys[i].key <= k) i++; return i; };
 
     function size() {
-      const w = views.clientWidth || 600, h = Math.max(views.clientHeight, 320);
+      const w = vw.clientWidth || 600, h = Math.max(vw.clientHeight, 200);
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       if (w === W && h === H) return;
       W = w; H = h;
@@ -154,33 +155,30 @@
     }
 
     function frame(now) {
-      if (!alive) return;
+      raf = 0;
+      if (!alive || !visible) return;
       const dt = Math.min(0.05, (now - (last || now)) / 1000);
       last = now;
-      const t = now - t0;
-      const b = wheel.ball(now), p = wheel.progress(now);
-      const Dd = Math.round(Math.max(220, Math.min(W * 0.78, H * 1.12, 480))), Rr = Dd / 2;
-      // cel kamery: wjazd (pierwsza sekunda), powolne krążenie, a przy wpadaniu kulki do kieszeni – najazd na nią
-      const intro = ease(t / 1100);
-      const w = landed ? 1 : wheel.focus(now);
+      const b = wheel.ball(now), p = on ? wheel.progress(now) || 0 : 0;
+      const Dd = Math.round(Math.max(200, Math.min(W * 0.78, H * 1.12, 480))), Rr = Dd / 2;
+      // między rundami: spokojny widok całego koła; w czasie kręcenia kamera powoli krąży,
+      // a gdy kulka schodzi z toru i wpada do kieszeni – najeżdża na nią
+      const w = on ? (landed ? 1 : wheel.focus(now)) : 0;
+      if (on) orbit += dt * 3.5;
       const target = {
-        tilt: 12 + (BASE.tilt - 12) * intro + w * 6,
-        yaw: -75 + (BASE.yaw + 75) * intro + Math.max(0, t - 1100) * 0.0035,
-        zoom: 0.45 + (BASE.zoom - 0.45) * intro + (p || 0) * 0.08 + w * 0.85 * Math.min(1, Dd / 420),
-        ty: -40 * (1 - intro),
+        tilt: on ? BASE.tilt + w * 6 : IDLE.tilt,
+        yaw: BASE.yaw + orbit,
+        zoom: on ? BASE.zoom + p * 0.08 + w * 0.85 * Math.min(1, Dd / 420) : IDLE.zoom,
+        ty: 0,
         fx: b ? b.x * w : 0,
         fy: b ? b.y * w : 0,
       };
-      if (offAt) {                                       // wyjazd: oddalenie i zanik
-        const o = ease((now - offAt) / 650);
-        target.zoom = cam.zoom * (1 - o) + 0.5 * o; target.tilt = cam.tilt * (1 - o) + 18 * o;
-        if (now - offAt > 700) { stop(); return; }
-      }
-      const k = t < 1100 && !offAt ? 1 : 1 - Math.exp(-dt * 5);   // wygładzanie – drgania kulki nie trzęsą kamerą
-      for (const key of Object.keys(target)) cam[key] += (target[key] - cam[key]) * (key === 'fx' || key === 'fy' || key === 'zoom' ? k : 1);
+      const k = 1 - Math.exp(-dt * (on ? 5 : 2.2));   // wygładzanie – drgania kulki nie trzęsą kamerą, powrót jest łagodny
+      for (const key of Object.keys(target)) cam[key] += (target[key] - cam[key]) * k;
       draw(b, Rr);
       raf = requestAnimationFrame(frame);
     }
+    const run = () => { if (!raf && alive && visible) { last = 0; raf = requestAnimationFrame(frame); } };
 
     function draw(b, Rr) {
       const yaw = (cam.yaw * Math.PI) / 180, tl = (cam.tilt * Math.PI) / 180;
@@ -307,27 +305,24 @@
       }
     }
 
-    function stop() {
-      cancelAnimationFrame(raf); raf = 0; offAt = 0;
-    }
-    const ro = new ResizeObserver(() => { if (on) size(); });
-    ro.observe(views);
+    const ro = new ResizeObserver(() => { size(); if (!raf && alive && visible) draw(wheel.ball(), Math.round(Math.max(200, Math.min(W * 0.78, H * 1.12, 480))) / 2); });
+    ro.observe(vw);
+    // koło poza ekranem nie zużywa procesora
+    const io = new IntersectionObserver((es) => { visible = es[es.length - 1].isIntersecting; run(); });
+    io.observe(vw);
+    size(); run();
 
     return {
-      /** Zamknięcie zakładów: baner, plansza odjeżdża w głąb, wjeżdża koło. */
+      /** Zamknięcie zakładów: baner, plansza przygasa, kamera zbliża się do koła. */
       show() {
         if (on) return;
-        on = true; landed = false; offAt = 0;
+        on = true; landed = false;
         size();
-        Object.assign(cam, { tilt: 12, yaw: -75, zoom: 0.45, fx: 0, fy: 0, ty: -40 });
-        boardView.classList.add('away');
-        views.classList.remove('banner'); void views.offsetWidth; views.classList.add('banner');
-        vw.classList.add('on');
+        boardView.classList.add('closed');
+        vw.classList.remove('banner'); void vw.offsetWidth; vw.classList.add('banner');
         reveal.className = 'w3-reveal'; reveal.innerHTML = '';
         caption.classList.add('on');
-        t0 = performance.now() + 450; last = 0;            // kamera rusza, gdy plansza już odjeżdża
-        cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(frame);
+        run();
         Sound.play('whoosh');
       },
       /** Kulka w kieszeni: duży numer na ekranie. */
@@ -340,18 +335,16 @@
         reveal.innerHTML = `<div class="w3-num ${col}"><b>${n}</b></div><div class="w3-lbl">${lbl}</div>`;
         reveal.className = 'w3-reveal on';
       },
-      /** Powrót na planszę. */
+      /** Koniec rundy: numer znika, kamera wraca do widoku całego koła. */
       hide() {
+        boardView.classList.remove('closed');
         if (!on) return;
-        on = false;
-        vw.classList.remove('on');
-        views.classList.remove('banner');
-        boardView.classList.remove('away');
+        on = false; landed = false;
+        vw.classList.remove('banner');
         caption.classList.remove('on');
-        offAt = performance.now();
-        if (!raf) stop();
+        reveal.className = 'w3-reveal'; reveal.innerHTML = '';
       },
-      destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); },
+      destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); },
     };
   }
 
@@ -409,17 +402,17 @@
             <div class="lr-last"><span class="label">Ostatnie numery</span><div class="last-nums" id="r-last"><span class="muted">Brak</span></div></div>
             <div class="muted lr-players" id="lr-players"></div>
           </div>
-          <div class="lr-views" id="lr-views">
+          <div class="lr-wheelview" id="lr-wheelview" aria-hidden="true">
+            <div class="w3-scene"><canvas id="w3-cv"></canvas></div>
             <div class="lr-banner" id="lr-banner">Zakłady zamknięte</div>
+            <div class="w3-caption" id="w3-caption">Kręcimy…</div>
+            <div class="w3-reveal" id="w3-reveal"></div>
+          </div>
+          <div class="lr-views" id="lr-views">
             <div class="lr-boardview" id="lr-boardview">
               <div class="board-scroll"><div class="board" id="board">${G.boardHtml()}</div></div>
               <p class="board-hint dim"><span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span></p>
               <div class="chip-legend"><span><i class="lg mine"></i>Twoje żetony</span><span><i class="lg other"></i>Żetony innych graczy</span></div>
-            </div>
-            <div class="lr-wheelview" id="lr-wheelview" aria-hidden="true">
-              <div class="w3-scene"><canvas id="w3-cv"></canvas></div>
-              <div class="w3-caption" id="w3-caption">Kręcimy…</div>
-              <div class="w3-reveal" id="w3-reveal"></div>
             </div>
           </div>
         </div>
@@ -431,6 +424,7 @@
     const view3d = wheel3d(view, wheel);
     onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); });
     const board = $('#board'), stage = $('#lr-stage');
+    let restSet = false;
     let st = null, preparedRound = null, spunRound = null, landedRound = null, poppedRound = null, backRound = null, histKey = '';
     const pending = new Map();
     const chipStack = new Map();          // pole → kolejne żetony położone w tej rundzie (do zdejmowania prawym przyciskiem)
@@ -557,9 +551,11 @@
       syncUser(r.user);
       if (prevRound !== undefined && prevRound !== st.roundId) { $$('.win, .lose', board).forEach((c) => c.classList.remove('win', 'lose')); chipStack.clear(); view3d.hide(); }
       drawBoard(); drawStatus(); drawResults();
+      // pierwsze wejście: kulka leży w kieszeni ostatniego wylosowanego numeru
+      if (!restSet) { restSet = true; if (st.history?.length) wheel.setRest(Number(st.history[0])); }
       // w czasie zakładów fizyka kulki liczy w tle rzuty pasujące do długości kręcenia
       if (st.phase === 'betting' && preparedRound !== st.roundId) { preparedRound = st.roundId; wheel.prepare((st.spinMs - 300) / 1000); }
-      // zamknięcie zakładów: plansza odjeżdża, wjeżdża koło 3D; kulka ląduje na koniec fazy kręcenia
+      // zamknięcie zakładów: kamera najeżdża na koło 3D, plansza przygasa; kulka ląduje na koniec fazy kręcenia
       if (st.phase !== 'betting' && st.number !== null && spunRound !== st.roundId) {
         spunRound = st.roundId;
         const rid = st.roundId;
