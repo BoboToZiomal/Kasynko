@@ -26,6 +26,30 @@
         <text y="4.5" font-size="11" font-weight="900" text-anchor="middle" fill="#6a3a00" font-family="Arial">×10</text></g></g></svg>`;
   }
 
+  /** Awatar gracza: inicjał na kolorowym kółku (kolor z nicku), bot – diabełek. Pierścień odlicza czas ruchu. */
+  const AVA = ['#e3264f', '#1475e1', '#13a05a', '#8c3cf0', '#f07a12', '#0fb5ae', '#c99a10', '#d94fa8'];
+  const hashStr = (v) => [...String(v)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const IMP = '<svg viewBox="0 0 24 24" class="sp-imp"><path d="M4 2.5c.3 3 1.6 4.8 3.6 5.6M20 2.5c-.3 3-1.6 4.8-3.6 5.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'
+    + '<circle cx="12" cy="14" r="7.5" fill="currentColor"/><path d="M8.6 12.6l2 .9M15.4 12.6l-2 .9" stroke="#2a0008" stroke-width="1.6" stroke-linecap="round"/>'
+    + '<path d="M9.5 16.6q2.5 1.8 5 0" fill="none" stroke="#2a0008" stroke-width="1.4" stroke-linecap="round"/></svg>';
+  const RING = 125.66;                                  // obwód pierścienia (r = 20)
+  const avatar = (s) => `<div class="sp-ava${s.bot ? ' bot' : ''}" style="--ac:${s.bot ? '#4a0d18' : AVA[hashStr(s.name) % AVA.length]}">
+    ${s.bot ? IMP : `<span>${esc((s.name || '?').trim().charAt(0).toUpperCase())}</span>`}<svg class="sp-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20"/></svg></div>`;
+  /** Kupka żetonów w puli: liczba i wysokość słupków rośnie z kwotą. */
+  function pileHtml(v, bb) {
+    const k = v <= 0 ? 3 : Math.min(13, Math.max(2, Math.round(Math.log2(1 + v / Math.max(1, bb)) * 2.4)));
+    const cols = [0, 0, 0];
+    for (let i = 0; i < k; i++) cols[[1, 0, 2][i % 3]]++;
+    return cols.filter(Boolean).map((n) => `<span class="sp-coins">${'<i></i>'.repeat(n)}</span>`).join('');
+  }
+  /** Napis w dymku po ruchu gracza (ja – pierwsza osoba). */
+  function sayText(l, me) {
+    const v = l.amt != null ? ` ${chips(l.amt)}` : '';
+    const T = me ? { fold: 'Pas', check: 'Czekam', call: 'Sprawdzam', bet: 'Stawiam', raise: 'Podbijam do', allin: 'All-in' }
+      : { fold: 'Pas', check: 'Czeka', call: 'Sprawdza', bet: 'Stawia', raise: 'Podbija do', allin: 'All-in' };
+    return (T[l.a] || l.a) + (l.a === 'fold' || l.a === 'check' ? '' : v);
+  }
+
   /** Stosik żetonów: im większa kwota (w dużych blindach), tym wyższy. */
   const stackN = (v, bb) => (v <= bb ? 2 : v <= 4 * bb ? 3 : 4);
   const coinStack = (v, bb) => `<span class="sp-coins n${stackN(v, bb)}">${'<i></i>'.repeat(stackN(v, bb))}</span>`;
@@ -33,7 +57,7 @@
   route('spin', (view) => {
     let alive = true, busy = false, data = null, tableId = store.get('spin.table', null), mode = '';
     let clockOffset = null, raf = 0, timer = 0, spunFor = null, lastTurnKey = '', finishedSeen = null;
-    let prevT = null, doneSeen = '', dealtHand = 0, turn = { key: '', total: 1 };
+    let prevT = null, doneSeen = '', dealtHand = 0, turn = { key: '', total: 1 }, logSeen = { key: '', n: 0 };
     const shown = {};                                   // stos wyświetlany przy każdym miejscu (animowany)
     const tweens = {};
     const now = () => Date.now() + (clockOffset || 0);
@@ -184,8 +208,11 @@
         <div class="sp-cards">${cards}</div>
         <div class="sp-plate">
           ${t.button === s.seat && t.status === 'playing' ? '<span class="sp-btn" title="Rozdający">D</span>' : ''}
-          <div class="sp-name">${s.bot ? '<span class="sp-bot">BOT</span>' : ''}${esc(s.name)}</div>
-          <div class="sp-stack"><span class="sp-coin"></span><span class="sp-sv">%SV%</span><span class="sp-bb">%BB%</span></div>
+          ${avatar(s)}
+          <div class="sp-pinfo">
+            <div class="sp-name">${s.bot ? '<span class="sp-bot">BOT</span>' : ''}${esc(s.name)}</div>
+            <div class="sp-stack"><span class="sp-coin"></span><span class="sp-sv">%SV%</span><span class="sp-bb">%BB%</span></div>
+          </div>
           ${isTurn ? '<div class="sp-timer"><i></i></div>' : ''}
         </div>
         ${status ? `<div class="sp-status">${status}</div>` : ''}
@@ -236,6 +263,57 @@
       setTimeout(() => el.remove(), delay + 900);
     }
 
+    /** Środek stołu (wspólne karty) we współrzędnych ekranu. */
+    const tableMid = () => { const r = ($('#sp-board') || center).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    /** Karty spasowanego gracza odlatują zakryte na środek stołu. */
+    function muck(rects) {
+      const base = tableEl.getBoundingClientRect(), [mx, my] = tableMid();
+      rects.forEach((r, i) => {
+        const el = document.createElement('div');
+        el.className = 'pcard sm back sp-muck';
+        el.style.cssText = `left:${r.left - base.left}px;top:${r.top - base.top}px;width:${r.width}px;height:${r.height}px`;
+        tableEl.append(el);
+        const dx = mx - (r.left + r.width / 2), dy = my - (r.top + r.height / 2);
+        const an = el.animate([
+          { transform: 'translate(0,0) rotate(0deg)', opacity: 1 },
+          { transform: `translate(${dx * 0.85}px, ${dy * 0.85}px) rotate(${i ? 160 : -140}deg) scale(.7)`, opacity: 0.9, offset: 0.75 },
+          { transform: `translate(${dx}px, ${dy}px) rotate(${i ? 200 : -180}deg) scale(.55)`, opacity: 0 },
+        ], { duration: 520, delay: i * 60, easing: 'cubic-bezier(.4,.1,.4,1)', fill: 'both' });
+        an.onfinish = () => el.remove();
+        setTimeout(() => el.remove(), 1200);
+      });
+    }
+    /** Dymek z ruchem gracza obok jego tabliczki. */
+    function say(seat, l, t) {
+      const plate = $(`.sp-seat-in[data-seat="${seat}"] .sp-plate`, stage);
+      if (!plate) return;
+      $$(`.sp-say[data-seat="${seat}"]`, tableEl).forEach((e) => e.remove());
+      const base = tableEl.getBoundingClientRect(), r = plate.getBoundingClientRect(), pos = posOf(seat, t);
+      const el = document.createElement('div');
+      const kind = l.a === 'raise' || l.a === 'bet' ? 'raise' : l.a;
+      const up = pos !== 0 && base.width < 560;           // wąski stół: dymek rywala nad jego tabliczką
+      el.className = `sp-say k-${kind} ${up ? 'up' : pos === 1 ? 'right' : 'left'}`;
+      el.dataset.seat = seat;
+      el.textContent = sayText(l, t.seats.find((x) => x.seat === seat)?.me);
+      if (up) { el.style.top = `${r.top - base.top - 8}px`; el.style.left = `${r.left - base.left + r.width / 2}px`; } else {
+        el.style.top = `${r.top - base.top + r.height / 2}px`;
+        if (pos === 1) el.style.left = `${r.right - base.left + 10}px`; else el.style.right = `${base.right - r.left + 10}px`;
+      }
+      tableEl.append(el);
+      setTimeout(() => el.classList.add('out'), 1500);
+      setTimeout(() => el.remove(), 1900);
+    }
+    /** Nowe wpisy w dzienniku rozdania → dymki (bez ciemnych; przy wejściu na stół nie odtwarzamy starych). */
+    function bubbles(t) {
+      const log = t.log || [], key = `${t.id}:${t.handNo}`;
+      if (logSeen.key !== key) logSeen = { key, n: !prevT || prevT.id !== t.id ? log.length : 0 };
+      const fresh = log.slice(logSeen.n);
+      logSeen.n = log.length;
+      const last = new Map();
+      fresh.forEach((l) => { if (l.a !== 'sb' && l.a !== 'bb') last.set(l.seat, l); });
+      last.forEach((l, seat) => say(seat, l, t));
+    }
+
     function renderSeats(t) {
       const newHand = t.status === 'playing' && t.handNo && t.handNo !== dealtHand && (t.seats || []).some((s) => (s.cards || []).length);
       const used = new Set();
@@ -251,9 +329,20 @@
         } else if (prev && prevT.handNo === t.handNo && (prev.cards || []).includes('??') && (s.cards || []).length && !s.cards.includes('??')) anim = { flip: true };
         // żeton zakładu „wskakuje” tylko przy nowej/zmienionej stawce, nie przy każdym przerysowaniu miejsca
         if (s.bet > 0 && (!prev || prev.bet !== s.bet || prevT.handNo !== t.handNo)) anim = { ...anim, bet: true };
+        const folding = prev && prevT.handNo === t.handNo && !prev.folded && s.folded && !s.me;
+        const old = folding ? $$('.sp-cards .pcard', el).map((c) => c.getBoundingClientRect()) : null;
         const key = seatHtml(s, t, null);
         if (put(el, key, seatHtml(s, t, anim))) {
           el.innerHTML = fillStack(el.innerHTML, shown[s.seat] ?? s.stack, t);
+          if (anim?.deal) {                              // karty lecą ze środka stołu (offset* – bez transformacji animacji)
+            const [mx, my] = tableMid();
+            $$('.sp-deal', el).forEach((c) => {
+              const pr = c.offsetParent.getBoundingClientRect();
+              c.style.setProperty('--fx', `${mx - (pr.left + c.offsetLeft + c.offsetWidth / 2)}px`);
+              c.style.setProperty('--fy', `${my - (pr.top + c.offsetTop + c.offsetHeight / 2)}px`);
+            });
+          }
+          if (old && old.length) { muck(old); Sound.play('card'); }
         }
       });
       if (newHand) { dealtHand = t.handNo; Sound.play('card'); }
@@ -269,8 +358,8 @@
       }
       if (put(center, `board${t.id}`, `<div class="sp-mult-badge ${multCls(t.mult)}">×${t.mult} · ${amt(t.prize)}</div>
           <div class="sp-board" id="sp-board"></div>
-          <div class="sp-pot" id="sp-pot"><span class="sp-coins n3"><i></i><i></i><i></i></span><span>Pula</span><b id="sp-potv">0</b></div>
-          <div class="sp-street" id="sp-street"></div>`)) center._board = [];
+          <div class="sp-pot" id="sp-pot"><span class="sp-pile" id="sp-pile"></span><span>Pula</span><b id="sp-potv">0</b></div>
+          <div class="sp-street" id="sp-street"></div><div class="sp-banner" id="sp-banner"></div>`)) center._board = [];
       const board = t.board || [], boardEl = $('#sp-board');
       const old = center._board || [];
       const same = center._hand === t.handNo && board.length >= old.length && old.every((c, i) => c === board[i]);
@@ -292,7 +381,14 @@
       const street = (t.seats || []).reduce((a, s) => a + (t.stage === 'done' ? 0 : s.bet || 0), 0);
       const potV = t.pot - street;
       const pv = $('#sp-potv');
-      if (pv.textContent !== chips(potV)) { pv.textContent = chips(potV); $('#sp-pot').classList.remove('bump'); void pv.offsetWidth; $('#sp-pot').classList.add('bump'); }
+      if (pv.textContent !== chips(potV)) {
+        pv.textContent = chips(potV); $('#sp-pile').innerHTML = pileHtml(potV, t.bb);
+        $('#sp-pot').classList.remove('bump'); void pv.offsetWidth; $('#sp-pot').classList.add('bump');
+      }
+      // koniec rozdania: kto wygrał i jakim układem
+      const ws = t.stage === 'done' ? (t.lastHand?.seats || []).filter((x) => x.won > 0) : [];
+      const wtxt = ws.map((x) => `<div><b>${esc(t.seats.find((q) => q.seat === x.seat)?.name || '?')}</b> wygrywa <span class="sp-bw">+${chips(x.won)}</span>${x.hand ? ` · <small>${esc(x.hand)}</small>` : ''}</div>`).join('');
+      put($('#sp-banner'), `${t.handNo}:${wtxt}`, wtxt ? `<div class="sp-ban-in">${wtxt}</div>` : '');
       $('#sp-pot').classList.toggle('empty', potV <= 0);
       if (t.stage !== 'done') $('#sp-pot').classList.remove('paid');
       const sideTxt = t.stage === 'done' && t.lastHand?.pots?.length > 1 ? ` · pule ${t.lastHand.pots.map(chips).join(' + ')}` : '';
@@ -350,7 +446,14 @@
         const cell = Math.floor((-end * e + reel.clientWidth / 2) / cellW);
         if (cell !== lastCell) { lastCell = cell; if (f < 1) Sound.play('tick', 0.5); }
         if (f < 1) requestAnimationFrame(frame);
-        else { strip.children[target]?.classList.add('hit'); reel.classList.add('done'); Sound.play(t.mult >= 10 ? 'bigwin' : 'bonus'); }
+        else {
+          strip.children[target]?.classList.add('hit'); reel.classList.add('done', multCls(t.mult));
+          Sound.play(t.mult >= 10 ? 'bigwin' : 'bonus');
+          if (t.mult >= 5 && typeof Social !== 'undefined' && Social.confetti) {
+            const r = reel.getBoundingClientRect();
+            Social.confetti(r.left + r.width / 2, r.top + r.height / 2, t.mult >= 100 ? 160 : t.mult >= 10 ? 100 : 50);
+          }
+        }
       };
       requestAnimationFrame(frame);
     }
@@ -436,6 +539,7 @@
       if (prevT && prevT.id !== t.id) { Object.keys(shown).forEach((k) => delete shown[k]); dealtHand = 0; }
       renderCenter(t);
       renderSeats(t);
+      if (t.status === 'playing') bubbles(t);
       if (t.status === 'playing' || t.status === 'finished') animateChips(t, prevBets);
       else (t.seats || []).forEach((s) => (shown[s.seat] = s.stack));
       actionsHtml(t);
@@ -470,6 +574,8 @@
         const left = t.deadline - now(), f = Math.max(0, Math.min(1, left / turn.total));
         bar.style.transform = `scaleX(${f})`;
         bar.parentElement.classList.toggle('low', !ws?.bot && left < 5000);
+        const ring = $('.sp-seat-in.turn .sp-ring', stage);
+        if (ring) { ring.firstElementChild.style.strokeDashoffset = String(RING * (1 - f)); ring.classList.toggle('low', !ws?.bot && left < 5000); }
       }
     }
     const loop = () => { if (!alive) return; tick(); raf = requestAnimationFrame(loop); };
