@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Uczciwość losowań – jak sprawdzić wynik gry (provably fair) | Diabełskie Kasyno</title>
+  <meta name="description" content="Jak działa sprawdzalne losowanie (provably fair) w Diabełskim Kasynie: ziarno serwera, hash SHA-256, HMAC-SHA256 i samodzielna weryfikacja wyniku krok po kroku.">
+  <link rel="canonical" href="https://diabelskiekasyno.online/uczciwosc.html">
+  <meta name="theme-color" content="#0f212e">
+  <meta name="google-adsense-account" content="ca-pub-5399189990508356">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Uczciwość losowań – jak sprawdzić wynik gry (provably fair) | Diabełskie Kasyno">
+  <meta property="og:description" content="Jak działa sprawdzalne losowanie (provably fair) w Diabełskim Kasynie: ziarno serwera, hash SHA-256, HMAC-SHA256 i samodzielna weryfikacja wyniku krok po kroku.">
+  <meta property="og:url" content="https://diabelskiekasyno.online/uczciwosc.html">
+  <meta property="og:locale" content="pl_PL">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='22' r='16.5' fill='%23d1153a'/%3E%3Ccircle cx='20' cy='22' r='10.5' fill='%23140d1e'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/static.css?v=1">
+</head>
+<body>
+<header class="st-top"><div class="in">
+  <a class="st-logo" href=""><i></i>Diabełskie Kasyno</a>
+  <nav><a href="poradniki/">Poradniki</a><a href="gry.html">Gry</a><a href="uczciwosc.html" class="on">Uczciwość</a><a href="o-kasynie.html">O kasynie</a><a class="cta" href="">Zagraj za darmo</a></nav>
+</div></header>
+<main>
+  <div class="crumbs"><a href="">Diabełskie Kasyno</a> › Uczciwość losowań</div>
+  <article>
+    <h1>Uczciwość losowań: jak sprawdzić wynik gry</h1>
+    <p class="lead">Skąd wiesz, że kasyno nie „poprawiło” wyniku po tym, jak postawiłeś zakład? W tradycyjnym kasynie internetowym – nie wiesz, musisz mu zaufać.
+      Diabełskie Kasyno używa losowania <b>sprawdzalnego</b> (ang. provably fair): każdy wynik możesz policzyć samodzielnie i porównać.</p>
+
+    <h2>Idea w trzech krokach</h2>
+    <ol>
+      <li><b>Zobowiązanie.</b> Zanim zagrasz, serwer losuje tajne <b>ziarno</b> (długi losowy ciąg znaków) i pokazuje Ci tylko jego skrót – hash SHA-256.
+        Hash działa jak zapieczętowana koperta: na jego podstawie nie da się odgadnąć ziarna, ale nie da się też podmienić ziarna na inne o tym samym hashu.</li>
+      <li><b>Losowanie.</b> Każdy wynik powstaje deterministycznie z ziarna serwera, ziarna gracza i numeru zakładu (nonce). Te same dane zawsze dają ten sam wynik.</li>
+      <li><b>Ujawnienie.</b> Gdy zmieniasz ziarno (albo kończy się runda gry na żywo), serwer ujawnia stare ziarno. Sprawdzasz, że jego hash zgadza się z tym,
+        który widziałeś wcześniej, i powtarzasz obliczenia dla dowolnej gry.</li>
+    </ol>
+    <p>Jeśli hash się zgadza, a policzony wynik jest taki sam jak w historii gier – kasyno nie mogło zmienić wyniku po przyjęciu zakładu.</p>
+
+    <h2>Jak dokładnie powstaje liczba losowa</h2>
+    <p>Do wyznaczenia każdej losowej liczby używamy funkcji HMAC-SHA256:</p>
+    <div class="formula">HMAC-SHA256(klucz: ziarno serwera, wiadomość: „ziarno_gracza:nonce:kursor”)</div>
+    <ul>
+      <li>Z wyniku bierzemy pierwsze 4 bajty i zamieniamy je na liczbę całkowitą od 0 do 2<sup>32</sup> − 1.</li>
+      <li>Żeby wylosować liczbę od 0 do n − 1, bierzemy resztę z dzielenia przez n. Wartości z „niepełnego” ostatniego przedziału odrzucamy i liczymy kolejny
+        HMAC z kursorem zwiększonym o 1 – dzięki temu każdy wynik jest dokładnie tak samo prawdopodobny.</li>
+      <li>Gdy gra potrzebuje kilku liczb (np. tasowanie talii, rozmieszczenie min, ścieżka kulki w Plinko), kursor rośnie: 0, 1, 2…</li>
+    </ul>
+    <p>Talia kart jest tasowana algorytmem Fishera–Yatesa, a rozmieszczenie min i pułapek jest ustalane przed pierwszym ruchem. Dlatego po grze można sprawdzić,
+      że karty i miny nie zostały „przestawione” w trakcie.</p>
+
+    <h2>Jak to sprawdzić w praktyce</h2>
+    <ol>
+      <li>W kasynie otwórz zakładkę <b>Uczciwość</b>. Zobaczysz hash aktualnego ziarna serwera, swoje ziarno i licznik zakładów.</li>
+      <li>Zagraj dowolną liczbę gier. W historii gier każdy zakład ma zapisane ziarno klienta i nonce.</li>
+      <li>Kliknij „Zmień ziarno”. Stare ziarno serwera zostanie ujawnione.</li>
+      <li>Wybierz grę z historii i kliknij „Sprawdź”. Strona policzy wynik <b>w Twojej przeglądarce</b>, niezależnie od serwera, i pokaże, czy zgadza się z zapisanym.</li>
+    </ol>
+    <p>Możesz też przepisać obliczenia w dowolnym języku programowania – potrzebna jest tylko standardowa funkcja HMAC-SHA256.</p>
+
+    <h2>Gry na żywo</h2>
+    <p>W grach wspólnych dla wielu graczy (Ruletka Live, Crash, Blackjack Live, Giełda) każda runda ma własne ziarno. Hash ziarna rundy widać w panelu gry
+      zanim padnie wynik, a po zakończeniu rundy ziarno jest ujawniane i można je sprawdzić jednym kliknięciem.</p>
+
+    <h2>Czego weryfikacja nie zmienia</h2>
+    <p>Sprawdzalne losowanie gwarantuje, że wynik nie został zmanipulowany – ale nie usuwa przewagi kasyna wbudowanej w zasady gry (np. zielonego zera w ruletce).
+      Ile wynosi ta przewaga w każdej grze, opisujemy w poradniku <a href="poradniki/matematyka-gier.html">Matematyka gier losowych</a>.</p>
+  </article>
+  <section class="related"><h2>Czytaj dalej</h2><div class="cards"><a href="poradniki/matematyka-gier.html"><b>Matematyka gier losowych</b><span>Przewaga kasyna i wariancja.</span></a><a href="gry.html"><b>Wszystkie gry</b><span>Opis każdej gry.</span></a><a href="o-kasynie.html"><b>O kasynie</b><span>Czym jest Diabełskie Kasyno.</span></a></div></section>
+</main>
+<footer class="st-foot"><div class="in">
+  <nav><a href="o-kasynie.html">O kasynie</a><a href="gry.html">Gry w kasynie</a><a href="poradniki/">Poradniki</a><a href="uczciwosc.html">Uczciwość losowań</a><a href="odpowiedzialna-gra.html">Odpowiedzialna gra</a><a href="regulamin.html">Regulamin</a><a href="prywatnosc.html">Polityka prywatności</a></nav>
+  <div><b>Diabełskie Kasyno</b> to darmowa gra towarzyska na wirtualne żetony kalcyjne (ŻK). Żetonów nie można kupić ani wymienić na pieniądze – nie ma tu
+    zakładów na prawdziwe pieniądze ani nagród rzeczowych. Serwis jest przeznaczony wyłącznie dla osób pełnoletnich (18+). Grając, graj dla zabawy i z umiarem.</div>
+</div></footer>
+</body>
+</html>
