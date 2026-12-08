@@ -1,0 +1,83 @@
+{"path": "poradniki/poker-texas-holdem.html", "title": "Poker Texas Hold'em – układy, szanse i strategia turnieju | Diabełskie Kasyno", "h": "Poker Texas Hold'em: układy, szanse i strategia szybkiego turnieju", "crumb": "Poker Texas Hold'em", "desc": "Zasady Texas Hold'em, ranking układów z prawdopodobieństwem, liczenie outów (reguła 2 i 4) oraz wskazówki do szybkiego turnieju dla trzech graczy (Poker Spin).", "related": [["poradniki/blackjack.html", "Blackjack – strategia podstawowa", "Tabela ruchów dla każdej ręki."], ["poradniki/matematyka-gier.html", "Matematyka gier losowych", "Wartość oczekiwana i wariancja."], ["gry.html", "Wszystkie gry w kasynie", "Krótki opis każdej gry."]]}
+    <h1>Poker Texas Hold'em: układy, szanse i strategia szybkiego turnieju</h1>
+    <p class="meta">Poradnik · aktualizacja: 8 grudnia 2026</p>
+    <p class="lead">Texas Hold'em to najpopularniejsza odmiana pokera na świecie. W przeciwieństwie do ruletki czy automatów grasz tu przeciwko innym graczom,
+      a umiejętności mają ogromne znaczenie. Wyjaśniamy zasady, pokazujemy, jak często trafia się każdy układ, i podpowiadamy, jak grać w szybkim turnieju
+      dla trzech osób.</p>
+
+    <h2>Zasady w pigułce</h2>
+    <ol>
+      <li>Każdy gracz dostaje dwie zakryte karty (tzw. ręka startowa).</li>
+      <li>Dwaj gracze po lewej stronie rozdającego wpłacają <b>ciemne</b> (blindy): małą i dużą. Dzięki temu w każdym rozdaniu jest o co grać.</li>
+      <li>Pierwsza runda licytacji (<b>przed flopem</b>). Możesz spasować, sprawdzić (dorównać do najwyższej stawki) albo podbić.</li>
+      <li><b>Flop</b> – na stół trafiają trzy wspólne karty. Kolejna runda licytacji.</li>
+      <li><b>Turn</b> – czwarta wspólna karta i licytacja.</li>
+      <li><b>River</b> – piąta wspólna karta i ostatnia licytacja.</li>
+      <li><b>Pokazanie kart</b> – każdy z graczy, którzy zostali w grze, buduje najlepszy układ pięciu kart z siedmiu dostępnych (dwie własne + pięć wspólnych).
+        Najlepszy układ wygrywa pulę.</li>
+    </ol>
+    <p>Rozdanie może skończyć się wcześniej – jeśli wszyscy poza jednym graczem spasują, ten gracz zgarnia pulę bez pokazywania kart. Dlatego w pokerze można
+      wygrać słabszą ręką, jeśli przekonasz rywali, że masz lepszą (blef).</p>
+
+    <h2>Ranking układów i ich częstość</h2>
+    <p>Od najsilniejszego do najsłabszego. Kolumna „częstość” pokazuje, jak często dany układ jest najlepszym, jaki można zbudować z 7 kart (2 własne + 5 wspólnych).</p>
+    <div class="tbl"><table>
+      <tr><th>Układ</th><th>Przykład</th><th class="n">Częstość (7 kart)</th></tr>
+      <tr><td>Poker królewski</td><td>A♠ K♠ Q♠ J♠ 10♠</td><td class="n">0,003%</td></tr>
+      <tr><td>Poker (strit w kolorze)</td><td>9♥ 8♥ 7♥ 6♥ 5♥</td><td class="n">0,03%</td></tr>
+      <tr><td>Kareta</td><td>Q Q Q Q 7</td><td class="n">0,17%</td></tr>
+      <tr><td>Full</td><td>J J J 4 4</td><td class="n">2,6%</td></tr>
+      <tr><td>Kolor</td><td>pięć kart w jednym kolorze</td><td class="n">3,0%</td></tr>
+      <tr><td>Strit</td><td>8 7 6 5 4 w różnych kolorach</td><td class="n">4,6%</td></tr>
+      <tr><td>Trójka</td><td>7 7 7 K 2</td><td class="n">4,8%</td></tr>
+      <tr><td>Dwie pary</td><td>A A 9 9 5</td><td class="n">23,5%</td></tr>
+      <tr><td>Para</td><td>10 10 K 6 3</td><td class="n">43,8%</td></tr>
+      <tr><td>Wysoka karta</td><td>A J 8 5 2 (bez układu)</td><td class="n">17,4%</td></tr>
+    </table></div>
+    <p>Zwróć uwagę: z siedmiu kart para lub dwie pary trafiają się w dwóch przypadkach na trzy. Sama para rzadko wystarcza do wygranej, gdy kilku graczy dochodzi
+      do końca rozdania.</p>
+
+    <h2>Szanse na mocne ręce startowe</h2>
+    <ul>
+      <li>Dowolna para w ręce (np. 7♣ 7♦): 1 na 17, czyli około 5,9% rozdań.</li>
+      <li>Para asów: 1 na 221 (0,45%).</li>
+      <li>Para w ręce zamienia się na flopie w trójkę (tzw. set) w około 11,8% przypadków – mniej więcej raz na 8,5 próby.</li>
+      <li>Dwie karty w jednym kolorze kończą się kolorem po riverze tylko w około 6,4% rozdań.</li>
+    </ul>
+
+    <h2>Outy i reguła 2 i 4</h2>
+    <p><b>Outy</b> to karty, które poprawią Twoją rękę do prawdopodobnie wygrywającej. Masz cztery karty w kierach po flopie? W talii zostało 9 kierów – masz
+      9 outów. Szybkie przybliżenie szansy na trafienie:</p>
+    <div class="formula">po flopie: outy × 4 ≈ % (dwie karty do końca) · po turnie: outy × 2 ≈ % (jedna karta)</div>
+    <div class="tbl"><table>
+      <tr><th>Sytuacja</th><th class="n">Outy</th><th class="n">Flop → river</th><th class="n">Turn → river</th></tr>
+      <tr><td>Draw do koloru</td><td class="n">9</td><td class="n">35,0%</td><td class="n">19,6%</td></tr>
+      <tr><td>Strit otwarty z obu stron</td><td class="n">8</td><td class="n">31,5%</td><td class="n">17,4%</td></tr>
+      <tr><td>Strit „do środka” (gutshot)</td><td class="n">4</td><td class="n">16,5%</td><td class="n">8,7%</td></tr>
+      <tr><td>Dwie wysokie karty do pary</td><td class="n">6</td><td class="n">24,1%</td><td class="n">13,0%</td></tr>
+    </table></div>
+    <p>Porównaj tę szansę z <b>szansą z puli</b> (pot odds): jeśli do sprawdzenia masz 20 żetonów, a w puli jest 80, płacisz 20, żeby wygrać 100 – opłaca się,
+      gdy szansa na wygraną przekracza 20%. Draw do koloru na flopie (35%) spokojnie spełnia ten warunek, gutshot na turnie (8,7%) – nie.</p>
+
+    <h2>Szybki turniej dla trzech graczy (Poker Spin)</h2>
+    <p>W Diabełskim Kasynie gra się w Texas Hold'em w formie krótkiego turnieju: trzech graczy, każdy zaczyna z 500 żetonami turniejowymi, a ciemne rosną co
+      2 minuty. Przed startem koło losuje mnożnik puli – od ×2 do ×1000 wpisowego. Zwycięzca turnieju zgarnia całą pulę, pozostali nie dostają nic.
+      Wolne miejsca zajmują boty.</p>
+    <div class="tbl"><table>
+      <tr><th>Mnożnik puli</th><th class="n">×2</th><th class="n">×3</th><th class="n">×5</th><th class="n">×10</th><th class="n">×25</th><th class="n">×100</th><th class="n">×1000</th></tr>
+      <tr><td>Szansa</td><td class="n">75%</td><td class="n">15%</td><td class="n">7%</td><td class="n">2,5%</td><td class="n">0,4%</td><td class="n">0,09%</td><td class="n">0,01%</td></tr>
+    </table></div>
+    <p>Średni mnożnik wynosi 2,84. Przy trzech równie dobrych graczach każdy wygrywa w co trzecim turnieju, więc średni zwrot to 2,84 / 3 ≈ 94,7% wpisowego.
+      Gracz lepszy od rywali może mieć zwrot wyższy niż 100% – to umiejętności decydują, kto wygrywa częściej.</p>
+    <h3>Wskazówki do gry w trzy osoby</h3>
+    <ul>
+      <li><b>Graj szerzej niż przy pełnym stole.</b> Przy trzech graczach przeciętna ręka jest mocniejsza względem rywali – as z dowolną kartą czy dowolna para
+        to często ręce warte gry.</li>
+      <li><b>Pozycja ma znaczenie.</b> Rozdający (przycisk „D”) działa ostatni po flopie i widzi decyzje rywali – z tej pozycji graj agresywniej.</li>
+      <li><b>Pilnuj stosu względem ciemnych.</b> Gdy masz mniej niż około 10 dużych ciemnych, przestań sprawdzać i licytuj według zasady „all-in albo pas”.</li>
+      <li><b>Atakuj ciemne.</b> Blindy rosną szybko; podbijanie, gdy nikt przed Tobą nie wszedł do gry, zbiera wiele małych pul bez walki.</li>
+      <li><b>Nie broń każdej ciemnej.</b> Wpłacona ciemna nie jest już Twoja – sprawdzaj tylko wtedy, gdy ręka i szanse z puli to uzasadniają.</li>
+    </ul>
+
+    <div class="box"><p>Talię w każdym rozdaniu tasuje baza danych, a ziarno losowania jest jawne po zakończeniu turnieju. Mnożnik puli też wynika z tego ziarna –
+      możesz go sprawdzić na stronie <a href="{root}uczciwosc.html">Uczciwość</a>.</p></div>
