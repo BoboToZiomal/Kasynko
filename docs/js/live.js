@@ -54,6 +54,118 @@
   }
 
   // ═════════════════════════ RULETKA NA ŻYWO ═════════════════════════
+  /** Koło ruletki w 3D (CSS 3D): blat z canvasa, drewniana obudowa z grubością, kulka jako kula i ruchoma kamera,
+      która krąży nad kołem, a gdy kulka zwalnia – najeżdża na kieszeń. */
+  function wheel3d(root, wheel) {
+    const vw = $('#lr-wheelview', root), views = $('#lr-views', root), boardView = $('#lr-boardview', root);
+    const world = $('#w3-world', root), ballEl = $('#w3-ball', root), rim = $('#w3-rim', root), lip = $('#w3-lip', root);
+    const reveal = $('#w3-reveal', root), caption = $('#w3-caption', root);
+    const N = 72;
+    const ease = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+    const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    let D = 0, on = false, raf = 0, alive = true, t0 = 0, offAt = 0, last = 0, landed = false;
+    const cam = { tilt: 12, yaw: -75, zoom: 0.45, fx: 0, fy: 0, ty: -40 };
+    const BASE = { tilt: 50, yaw: -14, zoom: 1, ty: 0 };
+
+    function build() {
+      const w = views.clientWidth || 600, h = Math.max(views.clientHeight, 320);
+      const d = Math.round(Math.max(220, Math.min(w * 0.78, h * 1.15, 480)));
+      if (d === D) return;
+      D = d;
+      world.style.setProperty('--d', `${D}px`);
+      const pw = (Math.PI * D) / N + 1.5;
+      const panels = (cls, rot) => Array.from({ length: N }, (_, i) => {
+        const a = (i * 360) / N;
+        const light = 0.32 + 0.68 * (0.5 - 0.5 * Math.cos(((a - 20) * Math.PI) / 180));   // światło z przodu, z lewej
+        return `<i class="${cls}" style="width:${pw}px;margin-left:${-pw / 2}px;transform:rotateZ(${a}deg) translateY(${-D / 2}px) rotateX(${rot}deg);filter:brightness(${light.toFixed(2)})"></i>`;
+      }).join('');
+      rim.innerHTML = panels('w3-wall', -90);
+      lip.innerHTML = panels('w3-lipp', 90);
+    }
+
+    function frame(now) {
+      if (!alive) return;
+      const dt = Math.min(0.05, (now - (last || now)) / 1000);
+      last = now;
+      const t = now - t0;
+      const b = wheel.ball(now), p = wheel.progress(now);
+      // cel kamery: wjazd (pierwsza sekunda), powolne krążenie, a przy wpadaniu kulki do kieszeni – najazd na nią
+      const intro = ease(t / 1100);
+      const w = landed ? 1 : p === null ? 0 : smooth(0.64, 0.93, p);   // najazd dopiero, gdy kulka schodzi z toru
+      const target = {
+        tilt: 12 + (BASE.tilt - 12) * intro + w * 9,
+        yaw: -75 + (BASE.yaw + 75) * intro + Math.max(0, t - 1100) * 0.0035,
+        zoom: 0.45 + (BASE.zoom - 0.45) * intro + (p || 0) * 0.08 + w * 0.85 * Math.min(1, D / 420),
+        ty: -40 * (1 - intro),
+        fx: b ? b.x * (D / 2) * w : 0,
+        fy: b ? b.y * (D / 2) * w : 0,
+      };
+      if (offAt) {                                       // wyjazd: oddalenie i zanik
+        const o = ease((now - offAt) / 650);
+        target.zoom = cam.zoom * (1 - o) + 0.5 * o; target.tilt = cam.tilt * (1 - o) + 18 * o;
+        if (now - offAt > 700) { stop(); return; }
+      }
+      const k = t < 1100 && !offAt ? 1 : 1 - Math.exp(-dt * 5);   // wygładzanie – drgania kulki nie trzęsą kamerą
+      for (const key of Object.keys(target)) cam[key] += (target[key] - cam[key]) * (key === 'fx' || key === 'fy' || key === 'zoom' ? k : 1);
+      world.style.transform = `translateY(${cam.ty}px) rotateX(${cam.tilt}deg) rotateZ(${cam.yaw}deg) scale3d(${cam.zoom},${cam.zoom},${cam.zoom}) translate3d(${-cam.fx}px,${-cam.fy}px,0)`;
+      if (b) {
+        const r = b.size * D;                            // średnica kulki
+        ballEl.style.cssText = `width:${r}px;height:${r}px;margin:${-r / 2}px 0 0 ${-r / 2}px;opacity:1;transform:translate3d(${b.x * (D / 2)}px,${b.y * (D / 2)}px,${r * 0.55}px) rotateZ(${-cam.yaw}deg) rotateX(${-cam.tilt}deg)`;
+      } else ballEl.style.opacity = 0;
+      raf = requestAnimationFrame(frame);
+    }
+    function stop() {
+      cancelAnimationFrame(raf); raf = 0; offAt = 0;
+      wheel.pause(true);
+    }
+    const ro = new ResizeObserver(() => { if (on) build(); });
+    ro.observe(views);
+    wheel.pause(true);
+
+    return {
+      /** Zamknięcie zakładów: baner, plansza odjeżdża w głąb, wjeżdża koło. */
+      show() {
+        if (on) return;
+        on = true; landed = false; offAt = 0;
+        build();
+        Object.assign(cam, { tilt: 12, yaw: -75, zoom: 0.45, fx: 0, fy: 0, ty: -40 });
+        boardView.classList.add('away');
+        views.classList.remove('banner'); void views.offsetWidth; views.classList.add('banner');
+        vw.classList.add('on');
+        reveal.className = 'w3-reveal'; reveal.innerHTML = '';
+        caption.classList.add('on');
+        wheel.pause(false);
+        t0 = performance.now() + 450; last = 0;            // kamera rusza, gdy plansza już odjeżdża
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(frame);
+        Sound.play('whoosh');
+      },
+      /** Kulka w kieszeni: duży numer na ekranie. */
+      reveal(n) {
+        if (!on) return;
+        landed = true;
+        const col = n === 0 ? 'green' : App.colorOf(n);
+        const lbl = n === 0 ? 'Zero' : [col === 'red' ? 'Czerwone' : 'Czarne', n % 2 ? 'Nieparzyste' : 'Parzyste', n <= 18 ? '1–18' : '19–36'].join(' · ');
+        caption.classList.remove('on');
+        reveal.innerHTML = `<div class="w3-num ${col}"><b>${n}</b></div><div class="w3-lbl">${lbl}</div>`;
+        reveal.className = 'w3-reveal on';
+      },
+      /** Powrót na planszę. */
+      hide() {
+        if (!on) return;
+        on = false;
+        vw.classList.remove('on');
+        views.classList.remove('banner');
+        boardView.classList.remove('away');
+        caption.classList.remove('on');
+        offAt = performance.now();
+        if (!raf) stop();
+      },
+      destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); },
+    };
+  }
+
+
   const betKey = (b) => (b.type === 'straight' ? `straight:${b.value}`
     : G.INSIDE.has(b.type) ? `${b.type}:${[...b.numbers].sort((x, y) => x - y).join('-')}` : `${b.type}:${b.value ?? ''}`);
   const keyToBet = (k, cents) => {
@@ -102,27 +214,40 @@
         </div>
         <div class="game-stage" id="lr-stage">
           <div class="recent-results"></div>
-          <div class="roulette-stage">
-            <div class="wheel-wrap" id="wheel-wrap"><canvas id="wheel"></canvas><div class="hub-num" id="hub-num">–</div></div>
-            <div class="wheel-side">
-              ${liveBadge}
-              <div class="label">Ostatnie numery</div>
-              <div class="last-nums" id="r-last"><span class="muted">Brak</span></div>
-              <div class="muted" style="font-size:13px" id="lr-players"></div>
+          <div class="lr-top">
+            ${liveBadge}
+            <div class="lr-last"><span class="label">Ostatnie numery</span><div class="last-nums" id="r-last"><span class="muted">Brak</span></div></div>
+            <div class="muted lr-players" id="lr-players"></div>
+          </div>
+          <div class="lr-views" id="lr-views">
+            <div class="lr-banner" id="lr-banner">Zakłady zamknięte</div>
+            <div class="lr-boardview" id="lr-boardview">
+              <div class="board-scroll"><div class="board" id="board">${G.boardHtml()}</div></div>
+              <p class="board-hint dim"><span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span></p>
+              <div class="chip-legend"><span><i class="lg mine"></i>Twoje żetony</span><span><i class="lg other"></i>Żetony innych graczy</span></div>
+            </div>
+            <div class="lr-wheelview" id="lr-wheelview" aria-hidden="true">
+              <div class="w3-scene"><div class="w3-world" id="w3-world">
+                <div class="w3-table"></div>
+                <div class="w3-rim" id="w3-rim"></div>
+                <div class="wheel-wrap w3-disc" id="wheel-wrap"><canvas id="wheel"></canvas></div>
+                <div class="w3-lip" id="w3-lip"></div>
+                <div class="w3-ball" id="w3-ball"></div>
+              </div></div>
+              <div class="w3-caption" id="w3-caption">Kręcimy…</div>
+              <div class="w3-reveal" id="w3-reveal"></div>
             </div>
           </div>
-          <div class="board-scroll"><div class="board" id="board">${G.boardHtml()}</div></div>
-          <p class="board-hint dim"><span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span></p>
-          <div class="chip-legend"><span><i class="lg mine"></i>Twoje żetony</span><span><i class="lg other"></i>Żetony innych graczy</span></div>
         </div>
       </div>
       ${G.gameFooter('Ruletka na żywo', 'live_roulette', ' (łącznie w rundzie)')}`;
 
-    const wheel = G.createWheel($('#wheel'), $('#wheel-wrap'));
+    const wheel = G.createWheel($('#wheel'), $('#wheel-wrap'), { ball3d: true, res: 1.7 });
     let alive = true;
-    onLeave(() => { alive = false; wheel.destroy(); });
-    const board = $('#board'), hub = $('#hub-num'), stage = $('#lr-stage');
-    let st = null, spunRound = null, landedRound = null, poppedRound = null, histKey = '';
+    const view3d = wheel3d(view, wheel);
+    onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); });
+    const board = $('#board'), stage = $('#lr-stage');
+    let st = null, spunRound = null, landedRound = null, poppedRound = null, backRound = null, histKey = '';
     const pending = new Map();
     const chipStack = new Map();          // pole → kolejne żetony położone w tej rundzie (do zdejmowania prawym przyciskiem)
     let sendTimer = 0, sending = false;
@@ -188,6 +313,7 @@
         pct = Math.max(0, Math.min(100, (left / (st.cycleMs - st.betMs - st.spinMs)) * 100));
       }
       $('#lr-status .ls-text').innerHTML = text;
+      $('#lr-boardview')?.classList.toggle('closing', st.phase === 'betting' && bettingLeft() < 4000);
       $('#lr-bar').style.width = pct + '%';
       $('#lr-status').className = `live-status ${st.phase}`;
     }
@@ -200,21 +326,44 @@
       $('#lr-results').innerHTML = res ? resultsList(res.players) : '<div class="empty" style="padding:14px">Wyniki pojawią się po pierwszej rundzie.</div>';
       const key = (st.history || []).join(',');
       if (key !== histKey) {
+        const fresh = histKey !== '';
         histKey = key;
         $('#r-last').innerHTML = st.history.length ? st.history.map(App.numChip).join('') : '<span class="muted">Brak</span>';
+        if (fresh) $('#r-last').firstElementChild?.classList.add('lr-new');
       }
       $('#lr-players').textContent = st.players ? `Graczy w tej rundzie: ${st.players}` : 'W tej rundzie nikt jeszcze nie obstawił.';
     }
 
-    function landed() {
-      if (!alive || !st) return;
-      landedRound = st.roundId;
-      hub.classList.remove('spinning');
-      hub.textContent = st.number;
-      hub.style.color = App.colorOf(st.number) === 'red' ? '#ff5a78' : st.number === 0 ? '#2fd08a' : '#fff';
-      $$('.rc.win', board).forEach((c) => c.classList.remove('win'));
-      $(`.rc[data-k="straight:${st.number}"]`, board)?.classList.add('win');
+    /** Plansza po wyniku: wygrywające pola świecą, żetony na nich podskakują, przegrane żetony znikają. */
+    function markBoard(n) {
+      $$('.win, .lose', board).forEach((c) => c.classList.remove('win', 'lose'));
+      $$('.rc', board).forEach((c) => { if (G.covers(c.dataset.k, n)) c.classList.add('win'); });
+      $$('[data-k]', board).forEach((el) => {
+        if (!$('.chip-on', el)) return;
+        el.classList.add(G.covers(el.dataset.k, n) ? 'win' : 'lose');
+      });
+    }
+    function popResult() {
+      if (!st || !st.results || poppedRound === st.roundId || backRound !== st.roundId || st.phase === 'betting') return;
+      poppedRound = st.roundId;
+      const me = st.results.players.find((p) => p.mine);
+      if (me) G.resultPop(stage, { mult: me.payout / me.bet, payout: me.payout, kind: me.payout > me.bet ? 'win' : me.payout > 0 ? 'push' : 'lose' });
+    }
+    /** Powrót z koła na planszę – i dopiero wtedy wynik gracza. */
+    function backToBoard(roundId) {
+      if (!alive || backRound === roundId) return;
+      backRound = roundId;
+      view3d.hide();
+      if (st && st.roundId === roundId && st.number !== null) markBoard(st.number);
+      setTimeout(() => { if (alive) popResult(); }, 650);
+    }
+    function landed(roundId, show = true) {
+      if (!alive || !st || st.roundId !== roundId) return;
+      landedRound = roundId;
       G.pushRecent(stage, String(st.number), false);
+      if (!show) { backToBoard(roundId); return; }
+      view3d.reveal(st.number);
+      setTimeout(() => { if (alive && st && st.roundId === roundId) backToBoard(roundId); }, 2600);
     }
 
     let setFair = null;
@@ -223,22 +372,19 @@
       st = r;
       (setFair ||= liveExtras(view, 'live_roulette'))(r.fair);
       syncUser(r.user);
-      if (prevRound !== undefined && prevRound !== st.roundId) { $$('.rc.win', board).forEach((c) => c.classList.remove('win')); chipStack.clear(); }
+      if (prevRound !== undefined && prevRound !== st.roundId) { $$('.win, .lose', board).forEach((c) => c.classList.remove('win', 'lose')); chipStack.clear(); view3d.hide(); }
       drawBoard(); drawStatus(); drawResults();
-      // kulka: rzut, gdy zamkną się zakłady; ląduje na koniec fazy kręcenia
+      // zamknięcie zakładów: plansza odjeżdża, wjeżdża koło 3D; kulka ląduje na koniec fazy kręcenia
       if (st.phase !== 'betting' && st.number !== null && spunRound !== st.roundId) {
         spunRound = st.roundId;
+        const rid = st.roundId;
         const remaining = st.roundStart + st.betMs + st.spinMs - 300 - srvNow();
-        hub.textContent = ''; hub.classList.add('spinning');
-        if (remaining > 1500) wheel.spin(st.number, remaining).then(landed);
-        else { wheel.setRest(st.number); landed(); }
+        if (remaining > 2500) {
+          view3d.show(remaining);
+          wheel.spin(st.number, remaining).then(() => landed(rid));
+        } else { wheel.setRest(st.number); landed(rid, false); }
       }
-      // własny wynik
-      if (st.phase === 'results' && st.results && poppedRound !== st.roundId && landedRound === st.roundId) {
-        poppedRound = st.roundId;
-        const me = st.results.players.find((p) => p.mine);
-        if (me) G.resultPop(stage, { mult: me.payout / me.bet, payout: me.payout, kind: me.payout > me.bet ? 'win' : me.payout > 0 ? 'push' : 'lose' });
-      }
+      popResult();
     }
 
     const refresh = poller(async () => { if (!sending) apply(await fetchState('/live/roulette')); }, 1000, connError($('#lr-status .ls-text')));

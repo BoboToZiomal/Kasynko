@@ -123,6 +123,7 @@ const Sound = (() => {
       tone(1500 + Math.random() * 700, 0.03, { type: 'triangle', vol: 0.11 * v, attack: 0.002 });
       hiss(0.014, { freq: 3800, q: 1.5, vol: 0.07 * v, attack: 0.002 });
     },
+    whoosh: () => { hiss(0.55, { freq: 500, slideTo: 2400, q: 0.7, vol: 0.13, attack: 0.18 }); hiss(0.4, { freq: 1800, slideTo: 700, q: 0.9, vol: 0.05, delay: 0.25 }); },   // przejście plansza → koło
     ballDrop: () => [0, 0.12, 0.21, 0.27, 0.31].forEach((d, i) => {   // kulka wpada do kieszeni i się uspokaja
       tone(1700 - i * 120, 0.03, { type: 'triangle', vol: 0.1 * (1 - i * 0.17), delay: d, attack: 0.002 });
       hiss(0.012, { freq: 3500, q: 1.5, vol: 0.05 * (1 - i * 0.17), delay: d, attack: 0.002 });
