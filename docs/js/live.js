@@ -54,33 +54,100 @@
   }
 
   // ═════════════════════════ RULETKA NA ŻYWO ═════════════════════════
-  /** Koło ruletki w 3D (CSS 3D): blat z canvasa, drewniana obudowa z grubością, kulka jako kula i ruchoma kamera,
-      która krąży nad kołem, a gdy kulka zwalnia – najeżdża na kieszeń. */
+  /** Koło ruletki w 3D – własny rysunek na canvasie (rzut perspektywiczny + cieniowanie):
+      prawdziwa misa – wysoki drewniany tor kulki, pochyły zjazd z odbijaczami, wirnik z polami numerów,
+      zagłębione kieszenie z przegródkami i stożek z krzyżakiem. Kulka toczy się po torze, zjeżdża w dół
+      i wpada do kieszeni; kamera krąży i najeżdża na nią. Elementy rysujemy od najniższych do najwyższych
+      (misa oglądana z góry), więc bliższe, wyższe części zasłaniają kieszenie tak jak w prawdziwym kole. */
   function wheel3d(root, wheel) {
     const vw = $('#lr-wheelview', root), views = $('#lr-views', root), boardView = $('#lr-boardview', root);
-    const world = $('#w3-world', root), ballEl = $('#w3-ball', root), rim = $('#w3-rim', root), lip = $('#w3-lip', root);
+    const cv = $('#w3-cv', root), ctx = cv.getContext('2d');
     const reveal = $('#w3-reveal', root), caption = $('#w3-caption', root);
-    const N = 72;
+    const P = 37, TAU = Math.PI * 2, SEG = TAU / P, PERSP = 900;
+    // wysokości i promienie (ułamki promienia koła)
+    const ZT = 0.17, ZB = 0.1, ZB2 = 0.088, ZR = 0.03, ZP = -0.06, ZF = -0.018, ZC = 0.15, ZTAB = -0.13;
+    const R_RIM = 0.93;
+    const R_TR = 0.84, R_RING = 0.8, R_PK = 0.69, R_IN = 0.56, R_TOP = 0.12, R_BALL = 0.037;
     const ease = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
     const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-    let D = 0, on = false, raf = 0, alive = true, t0 = 0, offAt = 0, last = 0, landed = false;
+    /** Wysokość powierzchni misy w odległości r od środka (tor → zjazd → pola → kieszeń). */
+    const zSurf = (r) => (r >= R_TR ? ZB2 + ((ZB - ZB2) * (Math.min(r, R_RIM) - R_TR)) / (R_RIM - R_TR) : r >= R_RING ? ZR + ((ZB2 - ZR) * (r - R_RING)) / (R_TR - R_RING)
+      : ZR + (ZP - ZR) * smooth(R_PK + 0.012, R_PK - 0.025, r));
+    const LIGHT = (() => { const v = [-0.42, 0.5, 0.76], l = Math.hypot(...v); return v.map((x) => x / l); })();
+    const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+    const C = {
+      wall: hex('#7a4520'), wood: hex('#8e5a2c'), track: hex('#3a2414'), gold: hex('#d9b052'), apron: hex('#2c1a0e'),
+      inner: hex('#6a4522'), cone: hex('#93602f'), fret: hex('#c9a24a'),
+      band: { green: hex('#16a35c'), red: hex('#d81f45'), black: hex('#1d242b') },
+      pk: { green: hex('#0b6e3c'), red: hex('#8f0f29'), black: hex('#0e1216') },
+    };
+    let W = 0, H = 0, dpr = 1, on = false, raf = 0, alive = true, t0 = 0, offAt = 0, last = 0, landed = false;
     const cam = { tilt: 12, yaw: -75, zoom: 0.45, fx: 0, fy: 0, ty: -40 };
-    const BASE = { tilt: 50, yaw: -14, zoom: 1, ty: 0 };
+    const BASE = { tilt: 52, yaw: -14, zoom: 1, ty: 0 };
 
-    function build() {
+    // ── siatka (w jednostkach promienia koła; x w prawo, y w dół, z w górę) ──
+    const at = (a, r, z) => [Math.sin(a) * r, -Math.cos(a) * r, z];
+    const polys = [];
+    /** Pierścień z n czworokątów od (r1, z1) do (r2, z2); side odwraca stronę widoczną. */
+    function ring(n, r1, z1, r2, z2, o) {
+      const dr = r2 - r1, dz = z2 - z1, nl = Math.hypot(dr, dz) || 1;
+      const nr = (dz / nl) * (o.side || 1), nz = (-dr / nl) * (o.side || 1);
+      for (let i = 0; i < n; i++) {
+        const a0 = (i - 0.5) * (TAU / n) + (o.off || 0), a1 = a0 + TAU / n, am = (a0 + a1) / 2;
+        polys.push({
+          pts: [at(a0, r1, z1), at(a1, r1, z1), at(a1, r2, z2), at(a0, r2, z2)],
+          n: [Math.sin(am) * nr, -Math.cos(am) * nr, nz],
+          key: o.key ?? (z1 + z2) / 2, cull: !!o.cull, rot: !!o.rot, col: typeof o.col === 'function' ? o.col(i) : o.col,
+          num: o.num ? G.WHEEL[i] : null, am, sep: !!o.sep,
+        });
+      }
+    }
+    const colOf = (i) => { const n = G.WHEEL[i]; return n === 0 ? 'green' : App.colorOf(n); };
+    ring(56, 1, ZT, 1, ZTAB, { side: -1, cull: true, col: C.wall, key: -0.5 });                   // zewnętrzna ściana obudowy
+    ring(56, 1.012, ZT + 0.03, 1, ZT, { side: -1, cull: true, col: C.wood, key: ZT + 0.02 });      // kant obudowy (na zewnątrz)
+    ring(56, 1, ZT + 0.03, 0.965, ZT, { col: C.wood, key: ZT + 0.025 });                          // kant obudowy (do środka)
+    ring(56, 0.965, ZT, R_RIM + 0.008, ZT, { col: C.wood, key: ZT });                             // obudowa
+    ring(56, R_RIM + 0.008, ZT, R_RIM, ZT, { col: C.gold, key: ZT + 0.001 });                     // złota linia
+    ring(56, R_RIM, ZT, R_RIM, ZB, { cull: true, col: C.wall, key: ZB - 0.002 });                 // wewnętrzna ścianka obudowy (o nią toczy się kulka)
+    ring(56, R_RIM, ZB, R_TR, ZB2, { col: C.track, key: ZB2 });                                   // tor kulki
+    ring(56, R_TR, ZB2, R_RING, ZR, { col: C.apron, key: (ZB2 + ZR) / 2 });                        // zjazd
+    ring(P, R_PK, ZR, R_PK, ZP, { rot: true, cull: true, col: (i) => C.pk[colOf(i)], key: (ZR + ZP) / 2 + 0.001 });   // ścianka kieszeni pod numerem
+    ring(P, R_PK + 0.004, ZP, R_IN - 0.004, ZP, { rot: true, col: (i) => C.pk[colOf(i)], key: ZP });                  // dno kieszeni
+    ring(P, R_IN, ZP, R_IN, ZF, { cull: true, col: C.inner, key: (ZP + ZF) / 2 });                // wewnętrzna ścianka
+    ring(P, R_RING, ZR, R_PK, ZR, { rot: true, col: (i) => C.band[colOf(i)], key: ZR, num: true, sep: true });        // pola z numerami
+    ring(40, R_IN, ZF, R_TOP, ZC, { col: C.cone, key: (ZF + ZC) / 2 });                            // stożek
+    ring(40, R_TOP, ZC, 0, ZC, { col: C.gold, key: ZC });                                          // czubek
+    // przegródki między kieszeniami (dwustronne pionowe płytki)
+    for (let i = 0; i < P; i++) {
+      const a = (i - 0.5) * SEG;
+      polys.push({ pts: [at(a, R_PK, ZF), at(a, R_IN, ZF), at(a, R_IN, ZP), at(a, R_PK, ZP)], n: [Math.cos(a), Math.sin(a), 0], two: true,
+        key: (ZF + ZP) / 2 + 0.0005, rot: true, col: C.fret });
+    }
+    // odbijacze (romby) na zjeździe
+    for (let k = 0; k < 8; k++) {
+      const a = (k * TAU) / 8 + TAU / 16, w = 0.03, r0 = R_RING + 0.006, r1 = R_TR - 0.002, rm = (r0 + r1) / 2;
+      const z = (r) => zSurf(r) + 0.006;   // romb leży na zjeździe
+      polys.push({ pts: [at(a, r1, z(r1)), at(a + w / rm, rm, z(rm)), at(a, r0, z(r0)), at(a - w / rm, rm, z(rm))], n: [0, 0, 1], key: (ZB2 + ZR) / 2 + 0.01, col: C.gold, shine: true });
+    }
+    // krzyżak na stożku
+    const coneZ = (r) => ZF + ((ZC - ZF) * (R_IN - r)) / (R_IN - R_TOP) + 0.012;
+    for (let k = 0; k < 4; k++) {
+      const a = (k * TAU) / 4, w = 0.016, r0 = R_TOP, r1 = 0.4;
+      polys.push({ pts: [at(a - w / r1, r1, coneZ(r1)), at(a + w / r1, r1, coneZ(r1)), at(a + w / r0, r0, coneZ(r0)), at(a - w / r0, r0, coneZ(r0))],
+        n: [0, 0, 1], key: ZC - 0.01, rot: true, col: C.gold, shine: true });
+      polys.push({ knob: at(a, 0.41, coneZ(0.41) + 0.02), rad: 0.034, key: ZC - 0.005, rot: true });
+    }
+    polys.push({ knob: [0, 0, ZC + 0.04], rad: 0.045, key: ZC + 0.01 });                            // gałka na środku
+    polys.sort((p, q) => p.key - q.key);
+    const ballKeyAt = (k) => { let i = 0; while (i < polys.length && polys[i].key <= k) i++; return i; };
+
+    function size() {
       const w = views.clientWidth || 600, h = Math.max(views.clientHeight, 320);
-      const d = Math.round(Math.max(220, Math.min(w * 0.78, h * 1.15, 480)));
-      if (d === D) return;
-      D = d;
-      world.style.setProperty('--d', `${D}px`);
-      const pw = (Math.PI * D) / N + 1.5;
-      const panels = (cls, rot) => Array.from({ length: N }, (_, i) => {
-        const a = (i * 360) / N;
-        const light = 0.32 + 0.68 * (0.5 - 0.5 * Math.cos(((a - 20) * Math.PI) / 180));   // światło z przodu, z lewej
-        return `<i class="${cls}" style="width:${pw}px;margin-left:${-pw / 2}px;transform:rotateZ(${a}deg) translateY(${-D / 2}px) rotateX(${rot}deg);filter:brightness(${light.toFixed(2)})"></i>`;
-      }).join('');
-      rim.innerHTML = panels('w3-wall', -90);
-      lip.innerHTML = panels('w3-lipp', 90);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (w === W && h === H) return;
+      W = w; H = h;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      cv.style.width = `${W}px`; cv.style.height = `${H}px`;
     }
 
     function frame(now) {
@@ -89,16 +156,17 @@
       last = now;
       const t = now - t0;
       const b = wheel.ball(now), p = wheel.progress(now);
+      const Dd = Math.round(Math.max(220, Math.min(W * 0.78, H * 1.12, 480))), Rr = Dd / 2;
       // cel kamery: wjazd (pierwsza sekunda), powolne krążenie, a przy wpadaniu kulki do kieszeni – najazd na nią
       const intro = ease(t / 1100);
-      const w = landed ? 1 : p === null ? 0 : smooth(0.64, 0.93, p);   // najazd dopiero, gdy kulka schodzi z toru
+      const w = landed ? 1 : p === null ? 0 : smooth(0.64, 0.93, p);
       const target = {
-        tilt: 12 + (BASE.tilt - 12) * intro + w * 9,
+        tilt: 12 + (BASE.tilt - 12) * intro + w * 6,
         yaw: -75 + (BASE.yaw + 75) * intro + Math.max(0, t - 1100) * 0.0035,
-        zoom: 0.45 + (BASE.zoom - 0.45) * intro + (p || 0) * 0.08 + w * 0.85 * Math.min(1, D / 420),
+        zoom: 0.45 + (BASE.zoom - 0.45) * intro + (p || 0) * 0.08 + w * 0.85 * Math.min(1, Dd / 420),
         ty: -40 * (1 - intro),
-        fx: b ? b.x * (D / 2) * w : 0,
-        fy: b ? b.y * (D / 2) * w : 0,
+        fx: b ? b.x * w : 0,
+        fy: b ? b.y * w : 0,
       };
       if (offAt) {                                       // wyjazd: oddalenie i zanik
         const o = ease((now - offAt) / 650);
@@ -107,18 +175,122 @@
       }
       const k = t < 1100 && !offAt ? 1 : 1 - Math.exp(-dt * 5);   // wygładzanie – drgania kulki nie trzęsą kamerą
       for (const key of Object.keys(target)) cam[key] += (target[key] - cam[key]) * (key === 'fx' || key === 'fy' || key === 'zoom' ? k : 1);
-      world.style.transform = `translateY(${cam.ty}px) rotateX(${cam.tilt}deg) rotateZ(${cam.yaw}deg) scale3d(${cam.zoom},${cam.zoom},${cam.zoom}) translate3d(${-cam.fx}px,${-cam.fy}px,0)`;
-      if (b) {
-        const r = b.size * D;                            // średnica kulki
-        ballEl.style.cssText = `width:${r}px;height:${r}px;margin:${-r / 2}px 0 0 ${-r / 2}px;opacity:1;transform:translate3d(${b.x * (D / 2)}px,${b.y * (D / 2)}px,${r * 0.55}px) rotateZ(${-cam.yaw}deg) rotateX(${-cam.tilt}deg)`;
-      } else ballEl.style.opacity = 0;
+      draw(b, Rr);
       raf = requestAnimationFrame(frame);
     }
+
+    function draw(b, Rr) {
+      const th = wheel.angle(), ct = Math.cos(th), st = Math.sin(th);
+      const yaw = (cam.yaw * Math.PI) / 180, tl = (cam.tilt * Math.PI) / 180;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(tl), sx = Math.sin(tl);
+      const S = Rr * cam.zoom, ox = W / 2, oy = H * 0.22, wx = W / 2, wy = H * 0.52 + cam.ty;
+      // świat → ekran (zwraca [x, y, głębokość, skala])
+      const proj = (q, rot) => {
+        let x = q[0], y = q[1];
+        if (rot) { const x1 = x * ct - y * st; y = x * st + y * ct; x = x1; }
+        x = (x - cam.fx) * S; y = (y - cam.fy) * S; const z = q[2] * S;
+        const x1 = x * cy - y * sy, y1 = x * sy + y * cy;
+        const y2 = y1 * cx - z * sx, z2 = y1 * sx + z * cx;
+        const X = wx + x1, Y = wy + y2, s = PERSP / (PERSP - z2);
+        return [ox + (X - ox) * s, oy + (Y - oy) * s, z2, s, X, Y];
+      };
+      const nrm = (n, rot) => {
+        let x = n[0], y = n[1];
+        if (rot) { const x1 = x * ct - y * st; y = x * st + y * ct; x = x1; }
+        return [x, y, n[2]];
+      };
+      const toCam = (n) => { const x1 = n[0] * cy - n[1] * sy, y1 = n[0] * sy + n[1] * cy; return [x1, y1 * cx - n[2] * sx, y1 * sx + n[2] * cx]; };
+      const shade = (col, n, two, shine) => {
+        let d = n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2];
+        if (two) d = Math.abs(d);
+        let k = 0.36 + 0.64 * Math.max(0, d);
+        if (shine) k += 0.25 * Math.pow(Math.max(0, d), 8);
+        return `rgb(${Math.min(255, col[0] * k) | 0},${Math.min(255, col[1] * k) | 0},${Math.min(255, col[2] * k) | 0})`;
+      };
+      const g = ctx;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, W, H);
+      // stół i cień koła
+      const c0 = proj([0, 0, ZTAB]);
+      const tab = (r) => { g.beginPath(); for (let i = 0; i <= 48; i++) { const q = proj(at((i * TAU) / 48, r, ZTAB)); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } };
+      let gr = g.createRadialGradient(c0[0], c0[1], 0, c0[0], c0[1], S * 2.2 * c0[3]);
+      gr.addColorStop(0, 'rgba(27,106,69,1)'); gr.addColorStop(0.55, 'rgba(15,74,48,.9)'); gr.addColorStop(1, 'rgba(10,40,26,0)');
+      tab(2.2); g.fillStyle = gr; g.fill();
+      tab(1.08); g.fillStyle = 'rgba(0,0,0,.55)'; g.fill();
+
+      // kulka i jej cień – wstawiane między elementy według wysokości
+      let ball = null;
+      if (b) {
+        const zs = zSurf(b.r);
+        ball = { x: b.x, y: b.y, z: zs + R_BALL * 1.02, zs, key: zs + R_BALL * 0.5 };
+        // w kieszeni: po dnie, ściankach i przegródkach, ale przed polami numerów (bliższe pola zasłaniają dół kulki)
+        ball.at = ballKeyAt(b.r < R_PK ? ZF + 0.002 : ball.key);
+      }
+      const drawBall = () => {
+        // cień na podłożu
+        const sh = proj([ball.x + 0.012, ball.y + 0.016, ball.zs + 0.002]);
+        const rr = R_BALL * 1.25 * S * sh[3];
+        const sg = g.createRadialGradient(sh[0], sh[1], 0, sh[0], sh[1], rr);
+        sg.addColorStop(0, 'rgba(0,0,0,.55)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = sg; g.beginPath(); g.ellipse(sh[0], sh[1], rr, rr * (0.35 + 0.65 * Math.sin(tl)), 0, 0, TAU); g.fill();
+        const q = proj([ball.x, ball.y, ball.z]), r = R_BALL * S * q[3];
+        const bg = g.createRadialGradient(q[0] - r * 0.35, q[1] - r * 0.4, r * 0.08, q[0], q[1], r);
+        bg.addColorStop(0, '#ffffff'); bg.addColorStop(0.55, '#e3e8ef'); bg.addColorStop(1, '#7d899a');
+        g.fillStyle = bg; g.beginPath(); g.arc(q[0], q[1], r, 0, TAU); g.fill();
+      };
+      const font = `700 ${(0.066 * Rr).toFixed(1)}px Rubik, Arial, sans-serif`;
+      g.lineJoin = 'round';
+      for (let i = 0; i < polys.length; i++) {
+        if (ball && i === ball.at) drawBall();
+        const pl = polys[i];
+        if (pl.knob) {                                   // złota kulka (gałka)
+          const q = proj(pl.knob, pl.rot), r = pl.rad * S * q[3];
+          const kg = g.createRadialGradient(q[0] - r * 0.35, q[1] - r * 0.4, r * 0.1, q[0], q[1], r);
+          kg.addColorStop(0, '#fff6cf'); kg.addColorStop(0.5, '#e3b552'); kg.addColorStop(1, '#7a5214');
+          g.fillStyle = kg; g.beginPath(); g.arc(q[0], q[1], r, 0, TAU); g.fill();
+          continue;
+        }
+        const n = nrm(pl.n, pl.rot);
+        const pts = pl.pts.map((q) => proj(q, pl.rot));
+        if (pl.cull) {                                    // ściana odwrócona tyłem do kamery
+          const nc = toCam(n), m = pts[0];
+          const vx = ox - m[4], vy = oy - m[5], vz = PERSP - m[2];
+          if (nc[0] * vx + nc[1] * vy + nc[2] * vz <= 0) continue;
+        }
+        const col = shade(pl.col, n, pl.two, pl.shine);
+        g.beginPath();
+        g.moveTo(pts[0][0], pts[0][1]);
+        for (let j = 1; j < pts.length; j++) g.lineTo(pts[j][0], pts[j][1]);
+        g.closePath();
+        g.fillStyle = col; g.fill();
+        g.strokeStyle = col; g.lineWidth = 0.7; g.stroke();   // bez szczelin między ściankami
+        if (pl.sep) {                                     // złote linie: między polami i obwódki pierścienia
+          g.strokeStyle = 'rgba(226,191,104,.95)';
+          g.lineWidth = Math.max(0.6, 0.006 * S);
+          g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); g.lineTo(pts[3][0], pts[3][1]); g.stroke();
+          g.lineWidth = Math.max(0.8, 0.01 * S);
+          g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); g.lineTo(pts[1][0], pts[1][1]); g.moveTo(pts[2][0], pts[2][1]); g.lineTo(pts[3][0], pts[3][1]); g.stroke();
+        }
+        if (pl.num !== null && pl.num !== undefined) {   // numer w perspektywie (lokalne osie: styczna i promień)
+          const rm = (R_RING + R_PK) / 2, e = 0.01;
+          const c = proj(at(pl.am, rm, ZR + 0.001), true);
+          const tx = proj(at(pl.am + e / rm, rm, ZR + 0.001), true), ry = proj(at(pl.am, rm - e, ZR + 0.001), true);
+          const k1 = 1 / (e * Rr);
+          g.save();
+          g.setTransform(dpr * (tx[0] - c[0]) * k1, dpr * (tx[1] - c[1]) * k1, dpr * (ry[0] - c[0]) * k1, dpr * (ry[1] - c[1]) * k1, dpr * c[0], dpr * c[1]);
+          g.fillStyle = '#fff'; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText(String(pl.num), 0, 0);
+          g.restore();
+        }
+      }
+      if (ball && ball.at >= polys.length) drawBall();
+    }
+
     function stop() {
       cancelAnimationFrame(raf); raf = 0; offAt = 0;
       wheel.pause(true);
     }
-    const ro = new ResizeObserver(() => { if (on) build(); });
+    const ro = new ResizeObserver(() => { if (on) size(); });
     ro.observe(views);
     wheel.pause(true);
 
@@ -127,14 +299,13 @@
       show() {
         if (on) return;
         on = true; landed = false; offAt = 0;
-        build();
+        size();
         Object.assign(cam, { tilt: 12, yaw: -75, zoom: 0.45, fx: 0, fy: 0, ty: -40 });
         boardView.classList.add('away');
         views.classList.remove('banner'); void views.offsetWidth; views.classList.add('banner');
         vw.classList.add('on');
         reveal.className = 'w3-reveal'; reveal.innerHTML = '';
         caption.classList.add('on');
-        wheel.pause(false);
         t0 = performance.now() + 450; last = 0;            // kamera rusza, gdy plansza już odjeżdża
         cancelAnimationFrame(raf);
         raf = requestAnimationFrame(frame);
@@ -227,13 +398,8 @@
               <div class="chip-legend"><span><i class="lg mine"></i>Twoje żetony</span><span><i class="lg other"></i>Żetony innych graczy</span></div>
             </div>
             <div class="lr-wheelview" id="lr-wheelview" aria-hidden="true">
-              <div class="w3-scene"><div class="w3-world" id="w3-world">
-                <div class="w3-table"></div>
-                <div class="w3-rim" id="w3-rim"></div>
-                <div class="wheel-wrap w3-disc" id="wheel-wrap"><canvas id="wheel"></canvas></div>
-                <div class="w3-lip" id="w3-lip"></div>
-                <div class="w3-ball" id="w3-ball"></div>
-              </div></div>
+              <div class="w3-scene"><canvas id="w3-cv"></canvas>
+                <div class="wheel-wrap w3-disc" id="wheel-wrap"><canvas id="wheel"></canvas></div></div>
               <div class="w3-caption" id="w3-caption">Kręcimy…</div>
               <div class="w3-reveal" id="w3-reveal"></div>
             </div>
@@ -242,7 +408,7 @@
       </div>
       ${G.gameFooter('Ruletka na żywo', 'live_roulette', ' (łącznie w rundzie)')}`;
 
-    const wheel = G.createWheel($('#wheel'), $('#wheel-wrap'), { ball3d: true, res: 1.7 });
+    const wheel = G.createWheel($('#wheel'), $('#wheel-wrap'), { ball3d: true });
     let alive = true;
     const view3d = wheel3d(view, wheel);
     onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); });
@@ -313,7 +479,6 @@
         pct = Math.max(0, Math.min(100, (left / (st.cycleMs - st.betMs - st.spinMs)) * 100));
       }
       $('#lr-status .ls-text').innerHTML = text;
-      $('#lr-boardview')?.classList.toggle('closing', st.phase === 'betting' && bettingLeft() < 4000);
       $('#lr-bar').style.width = pct + '%';
       $('#lr-status').className = `live-status ${st.phase}`;
     }

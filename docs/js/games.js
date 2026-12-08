@@ -313,6 +313,8 @@ const Games = (() => {
         const a = theta + b.phi;
         return { x: Math.sin(a) * b.r, y: -Math.cos(a) * b.r, r: b.r, size: R_BALL };
       },
+      /** Kąt obrotu wirnika (rad, zgodnie z ruchem wskazówek zegara) i stan kulki względem wirnika. */
+      angle() { return theta; },
       /** Postęp rzutu 0…1 (null, gdy kulka nie leci). */
       progress(now = performance.now()) { return spin ? Math.min(1, (now - spin.t0) / spin.T) : null; },
       /** Wstrzymuje rysowanie (np. gdy koło jest schowane); koło i kulka „kręcą się” dalej w tle. */
@@ -1804,7 +1806,7 @@ const Games = (() => {
   return { PLINKO_RISKS, presetPanel, ROULETTE_PRESETS, plinkoLabel, longPress,
     symbolHtml, rouletteDetails, TOWER_DIFFS,
     // wspólne elementy dla gier wieloosobowych (live.js)
-    createWheel, boardHtml, buildHotspots, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,
+    createWheel, WHEEL, boardHtml, buildHotspots, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,
     betField, wireBet, gameFooter, limitsFor, resultPop, clearPop, pushRecent, store,
   };
 })();

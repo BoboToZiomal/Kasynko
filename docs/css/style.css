@@ -785,7 +785,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 
 /* ───────── Gry na żywo ───────── */
 .live-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #fff; background: #d1153a; padding: 3px 9px; border-radius: 99px; width: max-content; }
-.live-badge i { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: blink 1.2s infinite; }
+.live-badge i { width: 7px; height: 7px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.8); }
 .cr-live { position: absolute; top: 12px; right: 14px; z-index: 3; }
 .live-status { background: var(--bg); border-radius: var(--radius); padding: 10px 12px; border: 1px solid var(--line); }
 .live-status .ls-text { font-size: 14px; color: var(--muted); min-height: 20px; }
@@ -2194,8 +2194,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .lr-views { position: relative; min-height: 470px; overflow: hidden; perspective: 1200px; }
 .lr-boardview { position: relative; transform-origin: 50% 0; transition: transform .7s cubic-bezier(.5,0,.3,1), opacity .55s ease, filter .6s; }
 .lr-boardview.away { transform: rotateX(48deg) translateY(-40px) scale(.82); opacity: 0; filter: blur(3px); pointer-events: none; transition-delay: .35s; }
-.lr-boardview.closing .board { box-shadow: 0 0 0 2px rgba(255,90,90,.55), 0 0 26px rgba(255,60,60,.25); animation: lrClosing 1s ease-in-out infinite; border-radius: 10px; }
-@keyframes lrClosing { 50% { box-shadow: 0 0 0 2px rgba(255,90,90,.9), 0 0 34px rgba(255,60,60,.45); } }
+
 .lr-banner { position: absolute; left: 50%; top: 32%; z-index: 6; transform: translate(-50%, -50%) scale(.6); opacity: 0; pointer-events: none; white-space: nowrap;
   font-family: Anton, Impact, sans-serif; font-size: clamp(26px, 6vw, 46px); letter-spacing: .04em; text-transform: uppercase; color: #fff;
   padding: 8px 26px; border-radius: 14px; background: linear-gradient(135deg, #d61c45, #7a0a2a); box-shadow: 0 10px 40px rgba(214,28,69,.55); }
@@ -2213,20 +2212,9 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
   transition: opacity .5s ease, visibility 0s linear .7s;
   background: radial-gradient(ellipse at 50% 60%, rgba(20,90,60,.35), transparent 70%); }
 .lr-wheelview.on { opacity: 1; visibility: visible; transition: opacity .6s ease .45s, visibility 0s; }
-.w3-scene { position: absolute; inset: 0; perspective: 900px; perspective-origin: 50% 22%; overflow: hidden; }
-.w3-world { position: absolute; left: 50%; top: 52%; width: var(--d, 360px); height: var(--d, 360px); margin: calc(var(--d, 360px) / -2) 0 0 calc(var(--d, 360px) / -2);
-  transform-style: preserve-3d; will-change: transform; }
-.w3-world > * { position: absolute; transform-style: preserve-3d; }
-.w3-table { left: 50%; top: 50%; width: calc(var(--d) * 2.1); height: calc(var(--d) * 2.1); margin: calc(var(--d) * -1.05) 0 0 calc(var(--d) * -1.05); border-radius: 50%;
-  transform: translateZ(calc(var(--d) * -0.1));
-  background: radial-gradient(circle, rgba(0,0,0,.75) 0 24%, rgba(0,0,0,.35) 31%, #1b6a45 34%, #0f4a30 55%, rgba(10,40,26,0) 70%); }
-.w3-rim, .w3-lip { left: 50%; top: 50%; width: 0; height: 0; }
-.w3-rim i, .w3-lip i { position: absolute; top: 0; left: 0; transform-origin: 50% 0; backface-visibility: visible; }
-.w3-rim i { height: calc(var(--d) * 0.1); background: linear-gradient(180deg, #a8682e, #6a3a16 40%, #3a1e0a); }
-.w3-lip i { height: calc(var(--d) * 0.028); background: linear-gradient(0deg, #8a5428, #c48a4e); }
-.wheel-wrap.w3-disc { inset: 0; width: 100%; height: 100%; box-shadow: none; transform: translateZ(0); }
-.w3-ball { left: 50%; top: 50%; width: 12px; height: 12px; border-radius: 50%; opacity: 0;
-  background: radial-gradient(circle at 34% 30%, #fff 0 18%, #e4e9f0 45%, #8e9aab 100%); box-shadow: 0 0 6px rgba(255,255,255,.35); }
+.w3-scene { position: absolute; inset: 0; overflow: hidden; }
+.w3-scene canvas#w3-cv { position: absolute; left: 0; top: 0; display: block; }
+.wheel-wrap.w3-disc { display: none; }
 .w3-caption { position: absolute; left: 50%; top: 14px; transform: translateX(-50%) translateY(-10px); opacity: 0; transition: opacity .4s, transform .4s;
   font-weight: 800; letter-spacing: .12em; text-transform: uppercase; font-size: 13px; color: rgba(255,255,255,.85);
   background: rgba(0,0,0,.45); padding: 5px 14px; border-radius: 99px; z-index: 2; }
@@ -2246,6 +2234,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 @media (max-width: 640px) {
   .lr-views { min-height: 360px; }
   .w3-num { width: 72px; height: 72px; font-size: 38px; }
+  .w3-lbl { font-size: 12px; white-space: nowrap; padding: 4px 10px; }
   .lr-players { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
