@@ -98,7 +98,8 @@
           pts: [at(a0, r1, z1), at(a1, r1, z1), at(a1, r2, z2), at(a0, r2, z2)],
           n: [Math.sin(am) * nr, -Math.cos(am) * nr, nz],
           key: o.key ?? (z1 + z2) / 2, cull: !!o.cull, rot: !!o.rot, col: typeof o.col === 'function' ? o.col(i) : o.col,
-          num: o.num ? G.WHEEL[i] : null, am, sep: !!o.sep,
+          num: o.num ? G.WHEEL[i] : null, am, sep: !!o.sep, split: !!o.split,
+          cx: Math.sin(am) * (r1 + r2) / 2, cy: -Math.cos(am) * (r1 + r2) / 2,
         });
       }
     }
@@ -111,17 +112,17 @@
     ring(56, R_RIM, ZT, R_RIM, ZB, { cull: true, col: C.wall, key: ZB - 0.002 });                 // wewnętrzna ścianka obudowy (o nią toczy się kulka)
     ring(56, R_RIM, ZB, R_TR, ZB2, { col: C.track, key: ZB2 });                                   // tor kulki
     ring(56, R_TR, ZB2, R_RING, ZR, { col: C.apron, key: (ZB2 + ZR) / 2 });                        // zjazd
-    ring(P, R_PK, ZR, R_PK, ZP, { rot: true, cull: true, col: (i) => C.pk[colOf(i)], key: (ZR + ZP) / 2 + 0.001 });   // ścianka kieszeni pod numerem
+    ring(P, R_PK, ZR, R_PK, ZP, { rot: true, cull: true, split: true, col: (i) => C.pk[colOf(i)], key: (ZR + ZP) / 2 + 0.001 });   // ścianka kieszeni pod numerem
     ring(P, R_PK + 0.004, ZP, R_IN - 0.004, ZP, { rot: true, col: (i) => C.pk[colOf(i)], key: ZP });                  // dno kieszeni
     ring(P, R_IN, ZP, R_IN, ZF, { cull: true, col: C.inner, key: (ZP + ZF) / 2 });                // wewnętrzna ścianka
-    ring(P, R_RING, ZR, R_PK, ZR, { rot: true, col: (i) => C.band[colOf(i)], key: ZR, num: true, sep: true });        // pola z numerami
+    ring(P, R_RING, ZR, R_PK, ZR, { rot: true, split: true, col: (i) => C.band[colOf(i)], key: ZR, num: true, sep: true });        // pola z numerami
     ring(40, R_IN, ZF, R_TOP, ZC, { col: C.cone, key: (ZF + ZC) / 2 });                            // stożek
     ring(40, R_TOP, ZC, 0, ZC, { col: C.gold, key: ZC });                                          // czubek
     // przegródki między kieszeniami (dwustronne pionowe płytki)
     for (let i = 0; i < P; i++) {
       const a = (i - 0.5) * SEG;
       polys.push({ pts: [at(a, R_PK, ZFR), at(a, R_IN, ZFR), at(a, R_IN, ZP), at(a, R_PK, ZP)], n: [Math.cos(a), Math.sin(a), 0], two: true,
-        key: (ZFR + ZP) / 2 + 0.0005, rot: true, col: C.fret });
+        key: (ZFR + ZP) / 2 + 0.0005, rot: true, col: C.fret, split: true, cx: Math.sin(a) * (R_PK + R_IN) / 2, cy: -Math.cos(a) * (R_PK + R_IN) / 2 });
     }
     // odbijacze (romby) na zjeździe
     for (let k = 0; k < 8; k++) {
@@ -223,8 +224,11 @@
       if (b) {
         const zs = zSurf(b.r);
         ball = { x: b.x, y: b.y, z: zs + R_BALL * 1.02, zs, key: zs + R_BALL * 0.5 };
-        // w kieszeni: po dnie, ściankach i przegródkach, ale przed polami numerów i stożkiem (bliższe zasłaniają tylko dół kulki)
-        ball.at = ballKeyAt(b.r < R_PK - 0.004 ? ZR - 0.004 : ball.key);
+        // w kieszeni (i przy wpadaniu): pola numerów, przegródki i ścianki leżące ZA kulką rysujemy przed nią,
+        // a te PRZED kulką (bliżej kamery) – po niej, więc zasłaniają tylko jej dół i kulka nie „przenika” przez pola
+        ball.split = b.r < R_PK + 0.014;
+        ball.at = ballKeyAt(ball.split ? ZR + 0.0005 : ball.key);
+        ball.y1 = ball.x * sy + ball.y * cy;
       }
       const drawBall = () => {
         // cień na podłożu
@@ -240,22 +244,34 @@
       };
       const font = `700 ${(0.066 * Rr).toFixed(1)}px Rubik, Arial, sans-serif`;
       g.lineJoin = 'round';
+      const front = [];
+      const isFront = (pl) => {
+        let x = pl.cx, y = pl.cy;
+        if (pl.rot) { const x1 = x * ct - y * st; y = x * st + y * ct; x = x1; }
+        return x * sy + y * cy > ball.y1;
+      };
       for (let i = 0; i < polys.length; i++) {
-        if (ball && i === ball.at) drawBall();
+        if (ball && i === ball.at) { drawBall(); front.forEach(drawPoly); front.length = 0; }
         const pl = polys[i];
+        if (ball && ball.split && pl.split && i < ball.at && isFront(pl)) { front.push(pl); continue; }
+        drawPoly(pl);
+      }
+      if (ball && ball.at >= polys.length) { drawBall(); front.forEach(drawPoly); }
+
+      function drawPoly(pl) {
         if (pl.knob) {                                   // złota kulka (gałka)
           const q = proj(pl.knob, pl.rot), r = pl.rad * S * q[3];
           const kg = g.createRadialGradient(q[0] - r * 0.35, q[1] - r * 0.4, r * 0.1, q[0], q[1], r);
           kg.addColorStop(0, '#fff6cf'); kg.addColorStop(0.5, '#e3b552'); kg.addColorStop(1, '#7a5214');
           g.fillStyle = kg; g.beginPath(); g.arc(q[0], q[1], r, 0, TAU); g.fill();
-          continue;
+          return;
         }
         const n = nrm(pl.n, pl.rot);
         const pts = pl.pts.map((q) => proj(q, pl.rot));
         if (pl.cull) {                                    // ściana odwrócona tyłem do kamery
           const nc = toCam(n), m = pts[0];
           const vx = ox - m[4], vy = oy - m[5], vz = PERSP - m[2];
-          if (nc[0] * vx + nc[1] * vy + nc[2] * vz <= 0) continue;
+          if (nc[0] * vx + nc[1] * vy + nc[2] * vz <= 0) return;
         }
         const col = shade(pl.col, n, pl.two, pl.shine);
         g.beginPath();
@@ -283,7 +299,6 @@
           g.restore();
         }
       }
-      if (ball && ball.at >= polys.length) drawBall();
     }
 
     function stop() {

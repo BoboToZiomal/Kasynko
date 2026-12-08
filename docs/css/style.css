@@ -2070,8 +2070,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .pcard.glow { box-shadow: 0 0 0 3px #f6c544, 0 0 18px rgba(246,197,68,.7); }
 .sp-plate { position: relative; min-width: 150px; padding: 6px 14px 8px; border-radius: 12px; background: rgba(10,12,20,.92); border: 2px solid rgba(255,255,255,.12); text-align: center; box-shadow: 0 6px 16px rgba(0,0,0,.45); }
 .sp-seat-in.me .sp-plate { border-color: #f6c544; }
-.sp-seat-in.turn .sp-plate { box-shadow: 0 0 0 3px rgba(255,255,255,.8), 0 0 22px rgba(255,255,255,.3); animation: spTurn 1.4s ease-in-out infinite; }
-@keyframes spTurn { 50% { box-shadow: 0 0 0 3px #fff, 0 0 34px rgba(255,255,255,.5); } }
+.sp-seat-in.turn .sp-plate { box-shadow: 0 0 0 3px rgba(255,255,255,.85), 0 0 24px rgba(255,255,255,.35); }
 .sp-seat-in.won .sp-plate { border-color: var(--green); }
 .sp-seat-in.empty .sp-plate { border-style: dashed; background: rgba(0,0,0,.25); box-shadow: none; }
 .sp-name { font-weight: 800; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
@@ -2092,7 +2091,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 @keyframes popIn { from { transform: scale(.6); opacity: 0; } }
 .sp-bet, .sp-fly { position: absolute; display: flex; align-items: center; gap: 6px; font-weight: 900; font-size: 15px; color: #fff; background: rgba(8,10,18,.94);
   border: 2px solid #f6c544; padding: 2px 11px 2px 6px; border-radius: 99px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.55); font-variant-numeric: tabular-nums; z-index: 3; }
-.sp-bet { animation: spBetIn .3s cubic-bezier(.3,1.5,.5,1); }
+.sp-bet.in { animation: spBetIn .3s cubic-bezier(.3,1.5,.5,1); }
 @keyframes spBetIn { from { opacity: 0; scale: .5; } }
 .sp-fly { z-index: 6; pointer-events: none; will-change: transform, opacity; }
 .sp-fly.bare { background: none; border: 0; box-shadow: none; padding: 0; }

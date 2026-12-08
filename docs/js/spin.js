@@ -190,7 +190,7 @@
         </div>
         ${status ? `<div class="sp-status">${status}</div>` : ''}
         ${won ? `<div class="sp-won">+${chips(lh.won)}${lh.hand ? ` · ${esc(lh.hand)}` : ''}</div>` : s.hand ? `<div class="sp-hand">${esc(s.hand)}</div>` : ''}
-        ${s.bet > 0 && t.stage !== 'done' ? `<div class="sp-bet">${coinStack(s.bet, t.bb)}<b>${chips(s.bet)}</b></div>` : ''}
+        ${s.bet > 0 && t.stage !== 'done' ? `<div class="sp-bet${anim?.bet ? ' in' : ''}">${coinStack(s.bet, t.bb)}<b>${chips(s.bet)}</b></div>` : ''}
       </div>`;
     }
     const bbTxt = (v, t) => (t.bb ? `${(Math.round((v / t.bb) * 10) / 10).toString().replace('.', ',')} BB` : '');
@@ -249,6 +249,8 @@
           const order = dealt.findIndex((x) => x.seat === s.seat), n = dealt.length;
           anim = { deal: [order * 140, (n + order) * 140] };
         } else if (prev && prevT.handNo === t.handNo && (prev.cards || []).includes('??') && (s.cards || []).length && !s.cards.includes('??')) anim = { flip: true };
+        // żeton zakładu „wskakuje” tylko przy nowej/zmienionej stawce, nie przy każdym przerysowaniu miejsca
+        if (s.bet > 0 && (!prev || prev.bet !== s.bet || prevT.handNo !== t.handNo)) anim = { ...anim, bet: true };
         const key = seatHtml(s, t, null);
         if (put(el, key, seatHtml(s, t, anim))) {
           el.innerHTML = fillStack(el.innerHTML, shown[s.seat] ?? s.stack, t);
