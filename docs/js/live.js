@@ -61,7 +61,9 @@
       (misa oglądana z góry), więc bliższe, wyższe części zasłaniają kieszenie tak jak w prawdziwym kole. */
   function wheel3d(root, wheel) {
     const vw = $('#lr-wheelview', root), views = $('#lr-views', root), boardView = $('#lr-boardview', root);
-    const cv = $('#w3-cv', root), ctx = cv.getContext('2d');
+    const cv = $('#w3-cv', root);
+    const gl3 = Wheel3D.createRenderer(cv);                 // WebGL: prawdziwa bryła z buforem głębi
+    const ctx = gl3 ? null : cv.getContext('2d');           // bez WebGL – zastępczy rysunek na canvasie 2D
     const reveal = $('#w3-reveal', root), caption = $('#w3-caption', root);
     const P = 37, TAU = Math.PI * 2, SEG = TAU / P, PERSP = 900;
     // wysokości i promienie (ułamki promienia koła)
@@ -160,7 +162,7 @@
       const Dd = Math.round(Math.max(220, Math.min(W * 0.78, H * 1.12, 480))), Rr = Dd / 2;
       // cel kamery: wjazd (pierwsza sekunda), powolne krążenie, a przy wpadaniu kulki do kieszeni – najazd na nią
       const intro = ease(t / 1100);
-      const w = landed ? 1 : p === null ? 0 : smooth(0.64, 0.93, p);
+      const w = landed ? 1 : wheel.focus(now);
       const target = {
         tilt: 12 + (BASE.tilt - 12) * intro + w * 6,
         yaw: -75 + (BASE.yaw + 75) * intro + Math.max(0, t - 1100) * 0.0035,
@@ -181,8 +183,12 @@
     }
 
     function draw(b, Rr) {
-      const th = wheel.angle(), ct = Math.cos(th), st = Math.sin(th);
       const yaw = (cam.yaw * Math.PI) / 180, tl = (cam.tilt * Math.PI) / 180;
+      if (gl3) {
+        gl3.draw({ W, H, dpr, yaw, tilt: tl, S: Rr * cam.zoom, oy: H * 0.22, wy: H * 0.52 + cam.ty, fx: cam.fx, fy: cam.fy, theta: wheel.angle(), ball: b });
+        return;
+      }
+      const th = wheel.angle(), ct = Math.cos(th), st = Math.sin(th);
       const cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(tl), sx = Math.sin(tl);
       const S = Rr * cam.zoom, ox = W / 2, oy = H * 0.22, wx = W / 2, wy = H * 0.52 + cam.ty;
       // świat → ekran (zwraca [x, y, głębokość, skala])
@@ -303,11 +309,9 @@
 
     function stop() {
       cancelAnimationFrame(raf); raf = 0; offAt = 0;
-      wheel.pause(true);
     }
     const ro = new ResizeObserver(() => { if (on) size(); });
     ro.observe(views);
-    wheel.pause(true);
 
     return {
       /** Zamknięcie zakładów: baner, plansza odjeżdża w głąb, wjeżdża koło. */
@@ -413,8 +417,7 @@
               <div class="chip-legend"><span><i class="lg mine"></i>Twoje żetony</span><span><i class="lg other"></i>Żetony innych graczy</span></div>
             </div>
             <div class="lr-wheelview" id="lr-wheelview" aria-hidden="true">
-              <div class="w3-scene"><canvas id="w3-cv"></canvas>
-                <div class="wheel-wrap w3-disc" id="wheel-wrap"><canvas id="wheel"></canvas></div></div>
+              <div class="w3-scene"><canvas id="w3-cv"></canvas></div>
               <div class="w3-caption" id="w3-caption">Kręcimy…</div>
               <div class="w3-reveal" id="w3-reveal"></div>
             </div>
@@ -423,7 +426,7 @@
       </div>
       ${G.gameFooter('Ruletka na żywo', 'live_roulette', ' (łącznie w rundzie)')}`;
 
-    const wheel = G.createWheel($('#wheel'), $('#wheel-wrap'), { ball3d: true });
+    const wheel = Wheel3D.createBall();                 // kulka z fizyką + obrót wirnika
     let alive = true;
     const view3d = wheel3d(view, wheel);
     onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); });
