@@ -698,7 +698,7 @@ end $$;
 -- Gry z osobnymi limitami stawek (klucz → nazwa do komunikatów).
 create or replace function kasyno.game_names() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher","forge":"Piekielna Kuźnia","drill":"Diabelskie Wiertła","cross":"Piekielna Przeprawa"}'::jsonb
+  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher","forge":"Piekielna Kuźnia","drill":"Diabelskie Wiertła","cross":"Piekielna Przeprawa","spin":"Poker Spin"}'::jsonb
 $$;
 
 /** Przywileje prestiżu: mnożnik wszystkich bonusów (+50% za poziom, maks. ×6)
@@ -5445,6 +5445,732 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   from kasyno.users u join kasyno.avatars a on a.user_id = u.id
   where u.is_approved and kasyno.viewer(p_token) is not null and lower(u.username) in (select lower(x) from jsonb_array_elements_text(case when jsonb_typeof(p_names) = 'array' then p_names else '[]' end) x limit 40)
 $$;
+
+-- ═══════════════════════════ POKER SPIN (turniej Texas Hold'em dla 3 graczy) ═══════════════════════════
+-- Przebieg: gracz płaci wpisowe i siada przy stole (waiting). Gdy usiądzie 3 graczy albo minie czas oczekiwania,
+-- wolne miejsca zajmują boty, a koło losuje mnożnik puli (spinning). Potem turniej (playing): każdy ma 500 żetonów
+-- turniejowych, blindy rosną co 2 minuty, gra trwa, aż jeden gracz zbierze wszystko – on wygrywa pulę = wpisowe × mnożnik.
+-- Talia każdego rozdania: HMAC(ziarno stołu, "spin:<id>:<numer rozdania>"), mnożnik: nonce 0 – ziarno ujawniamy po turnieju.
+create table if not exists kasyno.spin_tables (
+  id          bigserial primary key,
+  buyin       bigint not null,
+  status      text not null default 'waiting',     -- waiting | spinning | playing | finished
+  mult        int,
+  prize       bigint not null default 0,
+  seed        text not null,
+  hand_no     int not null default 0,
+  level       int not null default 1,
+  sb          bigint not null default 10,
+  bb          bigint not null default 20,
+  button      int,
+  stage       text,                                 -- preflop | flop | turn | river | done
+  deck        int[] not null default '{}',
+  board       int[] not null default '{}',
+  to_act      int,
+  deadline    timestamptz,
+  cur_bet     bigint not null default 0,
+  min_raise   bigint not null default 0,
+  runout      boolean not null default false,
+  log         jsonb not null default '[]',
+  last_hand   jsonb,
+  started_at  timestamptz,
+  finished_at timestamptz,
+  created_at  timestamptz not null default now()
+);
+create index if not exists spin_tables_status on kasyno.spin_tables(status, buyin);
+create table if not exists kasyno.spin_seats (
+  table_id    bigint not null references kasyno.spin_tables(id) on delete cascade,
+  seat        int not null,
+  user_id     bigint references kasyno.users(id) on delete cascade,   -- null = bot
+  bot_name    text,
+  tok         bigint not null default 0,            -- ile wpisowego z żetonów specjalnych (do zwrotu)
+  stack       bigint not null default 500,
+  hole        int[] not null default '{}',
+  street_bet  bigint not null default 0,
+  total_bet   bigint not null default 0,
+  folded      boolean not null default false,
+  allin       boolean not null default false,
+  acted       boolean not null default false,
+  shown       boolean not null default false,
+  place       int,
+  payout      bigint,
+  timeouts    int not null default 0,
+  primary key (table_id, seat)
+);
+create index if not exists spin_seats_user on kasyno.spin_seats(user_id);
+alter table kasyno.spin_tables enable row level security;
+alter table kasyno.spin_seats enable row level security;
+
+-- ── karty: 0..51, ranga = c / 4 (0 = dwójka … 12 = as), kolor = c % 4 (pik, kier, karo, trefl) ──
+create or replace function kasyno.spin_card(c int) returns text
+language sql immutable set search_path = '' as $$
+  select (array['2','3','4','5','6','7','8','9','10','J','Q','K','A'])[c / 4 + 1] || (array['S','H','D','C'])[c % 4 + 1]
+$$;
+create or replace function kasyno.spin_cards(a int[]) returns jsonb
+language sql immutable set search_path = '' as $$
+  select coalesce(jsonb_agg(kasyno.spin_card(x) order by o), '[]'::jsonb) from unnest(a) with ordinality z(x, o)
+$$;
+
+/** Siła układu jako liczba (większa = lepsza): kategoria × 13⁵ + pięć rang rozstrzygających. */
+create or replace function kasyno.pk_code(p_cat int, k int[]) returns bigint
+language plpgsql immutable set search_path = '' as $$
+declare v bigint := p_cat; i int;
+begin
+  for i in 1..5 loop v := v * 13 + coalesce(k[i], 0); end loop;
+  return v;
+end $$;
+/** Najwyższa karta strita w masce rang (bit r = ranga r), -1 gdy brak. Uwzględnia strit od asa (A-2-3-4-5). */
+create or replace function kasyno.pk_straight(m int) returns int
+language plpgsql immutable set search_path = '' as $$
+declare hi int;
+begin
+  for hi in reverse 12..4 loop
+    if (m >> (hi - 4)) & 31 = 31 then return hi; end if;
+  end loop;
+  if m & 4111 = 4111 then return 3; end if;
+  return -1;
+end $$;
+/** Najlepszy układ 5 kart z podanych (2–7 kart). */
+create or replace function kasyno.pk_eval(p_cards int[]) returns bigint
+language plpgsql immutable set search_path = '' as $$
+declare cnt int[] := array_fill(0, array[13]); sc int[] := array_fill(0, array[4]); sm int[] := array_fill(0, array[4]);
+        m int := 0; c int; r int; s int; fs int := -1; hi int; k int[] := '{}'; q int; t int; p1 int; p2 int;
+begin
+  foreach c in array coalesce(p_cards, '{}'::int[]) loop
+    r := c / 4; s := c % 4;
+    cnt[r + 1] := cnt[r + 1] + 1; sc[s + 1] := sc[s + 1] + 1;
+    sm[s + 1] := sm[s + 1] | (1 << r); m := m | (1 << r);
+  end loop;
+  for s in 0..3 loop if sc[s + 1] >= 5 then fs := s; end if; end loop;
+  if fs >= 0 then
+    hi := kasyno.pk_straight(sm[fs + 1]);
+    if hi >= 0 then return kasyno.pk_code(8, array[hi]); end if;
+  end if;
+  for r in reverse 12..0 loop
+    if cnt[r + 1] = 4 then q := r; exit; end if;
+  end loop;
+  if q is not null then
+    for r in reverse 12..0 loop if r <> q and cnt[r + 1] > 0 then k := array[r]; exit; end if; end loop;
+    return kasyno.pk_code(7, array[q] || k);
+  end if;
+  for r in reverse 12..0 loop
+    if cnt[r + 1] = 3 and t is null then t := r;
+    elsif cnt[r + 1] >= 2 then
+      if p1 is null then p1 := r; elsif p2 is null then p2 := r; end if;
+    end if;
+  end loop;
+  if t is not null and p1 is not null then return kasyno.pk_code(6, array[t, p1]); end if;
+  if fs >= 0 then
+    for r in reverse 12..0 loop
+      if sm[fs + 1] & (1 << r) <> 0 and cardinality(k) < 5 then k := k || r; end if;
+    end loop;
+    return kasyno.pk_code(5, k);
+  end if;
+  hi := kasyno.pk_straight(m);
+  if hi >= 0 then return kasyno.pk_code(4, array[hi]); end if;
+  if t is not null then
+    for r in reverse 12..0 loop if r <> t and cnt[r + 1] > 0 and cardinality(k) < 2 then k := k || r; end if; end loop;
+    return kasyno.pk_code(3, array[t] || k);
+  end if;
+  if p2 is not null then
+    for r in reverse 12..0 loop if r <> p1 and r <> p2 and cnt[r + 1] > 0 and cardinality(k) < 1 then k := k || r; end if; end loop;
+    return kasyno.pk_code(2, array[p1, p2] || k);
+  end if;
+  if p1 is not null then
+    for r in reverse 12..0 loop if r <> p1 and cnt[r + 1] > 0 and cardinality(k) < 3 then k := k || r; end if; end loop;
+    return kasyno.pk_code(1, array[p1] || k);
+  end if;
+  for r in reverse 12..0 loop if cnt[r + 1] > 0 and cardinality(k) < 5 then k := k || r; end if; end loop;
+  return kasyno.pk_code(0, k);
+end $$;
+/** Nazwa układu po polsku. */
+create or replace function kasyno.pk_name(v bigint) returns text
+language sql immutable set search_path = '' as $$
+  select case v / 371293
+    when 8 then case when (v / 28561) % 13 = 12 then 'Poker królewski' else 'Poker' end
+    when 7 then 'Kareta ' || g
+    when 6 then 'Full'
+    when 5 then 'Kolor'
+    when 4 then 'Strit'
+    when 3 then 'Trójka ' || g
+    when 2 then 'Dwie pary'
+    when 1 then 'Para ' || g
+    else 'Wysoka karta' end
+  from (select (array['dwójek','trójek','czwórek','piątek','szóstek','siódemek','ósemek','dziewiątek','dziesiątek','waletów','dam','króli','asów'])[(v / 28561) % 13 + 1] g) x
+$$;
+
+/** Mała ciemna na danym poziomie (duża = 2 × mała). Poziom rośnie co 2 minuty turnieju. */
+create or replace function kasyno.spin_sb(p_level int) returns bigint
+language sql immutable set search_path = '' as $$
+  select (array[10,15,20,30,40,50,60,80,100,150,200,300,400,500,700,1000,1500,2000])[least(greatest(p_level, 1), 18)]::bigint
+$$;
+/** Mnożnik puli z liczby 0..99 999: ×2 75%, ×3 15%, ×5 7%, ×10 2,5%, ×25 0,4%, ×100 0,09%, ×1000 0,01%. */
+create or replace function kasyno.spin_mult_of(r int) returns int
+language sql immutable set search_path = '' as $$
+  select case when r < 75000 then 2 when r < 90000 then 3 when r < 97000 then 5 when r < 99500 then 10
+              when r < 99900 then 25 when r < 99990 then 100 else 1000 end
+$$;
+
+-- ── boty ──
+/** Siła startowej ręki (wzór Chena: od ok. −1 do 20). */
+create or replace function kasyno.spin_chen(h int[]) returns numeric
+language plpgsql immutable set search_path = '' as $$
+declare r1 int := greatest(h[1] / 4, h[2] / 4); r2 int := least(h[1] / 4, h[2] / 4); v numeric; gap int;
+begin
+  v := case r1 when 12 then 10 when 11 then 8 when 10 then 7 when 9 then 6 else (r1 + 2) / 2.0 end;
+  if r1 = r2 then return greatest(v * 2, 5); end if;
+  if h[1] % 4 = h[2] % 4 then v := v + 2; end if;
+  gap := r1 - r2 - 1;
+  v := v - case gap when 0 then 0 when 1 then 1 when 2 then 2 when 3 then 4 else 5 end;
+  if gap <= 1 and r1 < 10 then v := v + 1; end if;
+  return v;
+end $$;
+/** Siła ręki po flopie (0..1): układ zrobiony kartami gracza, para wysoka/niska, dobieranie do koloru i strita. */
+create or replace function kasyno.spin_strength(h int[], b int[]) returns numeric
+language plpgsql immutable set search_path = '' as $$
+declare me bigint := kasyno.pk_eval(h || b); bd bigint := kasyno.pk_eval(b); cm int; cb int; p int; bmax int := -1; c int;
+        hs numeric; al int[] := h || b; s int; n int; m int := 0; hm int := 0; i int;
+begin
+  cm := me / 371293; cb := bd / 371293;
+  foreach c in array b loop bmax := greatest(bmax, c / 4); end loop;
+  if cm > cb then
+    if cm >= 4 then hs := 0.92;
+    elsif cm = 3 then hs := 0.88;
+    elsif cm = 2 then hs := 0.78;
+    else
+      p := (me / 28561) % 13;
+      hs := case when p >= bmax then 0.68 when p >= bmax - 3 then 0.5 else 0.38 end;
+    end if;
+  elsif cm >= 4 then hs := 0.3;
+  else hs := case when greatest(h[1] / 4, h[2] / 4) >= 11 then 0.2 else 0.12 end;
+  end if;
+  if cardinality(b) < 5 and hs < 0.45 then
+    for s in 0..3 loop
+      n := 0;
+      foreach c in array al loop if c % 4 = s then n := n + 1; end if; end loop;
+      if n = 4 and (h[1] % 4 = s or h[2] % 4 = s) then hs := greatest(hs, 0.44); end if;
+    end loop;
+    foreach c in array al loop m := m | (1 << (c / 4)); end loop;
+    foreach c in array h loop hm := hm | (1 << (c / 4)); end loop;
+    for i in 1..8 loop
+      if (m >> i) & 15 = 15 and (hm >> i) & 15 <> 0 then hs := greatest(hs, 0.4); end if;
+    end loop;
+  end if;
+  return hs;
+end $$;
+/** Decyzja bota: fold / check / call / raise (do kwoty amt) / allin. Losowość: zwykły generator (nie ziarno stołu). */
+create or replace function kasyno.spin_bot_decide(p_tid bigint, p_seat int, out act text, out amt bigint)
+language plpgsql set search_path = '' as $$
+declare t kasyno.spin_tables; s kasyno.spin_seats; to_call bigint; pot bigint; n int; eff bigint; bbs numeric; ch numeric;
+        hs numeric; odds numeric; rnd numeric := random(); maxt bigint; thr numeric;
+begin
+  select * into t from kasyno.spin_tables where id = p_tid;
+  select * into s from kasyno.spin_seats where table_id = p_tid and seat = p_seat;
+  to_call := least(greatest(t.cur_bet - s.street_bet, 0), s.stack);
+  select coalesce(sum(total_bet), 0) into pot from kasyno.spin_seats where table_id = p_tid;
+  select count(*) into n from kasyno.spin_seats where table_id = p_tid and place is null and not folded;
+  eff := least(s.stack + s.street_bet, coalesce((select max(stack + street_bet) from kasyno.spin_seats
+                                                 where table_id = p_tid and seat <> p_seat and place is null and not folded), 0));
+  bbs := eff::numeric / greatest(t.bb, 1);
+  maxt := s.street_bet + s.stack;
+  if t.stage = 'preflop' then
+    ch := kasyno.spin_chen(s.hole) + case when n = 2 then 1.5 else 0 end;
+    if bbs <= 12 then                                    -- krótki stos: all-in albo pas
+      thr := case when t.cur_bet > t.bb then (case when to_call * 2 >= s.stack then 9 else 8 end)
+                  when bbs <= 5 then 4 when bbs <= 8 then 6 else 7.5 end;
+      if ch >= thr or (t.cur_bet <= t.bb and rnd < 0.05) then act := 'allin'; return; end if;
+      act := case when to_call = 0 then 'check' else 'fold' end; return;
+    end if;
+    if t.cur_bet <= t.bb then                            -- nikt jeszcze nie podbił
+      thr := case when n = 2 then 5 else 7 end;
+      if ch >= thr or rnd < 0.08 then
+        act := 'raise'; amt := least(maxt, t.bb * 2 + case when rnd < 0.5 then t.bb / 2 else t.bb end); return;
+      end if;
+      if to_call = 0 then act := 'check'; return; end if;
+      if ch >= 4 and to_call <= t.sb then act := 'call'; return; end if;
+      act := 'fold'; return;
+    end if;
+    if ch >= 11 or (ch >= 9 and rnd < 0.3) then act := 'raise'; amt := least(maxt, t.cur_bet * 3); return; end if;
+    thr := case when n = 2 then 6.5 else 8 end;
+    if ch >= thr or (to_call <= t.bb and ch >= 5) then act := 'call'; return; end if;
+    act := case when to_call = 0 then 'check' else 'fold' end; return;
+  end if;
+  hs := kasyno.spin_strength(s.hole, t.board);
+  if to_call = 0 then
+    if hs >= 0.65 or (hs >= 0.38 and rnd < 0.45) or rnd < 0.1 then
+      act := 'raise'; amt := least(maxt, greatest(t.bb, round(pot * (0.5 + random() * 0.3))::bigint)); return;
+    end if;
+    act := 'check'; return;
+  end if;
+  odds := to_call::numeric / (pot + to_call);
+  if hs >= 0.85 and rnd < 0.6 then act := 'raise'; amt := least(maxt, t.cur_bet * 3); return; end if;
+  if to_call >= s.stack then
+    act := case when hs >= 0.66 or (hs >= 0.5 and odds < 0.3) then 'call' else 'fold' end; return;
+  end if;
+  if hs >= 0.6 or (hs >= 0.38 and odds <= 0.3) or (hs >= 0.5 and odds <= 0.4) then act := 'call'; return; end if;
+  act := 'fold';
+end $$;
+
+-- ── przebieg rozdania ──
+/** Następny gracz, który musi działać (po miejscu p_after, zgodnie z ruchem wskazówek zegara). */
+create or replace function kasyno.spin_next_actor(p_tid bigint, p_after int) returns int
+language plpgsql set search_path = '' as $$
+declare t kasyno.spin_tables; k int; st int; s kasyno.spin_seats;
+begin
+  select * into t from kasyno.spin_tables where id = p_tid;
+  for k in 1..3 loop
+    st := ((p_after - 1 + k) % 3) + 1;
+    select * into s from kasyno.spin_seats where table_id = p_tid and seat = st;
+    if s.place is null and not s.folded and not s.allin and (not s.acted or s.street_bet < t.cur_bet) then return st; end if;
+  end loop;
+  return null;
+end $$;
+/** Następne żywe miejsce (gracz jeszcze w turnieju) po p_after. */
+create or replace function kasyno.spin_next_alive(p_tid bigint, p_after int) returns int
+language sql stable set search_path = '' as $$
+  select seat from kasyno.spin_seats where table_id = p_tid and place is null
+  order by (seat - coalesce(p_after, 0) - 1 + 3) % 3 limit 1
+$$;
+create or replace function kasyno.spin_set_turn(p_tid bigint, p_seat int) returns void
+language plpgsql set search_path = '' as $$
+declare s kasyno.spin_seats;
+begin
+  select * into s from kasyno.spin_seats where table_id = p_tid and seat = p_seat;
+  update kasyno.spin_tables set to_act = p_seat, deadline = case
+      when s.user_id is null then now() + make_interval(secs => 0.9 + random() * 1.4)
+      when s.timeouts >= 2 then now() + interval '3 seconds'
+      else now() + interval '20 seconds' end
+  where id = p_tid;
+end $$;
+create or replace function kasyno.spin_log(p_tid bigint, p_seat int, p_act text, p_amt bigint) returns void
+language sql set search_path = '' as $$
+  update kasyno.spin_tables set log = (case when jsonb_array_length(log) >= 40 then log - 0 else log end)
+                                      || jsonb_build_array(jsonb_build_object('seat', p_seat, 'a', p_act, 'amt', p_amt, 'st', stage))
+  where id = p_tid
+$$;
+
+/** Wykładanie kolejnej ulicy (flop / turn / river). */
+create or replace function kasyno.spin_next_street(p_tid bigint) returns void
+language plpgsql set search_path = '' as $$
+declare t kasyno.spin_tables; k int; nxt text; actor int; can int;
+begin
+  select * into t from kasyno.spin_tables where id = p_tid;
+  k := case t.stage when 'preflop' then 3 else 1 end;
+  nxt := case t.stage when 'preflop' then 'flop' when 'flop' then 'turn' else 'river' end;
+  update kasyno.spin_tables set board = board || deck[1:k], deck = deck[k + 1:], stage = nxt, cur_bet = 0, min_raise = bb, to_act = null
+  where id = p_tid;
+  update kasyno.spin_seats set street_bet = 0, acted = false where table_id = p_tid;
+  select count(*) into can from kasyno.spin_seats where table_id = p_tid and place is null and not folded and not allin;
+  if can <= 1 then
+    update kasyno.spin_seats set shown = true where table_id = p_tid and place is null and not folded;
+    update kasyno.spin_tables set runout = true, deadline = now() + interval '1400 milliseconds' where id = p_tid;
+    return;
+  end if;
+  actor := kasyno.spin_next_actor(p_tid, t.button);
+  perform kasyno.spin_set_turn(p_tid, actor);
+end $$;
+
+/** Koniec rozdania: podział puli (z pulami pobocznymi), odpadnięcia, przerwa przed kolejnym rozdaniem. */
+create or replace function kasyno.spin_end_hand(p_tid bigint, p_showdown boolean) returns void
+language plpgsql set search_path = '' as $$
+declare t kasyno.spin_tables; lv bigint; prev bigint := 0; amt bigint; best bigint; nw int; share bigint; rem bigint;
+        won jsonb := '{}'; s record; fb boolean; alive int; pl int; summary jsonb; pots jsonb := '[]';
+begin
+  select * into t from kasyno.spin_tables where id = p_tid;
+  if p_showdown then
+    update kasyno.spin_seats set shown = true where table_id = p_tid and place is null and not folded;
+  end if;
+  for lv in select distinct total_bet from kasyno.spin_seats where table_id = p_tid and total_bet > 0 order by 1 loop
+    select coalesce(sum(least(total_bet, lv) - least(total_bet, prev)), 0) into amt from kasyno.spin_seats where table_id = p_tid;
+    -- do tej części puli mają prawo gracze w rozdaniu, którzy dołożyli co najmniej do tego poziomu
+    fb := not exists (select 1 from kasyno.spin_seats where table_id = p_tid and place is null and not folded and total_bet >= lv);
+    select max(case when p_showdown then kasyno.pk_eval(hole || t.board) else 0 end) into best
+    from kasyno.spin_seats where table_id = p_tid and place is null and not folded and (total_bet >= lv or fb);
+    select count(*) into nw from kasyno.spin_seats where table_id = p_tid and place is null and not folded and (total_bet >= lv or fb)
+      and (case when p_showdown then kasyno.pk_eval(hole || t.board) else 0 end) = best;
+    share := amt / nw; rem := amt - share * nw;
+    for s in select seat from kasyno.spin_seats where table_id = p_tid and place is null and not folded and (total_bet >= lv or fb)
+               and (case when p_showdown then kasyno.pk_eval(hole || t.board) else 0 end) = best
+             order by (seat - t.button - 1 + 3) % 3 loop
+      won := jsonb_set(won, array[s.seat::text], to_jsonb(coalesce((won ->> s.seat::text)::bigint, 0) + share + rem));
+      rem := 0;                                          -- reszta z podziału: pierwszy zwycięzca za przyciskiem
+    end loop;
+    if amt > 0 then pots := pots || jsonb_build_array(amt); end if;
+    prev := lv;
+  end loop;
+  for s in select key, value from jsonb_each_text(won) loop
+    update kasyno.spin_seats set stack = stack + s.value::bigint where table_id = p_tid and seat = s.key::int;
+  end loop;
+  select jsonb_agg(jsonb_build_object(
+      'seat', x.seat, 'won', coalesce((won ->> x.seat::text)::bigint, 0), 'bet', x.total_bet, 'folded', x.folded,
+      'cards', case when x.shown then kasyno.spin_cards(x.hole) else '[]'::jsonb end,
+      'hand', case when x.shown and cardinality(t.board) >= 3 then kasyno.pk_name(kasyno.pk_eval(x.hole || t.board)) end) order by x.seat)
+    into summary from kasyno.spin_seats x where x.table_id = p_tid and x.place is null;
+  -- odpadnięcia: kto zaczął rozdanie z większym stosem, zajmuje wyższe miejsce
+  select count(*) into alive from kasyno.spin_seats where table_id = p_tid and place is null;
+  pl := alive;
+  for s in select seat from kasyno.spin_seats where table_id = p_tid and place is null and stack = 0 order by total_bet, seat desc loop
+    update kasyno.spin_seats set place = pl where table_id = p_tid and seat = s.seat;
+    pl := pl - 1;
+  end loop;
+  update kasyno.spin_tables set stage = 'done', to_act = null, runout = false,
+         deadline = now() + case when p_showdown then interval '5 seconds' else interval '2500 milliseconds' end,
+         last_hand = jsonb_build_object('hand', t.hand_no, 'board', kasyno.spin_cards(t.board), 'showdown', p_showdown,
+                                        'pots', pots, 'seats', coalesce(summary, '[]'::jsonb))
+  where id = p_tid;
+end $$;
+
+/** Po każdym ruchu: następny gracz, następna ulica, all-in (dokładanie kart) albo koniec rozdania. */
+create or replace function kasyno.spin_advance(p_tid bigint) returns void
+language plpgsql set search_path = '' as $$
+declare t kasyno.spin_tables; live int; can int; nxt int;
+begin
+  select * into t from kasyno.spin_tables where id = p_tid;
+  select count(*) into live from kasyno.spin_seats where table_id = p_tid and place is null and not folded;
+  if live <= 1 then perform kasyno.spin_end_hand(p_tid, false); return; end if;
+  nxt := kasyno.spin_next_actor(p_tid, t.to_act);
+  if nxt is not null then perform kasyno.spin_set_turn(p_tid, nxt); return; end if;
+  if t.stage = 'river' then perform kasyno.spin_end_hand(p_tid, true); return; end if;
+  select count(*) into can from kasyno.spin_seats where table_id = p_tid and place is null and not folded and not allin;
+  if can <= 1 then
+    update kasyno.spin_seats set shown = true where table_id = p_tid and place is null and not folded;
+    update kasyno.spin_tables set runout = true, to_act = null, deadline = now() + interval '1400 milliseconds' where id = p_tid;
+    return;
+  end if;
+  perform kasyno.spin_next_street(p_tid);
+end $$;
+
+/** Ruch gracza albo bota. Nieprawidłowe ruchy bota/automatu są poprawiane (np. „sprawdź” bez stawki → „czekaj”). */
+create or replace function kasyno.spin_act(p_tid bigint, p_seat int, p_act text, p_amt bigint default null) returns void
+language plpgsql set search_path = '' as $$
+declare t kasyno.spin_tables; s kasyno.spin_seats; to_call bigint; put bigint; tgt bigint; maxt bigint; others int; a text := p_act;
+begin
+  select * into t from kasyno.spin_tables where id = p_tid;
+  select * into s from kasyno.spin_seats where table_id = p_tid and seat = p_seat;
+  to_call := greatest(0, t.cur_bet - s.street_bet);
+  maxt := s.street_bet + s.stack;
+  select count(*) into others from kasyno.spin_seats
+  where table_id = p_tid and seat <> p_seat and place is null and not folded and not allin;
+  if a in ('raise', 'allin') and others = 0 then a := case when to_call > 0 then 'call' else 'check' end; end if;
+  if a = 'raise' then
+    tgt := greatest(coalesce(p_amt, 0), t.cur_bet + greatest(t.min_raise, t.bb));
+    if tgt >= maxt then a := 'allin'; end if;
+  end if;
+  if a = 'call' and to_call = 0 then a := 'check'; end if;
+  if a = 'check' and to_call > 0 then a := 'fold'; end if;
+  if a = 'allin' then tgt := maxt; end if;
+  if a = 'fold' then
+    update kasyno.spin_seats set folded = true, acted = true where table_id = p_tid and seat = p_seat;
+    perform kasyno.spin_log(p_tid, p_seat, 'fold', null);
+  elsif a = 'check' then
+    update kasyno.spin_seats set acted = true where table_id = p_tid and seat = p_seat;
+    perform kasyno.spin_log(p_tid, p_seat, 'check', null);
+  elsif a = 'call' then
+    put := least(to_call, s.stack);
+    update kasyno.spin_seats set stack = stack - put, street_bet = street_bet + put, total_bet = total_bet + put,
+           allin = (stack - put = 0), acted = true where table_id = p_tid and seat = p_seat;
+    perform kasyno.spin_log(p_tid, p_seat, case when put = s.stack then 'allin' else 'call' end, s.street_bet + put);
+  else                                                    -- raise / allin: podbicie do kwoty tgt (łącznie w tej ulicy)
+    put := tgt - s.street_bet;
+    update kasyno.spin_seats set stack = stack - put, street_bet = tgt, total_bet = total_bet + put,
+           allin = (stack - put = 0), acted = true where table_id = p_tid and seat = p_seat;
+    if tgt > t.cur_bet then
+      update kasyno.spin_tables set min_raise = greatest(min_raise, tgt - cur_bet), cur_bet = tgt where id = p_tid;
+      update kasyno.spin_seats set acted = false
+      where table_id = p_tid and seat <> p_seat and place is null and not folded and not allin;
+    end if;
+    perform kasyno.spin_log(p_tid, p_seat, case when put = s.stack then 'allin' when t.cur_bet = 0 then 'bet' else 'raise' end, tgt);
+  end if;
+  perform kasyno.spin_advance(p_tid);
+end $$;
+
+/** Nowe rozdanie: przycisk, ciemne, tasowanie, karty. */
+create or replace function kasyno.spin_start_hand(p_tid bigint) returns void
+language plpgsql set search_path = '' as $$
+declare t kasyno.spin_tables; lvl int; v_sb bigint; v_bb bigint; btn int; sbs int; bbs int; alive int; d int[]; s record;
+        p int := 1; put bigint; actor int;
+begin
+  select * into t from kasyno.spin_tables where id = p_tid;
+  lvl := 1 + floor(extract(epoch from now() - coalesce(t.started_at, now())) / 120)::int;
+  v_sb := kasyno.spin_sb(lvl); v_bb := v_sb * 2;
+  select count(*) into alive from kasyno.spin_seats where table_id = p_tid and place is null;
+  if t.button is null then
+    select seat into btn from kasyno.spin_seats where table_id = p_tid and place is null order by random() limit 1;
+  else
+    btn := kasyno.spin_next_alive(p_tid, t.button);
+  end if;
+  if alive = 2 then sbs := btn; else sbs := kasyno.spin_next_alive(p_tid, btn); end if;
+  bbs := kasyno.spin_next_alive(p_tid, sbs);
+  update kasyno.spin_seats set hole = '{}', street_bet = 0, total_bet = 0, folded = (place is not null), allin = false,
+         acted = false, shown = false where table_id = p_tid;
+  -- talia rozdania z ziarna stołu (do sprawdzenia w Uczciwości: ziarno gracza "spin:<id>", nonce = numer rozdania)
+  perform kasyno.fair_start(t.seed, 'spin:' || t.id, t.hand_no + 1);
+  d := kasyno.shuffle_int(52);
+  perform kasyno.fair_stop();
+  -- karty: po dwie kolejno, zaczynając od gracza za przyciskiem
+  for s in select seat from kasyno.spin_seats where table_id = p_tid and place is null order by (seat - btn - 1 + 3) % 3 loop
+    update kasyno.spin_seats set hole = array[d[p], d[p + 1]] where table_id = p_tid and seat = s.seat;
+    p := p + 2;
+  end loop;
+  update kasyno.spin_tables set hand_no = hand_no + 1, level = lvl, sb = v_sb, bb = v_bb, button = btn, stage = 'preflop',
+         deck = d[p:], board = '{}', runout = false, log = '[]', min_raise = v_bb, to_act = null
+  where id = p_tid;
+  put := least(v_sb, (select stack from kasyno.spin_seats where table_id = p_tid and seat = sbs));
+  update kasyno.spin_seats set stack = stack - put, street_bet = put, total_bet = put, allin = (stack - put = 0)
+  where table_id = p_tid and seat = sbs;
+  perform kasyno.spin_log(p_tid, sbs, 'sb', put);
+  put := least(v_bb, (select stack from kasyno.spin_seats where table_id = p_tid and seat = bbs));
+  update kasyno.spin_seats set stack = stack - put, street_bet = put, total_bet = put, allin = (stack - put = 0)
+  where table_id = p_tid and seat = bbs;
+  perform kasyno.spin_log(p_tid, bbs, 'bb', put);
+  update kasyno.spin_tables set cur_bet = (select max(street_bet) from kasyno.spin_seats where table_id = p_tid) where id = p_tid;
+  actor := kasyno.spin_next_actor(p_tid, bbs);
+  if actor is null then
+    update kasyno.spin_seats set shown = true where table_id = p_tid and place is null;
+    update kasyno.spin_tables set runout = true, deadline = now() + interval '1400 milliseconds' where id = p_tid;
+  else
+    perform kasyno.spin_set_turn(p_tid, actor);
+  end if;
+end $$;
+
+/** Koniec turnieju: miejsca, wypłata puli zwycięzcy, wpis do historii każdego gracza. */
+create or replace function kasyno.spin_finish(p_tid bigint) returns void
+language plpgsql set search_path = '' as $$
+declare t kasyno.spin_tables; s record; pl int; names jsonb;
+begin
+  select * into t from kasyno.spin_tables where id = p_tid;
+  -- pozostali w grze (gdy odpadli wszyscy ludzie, boty nie muszą dogrywać): miejsca według stosu
+  pl := 1;
+  for s in select seat from kasyno.spin_seats where table_id = p_tid and place is null order by stack desc, seat loop
+    update kasyno.spin_seats set place = pl where table_id = p_tid and seat = s.seat;
+    pl := pl + 1;
+  end loop;
+  update kasyno.spin_seats set payout = case when place = 1 then t.prize else 0 end where table_id = p_tid;
+  select jsonb_agg(jsonb_build_object('name', coalesce(x.bot_name, u.username), 'bot', x.user_id is null, 'place', x.place) order by x.place)
+    into names from kasyno.spin_seats x left join kasyno.users u on u.id = x.user_id where x.table_id = p_tid;
+  perform set_config('kasyno.finfo', '', true);
+  for s in select * from kasyno.spin_seats where table_id = p_tid and user_id is not null order by seat loop
+    perform kasyno.pay_win(s.user_id, s.payout, 'spin');
+    perform kasyno.record_bet(s.user_id, 'spin', t.buyin, s.payout, jsonb_build_object(
+      'table', t.id, 'mult', t.mult, 'prize', t.prize, 'place', s.place, 'hands', t.hand_no, 'players', names,
+      'fair', jsonb_build_object('seed', t.seed, 'hash', kasyno.sha256hex(t.seed), 'client', 'spin:' || t.id, 'nonce', 0)));
+  end loop;
+  update kasyno.spin_tables set status = 'finished', finished_at = now(), stage = 'done', to_act = null, deadline = null
+  where id = p_tid;
+end $$;
+
+/** Start turnieju: boty na wolne miejsca, losowanie mnożnika puli. */
+create or replace function kasyno.spin_fill(p_tid bigint) returns void
+language plpgsql set search_path = '' as $$
+declare t kasyno.spin_tables; g int; nm text; r int;
+        bots text[] := array['Bies Bolek', 'Czart Czesiek', 'Diablica Dorota', 'Rogaty Rysiek', 'Kusy Kazik', 'Belzebub', 'Lilith', 'Smolny Stefan', 'Piekielna Pola'];
+begin
+  select * into t from kasyno.spin_tables where id = p_tid;
+  for g in 1..3 loop
+    if not exists (select 1 from kasyno.spin_seats where table_id = p_tid and seat = g) then
+      select b into nm from unnest(bots) b
+      where b not in (select bot_name from kasyno.spin_seats where table_id = p_tid and bot_name is not null)
+      order by random() limit 1;
+      insert into kasyno.spin_seats(table_id, seat, user_id, bot_name) values (p_tid, g, null, nm);
+    end if;
+  end loop;
+  perform kasyno.fair_start(t.seed, 'spin:' || t.id, 0);
+  r := kasyno.rand_int(100000);
+  perform kasyno.fair_stop();
+  update kasyno.spin_tables set status = 'spinning', mult = kasyno.spin_mult_of(r), prize = buyin * kasyno.spin_mult_of(r),
+         deadline = now() + interval '6 seconds'
+  where id = p_tid;
+end $$;
+
+/** Postęp stołu według zegara bazy (wywoływany przy każdym pobraniu stanu). */
+create or replace function kasyno.spin_tick(p_tid bigint) returns void
+language plpgsql set search_path = '' as $$
+declare t kasyno.spin_tables; s kasyno.spin_seats; d record; i int;
+begin
+  for i in 1..40 loop
+    select * into t from kasyno.spin_tables where id = p_tid;
+    exit when not found or t.status = 'finished' or t.deadline is null or now() < t.deadline;
+    if t.status = 'waiting' then
+      perform kasyno.spin_fill(p_tid);
+    elsif t.status = 'spinning' then
+      update kasyno.spin_tables set status = 'playing', started_at = now() where id = p_tid;
+      perform kasyno.spin_start_hand(p_tid);
+    elsif t.stage = 'done' then
+      if (select count(*) from kasyno.spin_seats where table_id = p_tid and place is null) <= 1
+         or not exists (select 1 from kasyno.spin_seats where table_id = p_tid and place is null and user_id is not null) then
+        perform kasyno.spin_finish(p_tid);
+      else
+        perform kasyno.spin_start_hand(p_tid);
+      end if;
+    elsif t.runout then
+      if t.stage = 'river' then perform kasyno.spin_end_hand(p_tid, true); else perform kasyno.spin_next_street(p_tid); end if;
+    elsif t.to_act is not null then
+      select * into s from kasyno.spin_seats where table_id = p_tid and seat = t.to_act;
+      if s.user_id is null then
+        select * into d from kasyno.spin_bot_decide(p_tid, s.seat);
+        perform kasyno.spin_act(p_tid, s.seat, d.act, d.amt);
+      else                                                -- czas minął: czekanie albo pas
+        update kasyno.spin_seats set timeouts = timeouts + 1 where table_id = p_tid and seat = s.seat;
+        perform kasyno.spin_act(p_tid, s.seat, case when t.cur_bet > s.street_bet then 'fold' else 'check' end, null);
+      end if;
+    else
+      exit;
+    end if;
+  end loop;
+end $$;
+
+/** Stan stołu z perspektywy gracza (karty rywali ukryte do pokazania). */
+create or replace function kasyno.spin_json(p_tid bigint, p_uid bigint) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare t kasyno.spin_tables; me kasyno.spin_seats; my jsonb; to_call bigint; maxt bigint; mint bigint;
+begin
+  select * into t from kasyno.spin_tables where id = p_tid;
+  select * into me from kasyno.spin_seats where table_id = p_tid and user_id = p_uid;
+  if me.seat is not null and t.status = 'playing' and t.to_act = me.seat and not t.runout and t.stage <> 'done' then
+    to_call := least(greatest(t.cur_bet - me.street_bet, 0), me.stack);
+    maxt := me.street_bet + me.stack;
+    mint := least(maxt, t.cur_bet + greatest(t.min_raise, t.bb));
+    my := jsonb_build_object('toCall', to_call, 'canCheck', to_call = 0, 'minRaise', mint, 'maxRaise', maxt,
+      'canRaise', maxt > t.cur_bet and exists (select 1 from kasyno.spin_seats x where x.table_id = p_tid and x.seat <> me.seat
+                                                 and x.place is null and not x.folded and not x.allin));
+  end if;
+  return jsonb_build_object(
+    'id', t.id, 'buyin', t.buyin, 'status', t.status, 'mult', case when t.status <> 'waiting' then t.mult end,
+    'prize', case when t.status <> 'waiting' then t.prize end,
+    'handNo', t.hand_no, 'level', t.level, 'sb', t.sb, 'bb', t.bb,
+    'nextLevelAt', case when t.started_at is not null then kasyno.ms(t.started_at + make_interval(secs => 120 * (1 + floor(extract(epoch from now() - t.started_at) / 120)))) end,
+    'stage', t.stage, 'board', kasyno.spin_cards(t.board), 'button', t.button, 'toAct', t.to_act,
+    'deadline', kasyno.ms(t.deadline), 'runout', t.runout, 'curBet', t.cur_bet,
+    'pot', (select coalesce(sum(total_bet), 0) from kasyno.spin_seats where table_id = p_tid),
+    'mySeat', me.seat, 'actions', my, 'log', t.log, 'lastHand', t.last_hand,
+    'fair', jsonb_build_object('hash', kasyno.sha256hex(t.seed), 'client', 'spin:' || t.id,
+                               'seed', case when t.status = 'finished' then t.seed end),
+    'seats', (select jsonb_agg(jsonb_build_object(
+        'seat', x.seat, 'name', coalesce(x.bot_name, kasyno.nick(p_uid, u.username)), 'bot', x.user_id is null,
+        'me', x.user_id is not distinct from p_uid and x.user_id is not null,
+        'stack', x.stack, 'bet', x.street_bet, 'folded', x.folded and x.place is null, 'allin', x.allin, 'place', x.place,
+        'payout', x.payout, 'away', x.timeouts >= 2,
+        'cards', case when cardinality(x.hole) = 0 then '[]'::jsonb
+                      when x.user_id = p_uid or x.shown then kasyno.spin_cards(x.hole)
+                      when x.folded or x.place is not null or t.stage = 'done' or t.status = 'finished' then '[]'::jsonb
+                      else '["??","??"]'::jsonb end,
+        'hand', case when (x.user_id = p_uid or x.shown) and cardinality(x.hole) = 2 and cardinality(t.board) >= 3 and not x.folded
+                     then kasyno.pk_name(kasyno.pk_eval(x.hole || t.board)) end) order by x.seat)
+      from kasyno.spin_seats x left join kasyno.users u on u.id = x.user_id where x.table_id = p_tid),
+    'waitUntil', case when t.status = 'waiting' then kasyno.ms(t.deadline) end);
+end $$;
+
+/** Aktywny stół gracza (turniej trwa, a gracz jeszcze w nim jest). */
+create or replace function kasyno.spin_mine(p_uid bigint) returns bigint
+language sql stable set search_path = '' as $$
+  select t.id from kasyno.spin_tables t join kasyno.spin_seats s on s.table_id = t.id
+  where s.user_id = p_uid and t.status <> 'finished' and s.place is null order by t.id desc limit 1
+$$;
+
+create or replace function public.dk_spin_state(p_token text default null, p_table bigint default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare uid bigint; tid bigint;
+begin
+  perform kasyno.mp_lock();
+  uid := kasyno.session_uid(p_token);
+  if uid is not null then
+    tid := kasyno.spin_mine(uid);
+    if tid is null and p_table is not null and exists (select 1 from kasyno.spin_seats where table_id = p_table and user_id = uid) then
+      tid := p_table;
+    end if;
+  end if;
+  if tid is not null then perform kasyno.spin_tick(tid); end if;
+  -- porzucone stoły bez ludzi przy stole (np. wszyscy wyszli) – sprzątamy
+  delete from kasyno.spin_tables t where t.status = 'finished' and t.finished_at < now() - interval '7 days';
+  return jsonb_build_object('now', kasyno.now_ms(),
+    'table', case when tid is not null then kasyno.spin_json(tid, uid) end,
+    'waiting', coalesce((select jsonb_agg(jsonb_build_object('buyin', t.buyin, 'players', (select count(*) from kasyno.spin_seats s where s.table_id = t.id))
+                                  order by t.buyin) from kasyno.spin_tables t where t.status = 'waiting'), '[]'::jsonb),
+    'user', case when uid is not null then kasyno.user_json(uid) end);
+end $$;
+
+/** Wejście do turnieju: wpisowe, miejsce przy stole o tym samym wpisowym (albo nowy stół). */
+create or replace function public.dk_spin_join(p_token text default null, p_amount numeric default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users; c bigint; tid bigint; st int; tok bigint;
+begin
+  perform kasyno.mp_lock();
+  u := kasyno.auth(p_token);
+  c := kasyno.cents(p_amount);
+  perform kasyno.validate_stake(c, 'spin');
+  if kasyno.spin_mine(u.id) is not null then perform kasyno.fail('Już grasz w turnieju – najpierw go dokończ'); end if;
+  tok := kasyno.take_bet(u.id, c, 'spin');
+  select t.id into tid from kasyno.spin_tables t
+  where t.status = 'waiting' and t.buyin = c and (select count(*) from kasyno.spin_seats s where s.table_id = t.id) < 3
+  order by t.created_at limit 1;
+  if tid is null then
+    insert into kasyno.spin_tables(buyin, seed, deadline) values (c, kasyno.new_seed(), now() + interval '20 seconds') returning id into tid;
+  else
+    update kasyno.spin_tables set deadline = greatest(deadline, now() + interval '8 seconds') where id = tid;
+  end if;
+  select min(g) into st from generate_series(1, 3) g where not exists (select 1 from kasyno.spin_seats where table_id = tid and seat = g);
+  insert into kasyno.spin_seats(table_id, seat, user_id, tok) values (tid, st, u.id, tok);
+  if (select count(*) from kasyno.spin_seats where table_id = tid) >= 3 then perform kasyno.spin_fill(tid); end if;
+  return jsonb_build_object('now', kasyno.now_ms(), 'table', kasyno.spin_json(tid, u.id), 'user', kasyno.user_json(u.id));
+end $$;
+
+/** Wyjście przed startem (zwrot wpisowego) albo „graj z botami od razu”. */
+create or replace function public.dk_spin_leave(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users; tid bigint; s kasyno.spin_seats; t kasyno.spin_tables;
+begin
+  perform kasyno.mp_lock();
+  u := kasyno.auth(p_token);
+  tid := kasyno.spin_mine(u.id);
+  select * into t from kasyno.spin_tables where id = tid;
+  if tid is null or t.status <> 'waiting' then perform kasyno.fail('Turniej już się zaczął – nie można z niego wyjść'); end if;
+  select * into s from kasyno.spin_seats where table_id = tid and user_id = u.id;
+  delete from kasyno.spin_seats where table_id = tid and seat = s.seat;
+  perform kasyno.refund(u.id, t.buyin, 'spin', s.tok);
+  if not exists (select 1 from kasyno.spin_seats where table_id = tid) then delete from kasyno.spin_tables where id = tid; end if;
+  return jsonb_build_object('now', kasyno.now_ms(), 'table', null, 'user', kasyno.user_json(u.id));
+end $$;
+
+create or replace function public.dk_spin_bots(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users; tid bigint;
+begin
+  perform kasyno.mp_lock();
+  u := kasyno.auth(p_token);
+  tid := kasyno.spin_mine(u.id);
+  if tid is null or (select status from kasyno.spin_tables where id = tid) <> 'waiting' then perform kasyno.fail('Turniej już się zaczął'); end if;
+  perform kasyno.spin_fill(tid);
+  return jsonb_build_object('now', kasyno.now_ms(), 'table', kasyno.spin_json(tid, u.id), 'user', kasyno.user_json(u.id));
+end $$;
+
+/** Ruch gracza: fold, check, call, raise (do łącznej kwoty p_amount w tej ulicy), allin. */
+create or replace function public.dk_spin_action(p_token text default null, p_action text default null, p_amount bigint default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users; tid bigint; t kasyno.spin_tables; s kasyno.spin_seats; to_call bigint; maxt bigint; mint bigint;
+begin
+  perform kasyno.mp_lock();
+  u := kasyno.auth(p_token);
+  tid := kasyno.spin_mine(u.id);
+  if tid is null then perform kasyno.fail('Nie grasz teraz w żadnym turnieju'); end if;
+  perform kasyno.spin_tick(tid);
+  select * into t from kasyno.spin_tables where id = tid;
+  select * into s from kasyno.spin_seats where table_id = tid and user_id = u.id;
+  if t.status <> 'playing' or t.to_act is distinct from s.seat or t.runout or t.stage = 'done' then
+    perform kasyno.fail('Teraz nie Twój ruch');
+  end if;
+  if p_action not in ('fold', 'check', 'call', 'raise', 'allin') then perform kasyno.fail('Nieznany ruch'); end if;
+  to_call := greatest(t.cur_bet - s.street_bet, 0);
+  maxt := s.street_bet + s.stack;
+  mint := least(maxt, t.cur_bet + greatest(t.min_raise, t.bb));
+  if p_action = 'check' and to_call > 0 then perform kasyno.fail('Nie możesz czekać – sprawdź albo spasuj'); end if;
+  if p_action = 'raise' then
+    if p_amount is null or p_amount < mint then perform kasyno.fail('Minimalne podbicie: do ' || mint); end if;
+    if p_amount > maxt then perform kasyno.fail('Masz tylko ' || maxt || ' żetonów turniejowych'); end if;
+  end if;
+  update kasyno.spin_seats set timeouts = 0 where table_id = tid and seat = s.seat;
+  perform kasyno.spin_act(tid, s.seat, p_action, p_amount);
+  return jsonb_build_object('now', kasyno.now_ms(), 'table', kasyno.spin_json(tid, u.id), 'user', kasyno.user_json(u.id));
+end $$;
 
 -- ═══════════════════════════ REKLAMY Z NAGRODĄ ═══════════════════════════
 /** Gracz obejrzał reklamę „za nagrodę” (AdSense H5 Games). Potwierdzenie przychodzi z przeglądarki, więc pilnujemy

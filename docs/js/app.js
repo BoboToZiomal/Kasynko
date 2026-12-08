@@ -167,6 +167,11 @@ const App = (() => {
     [/^\/roulette\/presets$/, () => ['dk_rpreset_list', {}]],
     [/^\/roulette\/presets\/save$/, (m, b) => ['dk_rpreset_save', { p_name: b.name, p_bets: b.bets }]],
     [/^\/roulette\/presets\/delete$/, (m, b) => ['dk_rpreset_delete', { p_name: b.name }]],
+    [/^\/spin\/state$/, (m, b) => ['dk_spin_state', { p_table: b.table ?? null }]],
+    [/^\/spin\/join$/, (m, b) => ['dk_spin_join', { p_amount: b.amount }]],
+    [/^\/spin\/leave$/, () => ['dk_spin_leave', {}]],
+    [/^\/spin\/bots$/, () => ['dk_spin_bots', {}]],
+    [/^\/spin\/action$/, (m, b) => ['dk_spin_action', { p_action: b.action, p_amount: b.amount ?? null }]],
     [/^\/games\/cross$/, () => ['dk_cross_state', {}]],
     [/^\/games\/cross\/start$/, (m, b) => ['dk_cross_start', { p_amount: b.amount, p_difficulty: b.difficulty }]],
     [/^\/games\/cross\/step$/, () => ['dk_cross_step', {}]],
@@ -235,7 +240,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
-    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_rpreset_list', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_recent_games', 'dk_hidden_codes']);
+    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_spin_state', 'dk_rpreset_list', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -741,6 +746,7 @@ const App = (() => {
     { id: 'live_roulette', name: 'Ruletka Live', sub: 'Na żywo · z innymi', cat: 'table', bg: 'linear-gradient(165deg,#ff8a3d 0%,#e0234e 50%,#6b0d3a 100%)', art: wheelArt, icon: 'roulette' },
     { id: 'roulette', name: 'Ruletka', sub: 'Solo · europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
     { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'spade' },
+    { id: 'spin', name: 'Poker Spin', sub: 'Turniej 3 graczy · mnożnik puli', cat: 'table', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 48%,#2a0b3a 100%)', art: () => window.Spin ? Spin.art() : cardsArt(), icon: 'spade' },
     { id: 'blackjack', name: 'Blackjack', sub: 'Solo · 3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
     { id: 'nvp', name: 'Drezdenko kontra Chybice', sub: 'Automat · bitka', cat: 'slots', bg: 'linear-gradient(120deg,#2f8a4a 0%,#6a5a2a 50%,#d9731f 100%)', art: nvpArt, icon: 'star' },
@@ -1344,6 +1350,7 @@ const App = (() => {
       const N = { easy: 'Łatwy', medium: 'Średni', hard: 'Trudny', expert: 'Ekspert' };
       return `${N[d.difficulty] ?? d.difficulty} · ${b.payout > 0 ? `przebyte pasy: ${d.step}/${d.lanes} · ${xTxt(d.multiplier)}` : `wózek na pasie ${d.step}/${d.lanes}`}`;
     }
+    if (b.game === 'spin') return `Stół #${d.table} · mnożnik <b>×${d.mult}</b> · <b>${d.place}. miejsce</b>${d.hands ? ` · rozdań: ${d.hands}` : ''}`;
     if (b.game === 'drill') {
       const N = ['Płomień', 'Kryształ', 'Czaszka'];
       return `${N[d.pick] ?? 'Wiertło'}: <b>${xTxt(d.result)}</b> · cel ${xTxt(d.target)}${Array.isArray(d.results) ? ` <span class="dim">(${d.results.map(xTxt).join(' / ')})</span>` : ''}`;

@@ -122,6 +122,14 @@ const Fair = (() => {
         for (let i = 0; i < 3; i++) results.push(Math.min(1000, Math.max(1, Math.floor(99000000 / (1000000 - (await rng(1000000)))) / 100)));
         return { drillResults: results };
       }
+      case 'spin': {                                       // Poker Spin: nonce 0 = mnożnik puli, nonce N = talia rozdania N
+        if (Number(nonce) === 0) {
+          const r = await rng(100000);
+          return { spinMult: r < 75000 ? 2 : r < 90000 ? 3 : r < 97000 ? 5 : r < 99500 ? 10 : r < 99900 ? 25 : r < 99990 ? 100 : 1000 };
+        }
+        const R = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'], S = ['S', 'H', 'D', 'C'];
+        return { deck: (await shuffle(rng, 52)).map((c) => R[Math.floor(c / 4)] + S[c % 4]) };
+      }
       case 'blackjack': case 'live_blackjack': {
         const s = await shoe(rng);
         return { next: s.slice(-8).reverse() };            // karty dobierane od końca buta
@@ -137,7 +145,7 @@ if (typeof App !== 'undefined') (() => {
   const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
   const GAMES = {
     roulette: 'Ruletka', live_roulette: 'Ruletka Live', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
-    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Diabelskie Wiertła', cross: 'Piekielna Przeprawa',
+    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Diabelskie Wiertła', cross: 'Piekielna Przeprawa', spin: 'Poker Spin',
   };
   const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier', cross: 'difficulty' };
 
@@ -180,6 +188,13 @@ if (typeof App !== 'undefined') (() => {
       const N = ['Płomień', 'Kryształ', 'Czaszka'], x = (v) => v.toFixed(2).replace('.', ',');
       return `Wiertła dowierciły się do: ${r.drillResults.map((v, i) => `${N[i]} <b>${x(v)}×</b>`).join(' · ')}
         <div class="dim" style="font-size:12px;margin-top:6px">Wygrywasz, gdy wybrane wiertło dojdzie co najmniej do Twojego mnożnika docelowego.</div>`;
+    }
+    if ('spinMult' in r) return `Mnożnik puli turnieju: <b>×${r.spinMult}</b> (nonce 0). Wpisz numer rozdania jako nonce, żeby zobaczyć talię tego rozdania.`;
+    if ('deck' in r) {
+      const S = { S: '♠', H: '♥', D: '♦', C: '♣' }, nice = (c) => c.slice(0, -1) + S[c.slice(-1)];
+      return `Talia rozdania (od góry): <b>${r.deck.slice(0, 11).map(nice).join(' ')}</b> …
+        <div class="dim" style="font-size:12px;margin-top:6px">Karty rozdaje się po dwie, zaczynając od gracza za przyciskiem (przy 3 graczach: 6 kart, przy 2: 4 karty).
+        Następne karty to flop (3), turn i river. Cała talia: ${r.deck.map(nice).join(' ')}</div>`;
     }
     if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
     return '';
