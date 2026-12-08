@@ -299,8 +299,8 @@ const App = (() => {
     if (type === 'err') Sound.play('error');
     el.textContent = msg;
     $('#toasts').append(el);
-    setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; }, 3200);
-    setTimeout(() => el.remove(), 3600);
+    setTimeout(() => el.classList.add('out'), 4000);
+    setTimeout(() => el.remove(), 4600);
   }
 
   // ───────────────────────── modale ─────────────────────────
@@ -312,7 +312,15 @@ const App = (() => {
       <div class="modal-head">${icon}<span>${title}</span><button class="icon-btn close" aria-label="Zamknij">${I.close}</button></div>
       ${hero ? `<div class="modal-hero">${logo()}</div>` : ''}
       <div class="modal-body">${body}</div></div>`;
-    const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKey);
+      $$('[id]', back).forEach((e) => e.removeAttribute('id'));
+      back.classList.add('closing'); back.inert = true;
+      setTimeout(() => back.remove(), 260);
+    };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
     $('.close', back).onclick = close;
@@ -549,16 +557,32 @@ const App = (() => {
     state.user = user;
     if (user?.ach && prevAch !== undefined && user.ach.n > prevAch && typeof Social !== "undefined") Social.achUnlocked();
     state.shownBalance = null;
+    const from = balNow ?? prev;
     renderChrome();
-    if (user && prev !== undefined && prev !== user.balance) flashBalance(user.balance > prev);
+    if (user && prev !== undefined && prev !== user.balance) { flashBalance(user.balance > prev); tweenBalance(from, user.balance); }
     tokenPill();
   }
   /** Chwilowo pokazuje inne saldo (np. po pobraniu stawki, zanim animacja gry się skończy). */
   function showBalance(cents) {
+    const from = balNow ?? state.user?.balance;
     state.shownBalance = cents;
-    const el = $('#bal-amount');
-    if (el) el.textContent = fmt(cents);
+    if (from != null && from !== cents) tweenBalance(from, cents);
+    else { const el = $('#bal-amount'); if (el) el.textContent = fmt(cents); }
     flashBalance(false);
+  }
+  /** Saldo w nagłówku „przelicza się” płynnie do nowej wartości (dłużej przy większej zmianie). */
+  let balRaf = 0, balNow = null;
+  function tweenBalance(from, to) {
+    cancelAnimationFrame(balRaf);
+    const t0 = performance.now(), dur = Math.min(1500, 650 + 220 * Math.log10(1 + Math.abs(to - from) / 100));
+    const paint = (v) => { balNow = v; const el = $('#bal-amount'); if (el) el.textContent = fmt(v); };
+    paint(from);
+    const step = (ts) => {
+      const f = Math.min(1, (ts - t0) / dur), e = 1 - Math.pow(1 - f, 3);
+      paint(Math.round(from + (to - from) * e));
+      if (f < 1) balRaf = requestAnimationFrame(step); else balNow = null;
+    };
+    balRaf = requestAnimationFrame(step);
   }
   function flashBalance(up) {
     const el = $('.wallet .bal');
@@ -852,7 +876,7 @@ const App = (() => {
       </nav>
       <div class="side-foot">ŻK – żetony kalcyjne · tylko waluta w grze</div>`;
 
-    const shown = state.shownBalance ?? u?.balance ?? 0;
+    const shown = balNow ?? state.shownBalance ?? u?.balance ?? 0;
     $('#topbar').innerHTML = `
       <button class="icon-btn burger" id="burger" aria-label="Menu">${I.menu}</button>
       ${logo()}
@@ -904,8 +928,9 @@ const App = (() => {
 
   function toggleUserMenu() {
     const host = $('.user-menu');
-    const existing = $('.dropdown', host);
-    if (existing) return existing.remove();
+    const existing = $('.dropdown:not(.closing)', host);
+    const hide = (d) => { if (d.classList.contains('closing')) return; d.classList.add('closing'); setTimeout(() => d.remove(), 220); };
+    if (existing) return hide(existing);
     const u = state.user;
     const dd = document.createElement('div');
     dd.className = 'dropdown';
@@ -921,13 +946,13 @@ const App = (() => {
     host.append(dd);
     dd.onclick = (e) => {
       const a = e.target.closest('[data-a]')?.dataset.a;
-      dd.remove();
+      hide(dd);
       if (a === 'wallet') walletModal();
       if (a === 'password') passwordModal();
       if (a === 'logout') logout();
     };
     setTimeout(() => document.addEventListener('click', function off(ev) {
-      if (!dd.contains(ev.target)) dd.remove();
+      if (!dd.contains(ev.target)) hide(dd);
       document.removeEventListener('click', off);
     }), 0);
   }
@@ -1603,7 +1628,14 @@ const App = (() => {
         <button class="btn btn-blue" data-reload>Spróbuj ponownie</button></div>`;
       return;
     }
-    window.addEventListener('hashchange', render);
+    let navTimer = 0;
+    window.addEventListener('hashchange', () => {
+      const view = $('#view');
+      clearTimeout(navTimer);
+      if (!view.firstElementChild || matchMedia('(prefers-reduced-motion: reduce)').matches) { render(); return; }
+      view.classList.remove('view-in'); view.classList.add('view-out');
+      navTimer = setTimeout(() => { view.classList.remove('view-out'); render(); }, 220);
+    });
     render();
     maybeWelcome();
     // AdSense wczytujemy od razu, gdy reklamy są włączone – wtedy działa też komunikat o zgodzie na ciasteczka (RODO)

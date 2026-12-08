@@ -5895,7 +5895,7 @@ declare s kasyno.spin_seats;
 begin
   select * into s from kasyno.spin_seats where table_id = p_tid and seat = p_seat;
   update kasyno.spin_tables set to_act = p_seat, deadline = case
-      when s.user_id is null then now() + make_interval(secs => 0.9 + random() * 1.4)
+      when s.user_id is null then now() + make_interval(secs => 1.7 + random() * 1.8)
       when s.timeouts >= 2 then now() + interval '3 seconds'
       else now() + interval '20 seconds' end
   where id = p_tid;
@@ -5921,7 +5921,7 @@ begin
   select count(*) into can from kasyno.spin_seats where table_id = p_tid and place is null and not folded and not allin;
   if can <= 1 then
     update kasyno.spin_seats set shown = true where table_id = p_tid and place is null and not folded;
-    update kasyno.spin_tables set runout = true, deadline = now() + interval '1400 milliseconds' where id = p_tid;
+    update kasyno.spin_tables set runout = true, deadline = now() + interval '2200 milliseconds' where id = p_tid;
     return;
   end if;
   actor := kasyno.spin_next_actor(p_tid, t.button);
@@ -5972,7 +5972,7 @@ begin
     pl := pl - 1;
   end loop;
   update kasyno.spin_tables set stage = 'done', to_act = null, runout = false,
-         deadline = now() + case when p_showdown then interval '5 seconds' else interval '2500 milliseconds' end,
+         deadline = now() + case when p_showdown then interval '6500 milliseconds' else interval '3500 milliseconds' end,
          last_hand = jsonb_build_object('hand', t.hand_no, 'board', kasyno.spin_cards(t.board), 'showdown', p_showdown,
                                         'pots', pots, 'seats', coalesce(summary, '[]'::jsonb))
   where id = p_tid;
@@ -5988,14 +5988,14 @@ begin
   if live <= 1 then perform kasyno.spin_end_hand(p_tid, false); return; end if;
   nxt := kasyno.spin_next_actor(p_tid, t.to_act);
   if nxt is not null then perform kasyno.spin_set_turn(p_tid, nxt); return; end if;
-  if t.stage = 'river' then perform kasyno.spin_end_hand(p_tid, true); return; end if;
   select count(*) into can from kasyno.spin_seats where table_id = p_tid and place is null and not folded and not allin;
-  if can <= 1 then
+  if can <= 1 and t.stage <> 'river' then
     update kasyno.spin_seats set shown = true where table_id = p_tid and place is null and not folded;
-    update kasyno.spin_tables set runout = true, to_act = null, deadline = now() + interval '1400 milliseconds' where id = p_tid;
+    update kasyno.spin_tables set runout = true, to_act = null, deadline = now() + interval '2200 milliseconds' where id = p_tid;
     return;
   end if;
-  perform kasyno.spin_next_street(p_tid);
+  -- ulica zamknięta: krótka pauza (żetony lecą do puli), dopiero potem kolejne karty albo pokazanie kart (spin_tick)
+  update kasyno.spin_tables set to_act = null, deadline = now() + interval '1300 milliseconds' where id = p_tid;
 end $$;
 
 /** Ruch gracza albo bota. Nieprawidłowe ruchy bota/automatu są poprawiane (np. „sprawdź” bez stawki → „czekaj”). */
@@ -6085,7 +6085,7 @@ begin
   actor := kasyno.spin_next_actor(p_tid, bbs);
   if actor is null then
     update kasyno.spin_seats set shown = true where table_id = p_tid and place is null;
-    update kasyno.spin_tables set runout = true, deadline = now() + interval '1400 milliseconds' where id = p_tid;
+    update kasyno.spin_tables set runout = true, deadline = now() + interval '2200 milliseconds' where id = p_tid;
   else
     perform kasyno.spin_set_turn(p_tid, actor);
   end if;
@@ -6160,7 +6160,7 @@ begin
       else
         perform kasyno.spin_start_hand(p_tid);
       end if;
-    elsif t.runout then
+    elsif t.runout or t.to_act is null then            -- dokładanie kart przy all-in albo pauza po zamkniętej ulicy
       if t.stage = 'river' then perform kasyno.spin_end_hand(p_tid, true); else perform kasyno.spin_next_street(p_tid); end if;
     elsif t.to_act is not null then
       select * into s from kasyno.spin_seats where table_id = p_tid and seat = t.to_act;

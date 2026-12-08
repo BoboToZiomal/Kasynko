@@ -824,7 +824,7 @@ const Games = (() => {
       $('#bj-msg').classList.add('hidden');
       if (fresh) prev = { dealer: 0, hands: [], hidden: false };
       let k = 0;
-      const step = 430;
+      const step = 560;
       const revealFrom = prev.hidden && game.phase === 'done' ? 1 : prev.dealer;
       // Kolejność rozdawania: najpierw karty gracza, potem krupiera (przy rozdaniu naprzemiennie).
       const handsHtml = game.hands.map((h, hi) => {
@@ -1195,18 +1195,29 @@ const Games = (() => {
       try {
         Sound.play('dice');
         const r = await api('/games/dice/roll', { amount: getBet() / 100, target, mode });
-        Sound.later(700, r.won ? 'win' : 'lose');
-        const m = $('#d-marker');
+        Sound.later(1050, r.won ? 'win' : 'lose');
+        const m = $('#d-marker'), val = $('#d-roll-val');
+        const from = parseFloat(val.textContent.replace(',', '.')) || 50;
         m.classList.remove('hidden', 'win', 'lose');
         m.style.left = r.roll + '%';
+        // liczba „jedzie” razem ze znacznikiem; kolor wyniku, saldo i historia – dopiero gdy znacznik dojedzie
+        const t0 = performance.now(), DUR = 1150;
+        const roll = (ts) => {
+          if (!val.isConnected) return;
+          const f = Math.min(1, (ts - t0) / DUR), e = 1 - Math.pow(1 - f, 3);
+          val.textContent = (from + (r.roll - from) * e).toFixed(2);
+          if (f < 1) requestAnimationFrame(roll);
+        };
+        requestAnimationFrame(roll);
+        await new Promise((res) => setTimeout(res, DUR - 100));
         m.classList.add(r.won ? 'win' : 'lose');
-        $('#d-roll-val').textContent = r.roll.toFixed(2);
+        val.textContent = r.roll.toFixed(2);
         setUser(r.user);
         pushRecent($('#d-stage'), r.roll.toFixed(2), r.won);
       } catch (e) {
         toast(e.message, 'err');
       } finally {
-        setTimeout(() => { busy = false; btn.disabled = false; }, 250);
+        setTimeout(() => { busy = false; btn.disabled = false; }, 300);
       }
     };
   });
