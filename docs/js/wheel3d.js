@@ -8,7 +8,7 @@
 const Wheel3D = (() => {
   const TAU = Math.PI * 2, P = 37, SEG = TAU / P;
   // ── wymiary (ułamki promienia koła; x w prawo, y w dół, z w górę) ──
-  const ZT = 0.17, ZB = 0.13, ZB2 = 0.08, ZR = 0.03, ZR2 = 0.02, ZP = -0.024, ZF = 0, ZFR = -0.001, ZC = 0.15, ZTAB = -0.13;
+  const ZT = 0.17, ZB = 0.13, ZB2 = 0.08, ZR = 0.03, ZR2 = 0.02, ZP = -0.024, ZF = 0, ZFR = -0.006, ZC = 0.15, ZTAB = -0.13;
   const R_RIM = 0.93, R_TR = 0.84, R_RING = 0.8, R_PK = 0.69, R_IN = 0.56, R_TOP = 0.12, RB = 0.037, FT = 0.01;
   const OMEGA = 0.9;                 // prędkość wirnika [rad/s], zgodnie z ruchem wskazówek zegara
   const GRAV = 24.5;                 // g w promieniach koła na s² (koło o promieniu ~40 cm)
@@ -29,7 +29,7 @@ const Wheel3D = (() => {
   const SEGS = [];
   const addSegs = (prof, rot, mat) => prof.slice(0, -1).forEach((a, i) => SEGS.push({ a, b: prof[i + 1], rot, ...mat(i) }));
   addSegs(PROF_STATIC, false, (i) => (i === 0 ? { e: 0.3, mu: 0.02 } : i === 1 ? { e: 0.25, mu: 0.02 } : { e: 0.3, mu: 0.04 }));
-  addSegs(PROF_ROTOR, true, (i) => (i === 0 ? { e: 0.35, mu: 0.06 } : i <= 2 ? { e: 0.4, mu: 0.08 } : { e: 0.4, mu: 0.1 }));
+  addSegs(PROF_ROTOR, true, (i) => (i === 0 ? { e: 0.35, mu: 0.03 } : i <= 2 ? { e: 0.4, mu: 0.03 } : { e: 0.4, mu: 0.05 }));
   // romby na zjeździe (kapsuły wzdłuż promienia, lekko wystające nad powierzchnię)
   const DIAS = [];
   {
@@ -67,7 +67,7 @@ const Wheel3D = (() => {
       const rx = vx - sx, ry = vy - sy, rz = vz;
       const vn = rx * nx + ry * ny + rz * nz;
       if (vn >= 0) return;
-      const j = -(1 + (-vn > 0.35 ? e : 0)) * vn;
+      const j = -(1 + (-vn > (snd ? 0.03 : 0.12) ? e : 0)) * vn;    // przegródki odbijają nawet przy małej prędkości
       const tx = rx - vn * nx, ty = ry - vn * ny, tz = rz - vn * nz, ts = Math.hypot(tx, ty, tz);
       vx += nx * j; vy += ny * j; vz += nz * j;
       if (ts > 1e-9) { const f = Math.min(ts, mu * j) / ts; vx -= tx * f; vy -= ty * f; vz -= tz * f; }
@@ -103,7 +103,7 @@ const Wheel3D = (() => {
         // płytka o zaokrąglonym wierzchu: odcinek w płaszczyźnie przegródki pogrubiony o FT/2 – kulka zsuwa się z grzbietu
         const du = u - clamp(u, R_IN, R_PK), dw = w, dh = z - clamp(z, ZP, ZFR - FT / 2);
         const d = Math.hypot(du, dw, dh);
-        if (d < RB + FT / 2 && d > 1e-9) hit((du * dX + dw * tX) / d, (du * dY + dw * tY) / d, dh / d, RB + FT / 2 - d, true, 0.6, 0.12, true);
+        if (d < RB + FT / 2 && d > 1e-9) hit((du * dX + dw * tX) / d, (du * dY + dw * tY) / d, dh / d, RB + FT / 2 - d, true, 0.5, 0.05, true);
       }
       // romby
       if (r > R_RING - RB && r < R_TR + RB) {
@@ -136,6 +136,28 @@ const Wheel3D = (() => {
     rel = [x * c - y * s, x * s + y * c, z];
     const k = mod(Math.round(Math.atan2(rel[0], -rel[1]) / SEG), P);
     return { fr, n, events, tLeave: tLeave ?? t, tS, tEnd: t, rel, k };
+  }
+
+  /** Dobór siły rzutu: kulka ma się zatrzymać tuż przed końcem kręcenia (T s), a spośród takich rzutów
+      wybieramy ten z najdłuższym, najbardziej „żywym” skakaniem po przegródkach. */
+  function plan(T, a0) {
+    const goal = Math.max(0.8, T - 0.4);
+    let lo = 1.5, hi = 15, best = simulate(hi, a0, goal);
+    if (!(best.tS <= goal)) {
+      best = null;
+      for (let i = 0; i < 10; i++) {
+        const mid = (lo + hi) / 2, s = simulate(mid, a0, goal);
+        if (s.tS <= goal) { best = s; lo = mid; } else hi = mid;
+      }
+    } else lo = hi;
+    if (!best) return simulate(1.5, a0, 25);
+    const score = (s) => (s.tS <= goal ? Math.min(2.6, s.tS - s.tLeave) + 0.15 * Math.min(8, s.events.length) - Math.max(0, goal - 0.6 - s.tS) * 2 : -99);
+    let sc = score(best);
+    for (let k = 1; k <= 8; k++) {
+      const s = simulate(lo - k * 0.11, a0, goal), v = score(s);
+      if (v > sc) { best = s; sc = v; }
+    }
+    return best;
   }
 
   /** Kulka z fizyką + obrót wirnika. Wynik losuje serwer: po symulacji obracamy numerację wirnika tak,
@@ -185,17 +207,7 @@ const Wheel3D = (() => {
       spin(number, ms) {
         finish();
         return new Promise((resolve) => {
-          const T = ms / 1000, goal = Math.max(0.8, T - 0.4), a0 = Math.random() * TAU;
-          // największa prędkość rzutu, przy której kulka zdąży się zatrzymać przed końcem kręcenia
-          let lo = 1.5, hi = 15, best = simulate(hi, a0, goal);
-          if (!(best.tS <= goal)) {
-            best = null;
-            for (let i = 0; i < 11; i++) {
-              const mid = (lo + hi) / 2, s = simulate(mid, a0, goal);
-              if (s.tS <= goal) { best = s; lo = mid; } else hi = mid;
-            }
-          }
-          if (!best) best = simulate(1.5, a0, 25);
+          const best = plan(ms / 1000, Math.random() * TAU);
           const ti = Games.WHEEL.indexOf(number);
           const shift = (best.k - ti) * SEG;
           const now = performance.now();
@@ -530,5 +542,5 @@ const Wheel3D = (() => {
     };
   }
 
-  return { createBall, createRenderer, simulate, R_TR, RB };
+  return { createBall, createRenderer, simulate, plan, R_TR, RB };
 })();
