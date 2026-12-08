@@ -65,7 +65,7 @@
     const reveal = $('#w3-reveal', root), caption = $('#w3-caption', root);
     const P = 37, TAU = Math.PI * 2, SEG = TAU / P, PERSP = 900;
     // wysokości i promienie (ułamki promienia koła)
-    const ZT = 0.17, ZB = 0.1, ZB2 = 0.088, ZR = 0.03, ZP = -0.06, ZF = -0.018, ZC = 0.15, ZTAB = -0.13;
+    const ZT = 0.17, ZB = 0.1, ZB2 = 0.088, ZR = 0.03, ZP = -0.024, ZF = 0, ZFR = 0.014, ZC = 0.15, ZTAB = -0.13;
     const R_RIM = 0.93;
     const R_TR = 0.84, R_RING = 0.8, R_PK = 0.69, R_IN = 0.56, R_TOP = 0.12, R_BALL = 0.037;
     const ease = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
@@ -120,8 +120,8 @@
     // przegródki między kieszeniami (dwustronne pionowe płytki)
     for (let i = 0; i < P; i++) {
       const a = (i - 0.5) * SEG;
-      polys.push({ pts: [at(a, R_PK, ZF), at(a, R_IN, ZF), at(a, R_IN, ZP), at(a, R_PK, ZP)], n: [Math.cos(a), Math.sin(a), 0], two: true,
-        key: (ZF + ZP) / 2 + 0.0005, rot: true, col: C.fret });
+      polys.push({ pts: [at(a, R_PK, ZFR), at(a, R_IN, ZFR), at(a, R_IN, ZP), at(a, R_PK, ZP)], n: [Math.cos(a), Math.sin(a), 0], two: true,
+        key: (ZFR + ZP) / 2 + 0.0005, rot: true, col: C.fret });
     }
     // odbijacze (romby) na zjeździe
     for (let k = 0; k < 8; k++) {
@@ -223,8 +223,8 @@
       if (b) {
         const zs = zSurf(b.r);
         ball = { x: b.x, y: b.y, z: zs + R_BALL * 1.02, zs, key: zs + R_BALL * 0.5 };
-        // w kieszeni: po dnie, ściankach i przegródkach, ale przed polami numerów (bliższe pola zasłaniają dół kulki)
-        ball.at = ballKeyAt(b.r < R_PK ? ZF + 0.002 : ball.key);
+        // w kieszeni: po dnie, ściankach i przegródkach, ale przed polami numerów i stożkiem (bliższe zasłaniają tylko dół kulki)
+        ball.at = ballKeyAt(b.r < R_PK - 0.004 ? ZR - 0.004 : ball.key);
       }
       const drawBall = () => {
         // cień na podłożu
