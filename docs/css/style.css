@@ -2366,8 +2366,8 @@ a, button, input, select, textarea { transition: background-color .3s ease, colo
 .sidebar { transition: transform .45s cubic-bezier(.22,1,.36,1), width .4s cubic-bezier(.22,1,.36,1); }
 body.nav-open .scrim { animation: fadeIn .4s ease; }
 /* okna: wejście i wyjście */
-.modal-back { animation: fadeIn .4s ease; transition: opacity .3s ease; }
-.modal { animation: modalIn .55s cubic-bezier(.22,1,.36,1); transition: opacity .3s ease, scale .3s ease, translate .3s ease; }
+.modal-back { animation: fadeIn .4s ease; transition: opacity .25s ease; }
+.modal { animation: modalIn .55s cubic-bezier(.22,1,.36,1); transition: opacity .25s ease, scale .25s ease, translate .25s ease; }
 .modal-back.closing { opacity: 0; pointer-events: none; }
 .modal-back.closing .modal { opacity: 0; scale: .96; translate: 0 12px; }
 /* powiadomienia: wjeżdżają i łagodnie odjeżdżają */

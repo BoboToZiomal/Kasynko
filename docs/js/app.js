@@ -319,7 +319,7 @@ const App = (() => {
       document.removeEventListener('keydown', onKey);
       $$('[id]', back).forEach((e) => e.removeAttribute('id'));
       back.classList.add('closing'); back.inert = true;
-      setTimeout(() => back.remove(), 320);
+      setTimeout(() => back.remove(), 260);
     };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
