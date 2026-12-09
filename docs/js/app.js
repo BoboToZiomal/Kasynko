@@ -24,6 +24,14 @@ const App = (() => {
     history: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'),
     user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>'),
     shield: svg('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>'),
+    cards: svg('<rect x="3" y="6" width="11" height="15" rx="2"/><path d="M8 6V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-5"/>'),
+    pchip: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'),
+    burst: svg('<path d="M12 2l2.2 5.3L20 6l-3 5 5 3-5.7 1.2L17 21l-5-3.5L7 21l.7-5.8L2 14l5-3-3-5 5.8 1.3z"/>'),
+    hammer: svg('<path d="M14 4l6 6-2.5 2.5-6-6z"/><path d="M11.5 6.5L3 15l3 3 8.5-8.5"/><path d="M14 4l-1-1"/>'),
+    road: svg('<path d="M7 3L4 21M17 3l3 18M12 4v3M12 10v3M12 16v3"/>'),
+    drill: svg('<path d="M4 6h9l3 3-3 3H4z"/><path d="M16 9h3l2 0M8 12v4a2 2 0 0 0 2 2h1"/>'),
+    pulse: svg('<path d="M3 12h4l2-6 4 12 2-6h6"/>'),
+    live: svg('<circle cx="12" cy="12" r="3"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/>'),
     book: svg('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 8h7M9 11.5h5"/>'),
     heart: svg('<path d="M12 20s-8-4.5-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15.5 12 20 12 20z"/>'),
     wallet: svg('<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M7 6V4h10v2"/><circle cx="16.5" cy="14.5" r="1.3" fill="currentColor"/>'),
@@ -774,25 +782,44 @@ const App = (() => {
   const GAMES = [
     { id: 'crash', name: 'Crash', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
     { id: 'stock', name: 'Giełda', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#22c55e 0%,#0f766e 50%,#0b2a3a 100%)', art: stockArt, icon: 'chart' },
-    { id: 'stock24', name: 'Giełda 24/7', sub: '8 spółek · plotki · short', cat: 'random', bg: 'linear-gradient(165deg,#38bdf8 0%,#1d4ed8 50%,#0b1a3a 100%)', art: stockArt, icon: 'chart' },
+    { id: 'stock24', name: 'Giełda 24/7', sub: '8 spółek · short', cat: 'random', bg: 'linear-gradient(165deg,#38bdf8 0%,#1d4ed8 50%,#0b1a3a 100%)', art: stockArt, icon: 'pulse' },
     { id: 'mines', name: 'Miny', sub: 'Kryształy i bomby', cat: 'random', bg: 'linear-gradient(165deg,#2ec4b6 0%,#13808a 55%,#0b3f4e 100%)', art: minesArt, icon: 'bomb' },
     { id: 'tower', name: 'Wieża', sub: 'Diabelska wspinaczka', cat: 'random', bg: 'linear-gradient(165deg,#a78bfa 0%,#6d28d9 55%,#2e1065 100%)', art: towerArt, icon: 'tower' },
-    { id: 'live_roulette', name: 'Ruletka Live', sub: 'Na żywo · z innymi', cat: 'table', bg: 'linear-gradient(165deg,#ff8a3d 0%,#e0234e 50%,#6b0d3a 100%)', art: wheelArt, icon: 'roulette' },
+    { id: 'live_roulette', name: 'Ruletka Live', sub: 'Na żywo · z innymi', cat: 'table', bg: 'linear-gradient(165deg,#ff8a3d 0%,#e0234e 50%,#6b0d3a 100%)', art: wheelArt, icon: 'live' },
     { id: 'roulette', name: 'Ruletka', sub: 'Solo · europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
-    { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'spade' },
-    { id: 'spin', name: 'Poker Spin', sub: 'Turniej 3 graczy · mnożnik puli', cat: 'table', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 48%,#2a0b3a 100%)', art: () => window.Spin ? Spin.art() : cardsArt(), icon: 'spade' },
+    { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'cards' },
+    { id: 'spin', name: 'Poker Spin', sub: 'Turniej · mnożnik puli', cat: 'table', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 48%,#2a0b3a 100%)', art: () => window.Spin ? Spin.art() : cardsArt(), icon: 'pchip' },
     { id: 'blackjack', name: 'Blackjack', sub: 'Solo · 3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
     { id: 'nvp', name: 'Drezdenko kontra Chybice', sub: 'Automat · bitka', cat: 'slots', bg: 'linear-gradient(120deg,#2f8a4a 0%,#6a5a2a 50%,#d9731f 100%)', art: nvpArt, icon: 'star' },
-    { id: 'zule', name: 'Łódzka Ustawka', sub: 'Automat · kaskady', cat: 'slots', bg: 'linear-gradient(165deg,#ffb23d 0%,#d4142e 50%,#3a0a1e 100%)', art: zuleArt, icon: 'flame' },
-    { id: 'forge', name: 'Piekielna Kuźnia', sub: 'Automat · skupiska', cat: 'slots', bg: 'linear-gradient(165deg,#ff9a3d 0%,#b5122e 48%,#1c0a14 100%)', art: forgeArt, icon: 'flame' },
+    { id: 'zule', name: 'Łódzka Ustawka', sub: 'Automat · kaskady', cat: 'slots', bg: 'linear-gradient(165deg,#ffb23d 0%,#d4142e 50%,#3a0a1e 100%)', art: zuleArt, icon: 'burst' },
+    { id: 'forge', name: 'Piekielna Kuźnia', sub: 'Automat · skupiska', cat: 'slots', bg: 'linear-gradient(165deg,#ff9a3d 0%,#b5122e 48%,#1c0a14 100%)', art: forgeArt, icon: 'hammer' },
     { id: 'coinpush', name: 'Coin Pusher', sub: 'Spychacz · jackpot', cat: 'slots', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 52%,#3a0a1e 100%)', art: pushArt, icon: 'bank' },
     { id: 'plinko', name: 'Plinko', sub: 'Kulka i kołki', cat: 'random', bg: 'linear-gradient(165deg,#ff7a45 0%,#d81b60 52%,#3d0a4f 100%)', art: plinkoArt, icon: 'plinko' },
-    { id: 'cross', name: 'Piekielna Przeprawa', sub: 'Przejdź przez ulicę', cat: 'random', bg: 'linear-gradient(165deg,#ff8a3d 0%,#c2185b 52%,#2a0b3a 100%)', art: crossArt, icon: 'flame' },
-    { id: 'drill', name: 'Diabelskie Wiertła', sub: 'Cel i szansa', cat: 'random', bg: 'linear-gradient(165deg,#f6c544 0%,#d9431f 50%,#3a1020 100%)', art: drillArt, icon: 'flame' },
+    { id: 'cross', name: 'Piekielna Przeprawa', sub: 'Przejdź przez ulicę', cat: 'random', bg: 'linear-gradient(165deg,#ff8a3d 0%,#c2185b 52%,#2a0b3a 100%)', art: crossArt, icon: 'road' },
+    { id: 'drill', name: 'Diabelskie Wiertła', sub: 'Cel i szansa', cat: 'random', bg: 'linear-gradient(165deg,#f6c544 0%,#d9431f 50%,#3a1020 100%)', art: drillArt, icon: 'drill' },
     { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
   ];
+  // Kolor kafelka według rodzaju gry (zamiast osobnego koloru dla każdej): na żywo – wino, stołowe – sukno,
+  // automaty – złoto i żar, szybkie gry z mnożnikiem – piekielny fiolet.
+  const KIND_BG = {
+    live: 'linear-gradient(165deg,#ff4a5e 0%,#c0142f 48%,#3a0712 100%)',
+    table: 'linear-gradient(165deg,#34c483 0%,#0f6e47 52%,#06281b 100%)',
+    slots: 'linear-gradient(165deg,#ffd257 0%,#e2780f 50%,#4a1a04 100%)',
+    quick: 'linear-gradient(165deg,#b06cff 0%,#6a1fb8 50%,#200a3c 100%)',
+  };
+  const KIND_OF = { crash: 'live', stock: 'live', stock24: 'live', live_roulette: 'live', live_blackjack: 'live', spin: 'live',
+    roulette: 'table', blackjack: 'table', slots: 'slots', nvp: 'slots', zule: 'slots', forge: 'slots', coinpush: 'slots' };
+  GAMES.forEach((g) => { g.kind = KIND_OF[g.id] || 'quick'; g.bg = KIND_BG[g.kind]; });
   const gameName = (id) => GAMES.find((g) => g.id === id)?.name ?? id;
+  /** Linijka pod kafelkiem: liczba graczy tylko gdy ktoś grał; w grach na żywo – ostatni wynik. */
+  function tileMeta(g) {
+    const L = state.lobby, players = L?.perGame?.[g.id]?.players ?? 0;
+    if (players > 0) return `<i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś`;
+    if (g.id === 'crash' && L?.lastCrashes?.length) return `Ostatnio <b class="pos">×${Number(L.lastCrashes[0]).toFixed(2).replace('.', ',')}</b>`;
+    if (g.id === 'roulette' && L?.lastNumbers?.length) return `Ostatni numer ${numChip(L.lastNumbers[0])}`;
+    return `<span class="dim">${g.kind === 'live' ? 'Na żywo · dołącz do stołu' : 'Zagraj pierwszy dziś'}</span>`;
+  }
   const gameOff = (id) => (state.config?.disabledGames || []).includes(id);
   /** Ranking, profile i czat widzą tylko zalogowani (i zaakceptowani) gracze. Zwraca HTML zasłony albo ''. */
   function loginWall(what) {
@@ -810,17 +837,16 @@ const App = (() => {
   });
 
   function gameTile(g) {
-    const players = state.lobby?.perGame?.[g.id]?.players ?? 0;
     const off = gameOff(g.id);
     return `<a class="tile${off ? ' off' : ''}" href="#/${g.id}" data-game="${g.id}">${off ? '<span class="tile-off">Wyłączona</span>' : ''}
       <div class="tile-art" style="--tile-bg:${g.bg}">
         <div class="t-badge">${logoSvg()}</div>
         <div class="illu">${g.art()}</div>
-        <div class="t-title">${esc(g.name)}</div>
+        <div class="t-title${g.name.length > 13 ? ' long' : ''}">${esc(g.name)}</div>
         <div class="t-sub">${esc(g.sub)}</div>
         <div class="play-ov"><span>${I.play}</span></div>
       </div>
-      <div class="tile-meta"><i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś</div>
+      <div class="tile-meta">${tileMeta(g)}</div>
     </a>`;
   }
   function gameThumb(id) {
@@ -859,7 +885,8 @@ const App = (() => {
       </div>
       <nav class="side-group">
         ${link('', 'casino', 'Kasyno', `<span class="chev">${I.right}</span>`)}
-        ${GAMES.map((g) => link(g.id, g.icon, g.name)).join('')}
+        ${[['live', 'Na żywo'], ['table', 'Stołowe'], ['slots', 'Automaty'], ['quick', 'Szybkie gry']].map(([k, t]) =>
+          `<div class="side-label">${t}</div>${GAMES.filter((g) => g.kind === k).map((g) => link(g.id, g.icon, g.name)).join('')}`).join('')}
       </nav>
       <nav class="side-group">
         <div class="side-label">Nagrody</div>
@@ -968,6 +995,46 @@ const App = (() => {
   function route(name, fn) { routes[name] = fn; }
   function onLeave(fn) { leaveHandlers.push(fn); }
 
+  /**
+   * Telefon: pasek z głównym przyciskiem gry przyklejony nad dolnym menu.
+   * Kopiuje przyciski akcji z panelu gry (Graj / Zakręć / Rozdaj / Dobierz…) i pokazuje się tylko wtedy,
+   * gdy żadnego z prawdziwych przycisków nie widać na ekranie. Kliknięcie w kopię klika oryginał.
+   */
+  function mobileActions(view) {
+    const side = $('.game-side', view);
+    if (!side) return;
+    const srcs = $$('button.btn-green, button[data-a]', side).filter((b) => !b.closest('.chat-box, .presets, form, details'));
+    if (!srcs.length) return;
+    const mq = matchMedia('(max-width: 640px)');
+    const bar = document.createElement('div');
+    bar.className = 'm-act';
+    bar.setAttribute('aria-hidden', 'true');           // to tylko skrót – prawdziwe przyciski są w panelu
+    document.body.append(bar);
+    const onScreen = new Set();
+    let raf = 0;
+    const sync = () => {
+      raf = 0;
+      const vis = srcs.filter((b) => b.isConnected && b.offsetParent !== null);
+      const html = vis.map((b) => `<button type="button" tabindex="-1" class="${b.className}" data-i="${srcs.indexOf(b)}"${b.disabled ? ' disabled' : ''}>${b.innerHTML}</button>`).join('');
+      if (bar._h !== html) { bar._h = html; bar.innerHTML = html; }
+      const show = mq.matches && vis.length > 0 && !vis.some((b) => onScreen.has(b)) && !document.body.classList.contains('nav-open');
+      bar.classList.toggle('show', show);
+    };
+    const later = () => { if (!raf) raf = requestAnimationFrame(sync); };
+    const io = new IntersectionObserver((es) => { es.forEach((e) => (e.isIntersecting ? onScreen.add(e.target) : onScreen.delete(e.target))); later(); },
+      { rootMargin: '0px 0px -70px 0px', threshold: 0.6 });
+    srcs.forEach((b) => io.observe(b));
+    const mo = new MutationObserver(later);
+    mo.observe(side, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'class', 'hidden', 'style'] });
+    const srcOf = (e) => { const c = e.target.closest('button[data-i]'); const b = c && srcs[+c.dataset.i]; return b && !b.disabled ? b : null; };
+    // część gier reaguje już na wciśnięcie (np. wypłata w Crashu) – przekazujemy je od razu, kliknięcie potem
+    bar.addEventListener('pointerdown', (e) => { const b = srcOf(e); if (b && e.button === 0) b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: e.pointerType })); });
+    bar.addEventListener('click', (e) => { const b = srcOf(e); if (b) b.click(); });
+    mq.addEventListener('change', later);
+    sync();
+    onLeave(() => { io.disconnect(); mo.disconnect(); mq.removeEventListener('change', later); bar.remove(); });
+  }
+
   function render() {
     leaveHandlers.forEach((fn) => { try { fn(); } catch { /* ignoruj */ } });
     leaveHandlers = [];
@@ -982,6 +1049,7 @@ const App = (() => {
     window.scrollTo(0, 0);
     view.classList.remove('view-in'); void view.offsetWidth; view.classList.add('view-in');   // płynne wejście podstrony
     (routes[state.route])(view);
+    mobileActions(view);
     if (gameOff(state.route)) {
       view.insertAdjacentHTML('afterbegin', `<div class="notice game-off-note">${I.shield}<div><b>Ta gra jest chwilowo wyłączona przez administratora.</b>
         Nie można postawić nowej stawki – jeśli masz trwającą grę, możesz ją dokończyć.</div></div>`);
@@ -1004,17 +1072,17 @@ const App = (() => {
   // ───────────────────────── strona główna ─────────────────────────
   const SLIDES = [
     { tag: '#WITAJ W PIEKLE', title: 'Diabełskie Kasyno — tylko dla znajomych. Graj o żetony kalcyjne!', cta: 'Zagraj teraz', href: '#/roulette',
-      big: 'ŻK', bg: 'radial-gradient(circle at 75% 40%, #d1153a 0%, #7a1050 32%, #2a0b3a 62%, #0e0818 100%)' },
+      big: 'LOGO', bg: 'radial-gradient(circle at 75% 45%, #d1153a 0%, #7a1036 30%, #2a0a14 60%, #120609 100%)' },
     { tag: '#NOWOŚĆ', title: 'Crash — wypłać, zanim diabeł wysadzi mnożnik!', cta: 'Zagraj w Crash', href: '#/crash',
-      big: '×100?', bg: 'radial-gradient(circle at 70% 45%, #ff7a1a 0%, #b5179e 38%, #3a0b4e 66%, #0e0818 100%)' },
+      big: '×100?', bg: 'radial-gradient(circle at 70% 45%, #ff7a1a 0%, #b5179e 38%, #3a0b4e 66%, #120609 100%)' },
     { tag: '#NOWOŚĆ', title: 'Diabelska Giełda — kup po 100, sprzedaj, zanim przyjdzie krach!', cta: 'Graj na giełdzie', href: '#/stock',
-      big: '📈 📉', bg: 'radial-gradient(circle at 72% 45%, #22c55e 0%, #0f766e 34%, #12324a 64%, #0e0818 100%)' },
+      big: '📈 📉', bg: 'radial-gradient(circle at 72% 45%, #22c55e 0%, #0f766e 34%, #12324a 64%, #120609 100%)' },
     { tag: '#BONUS', title: 'Odbieraj darmowe żetony co godzinę, co tydzień i co miesiąc!', cta: 'Sprawdź', href: '#/promotions',
-      big: 'BONUS<br>CO 1H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #0e0830 100%)' },
+      big: 'BONUS<br>CO 1H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #120609 100%)' },
     { tag: '#BLACKJACK', title: 'Pokonaj krupiera — blackjack płaci 3 do 2', cta: 'Usiądź przy stole', href: '#/blackjack',
-      big: '21', bg: 'radial-gradient(circle at 72% 45%, #1fbf75 0%, #0b6b45 35%, #0b2f3a 65%, #0e0830 100%)' },
+      big: '21', bg: 'radial-gradient(circle at 72% 45%, #1fbf75 0%, #0b6b45 35%, #0b2f3a 65%, #120609 100%)' },
     { tag: '#PORADNIKI', title: 'Naucz się zasad, szans i strategii — poradniki do każdej gry', cta: 'Czytaj poradniki', href: 'poradniki/',
-      big: '35:1<br>21', bg: 'radial-gradient(circle at 72% 45%, #3b82f6 0%, #4c1d95 36%, #1e1240 66%, #0e0830 100%)' },
+      big: '35:1<br>21', bg: 'radial-gradient(circle at 72% 45%, #3b82f6 0%, #4c1d95 36%, #1e1240 66%, #120609 100%)' },
   ];
 
   // Poradniki (osobne strony HTML w docs/poradniki) – kafelki na stronie głównej.
@@ -1037,7 +1105,7 @@ const App = (() => {
       <section class="hero" id="hero">
         <div class="hero-track">${SLIDES.map((s) => `
           <div class="slide" style="--slide-bg:${s.bg}">
-            <div class="slide-art"><div class="big">${s.big}</div></div>
+            <div class="slide-art"><div class="big${s.big === 'LOGO' ? ' logo-art' : ''}">${s.big === 'LOGO' ? logoSvg() : s.big}</div></div>
             <div class="slide-text"><div class="tag">${s.tag}</div><h2>${s.title}</h2>
               <a class="btn btn-white" href="${s.href}">${s.cta}</a></div>
           </div>`).join('')}</div>
@@ -1046,23 +1114,7 @@ const App = (() => {
         <div class="hero-dots">${SLIDES.map((_, i) => `<button data-i="${i}" aria-label="Slajd ${i + 1}"></button>`).join('')}</div>
       </section>
 
-      <section class="wins-strip">
-        <button class="strip-arrow prev" aria-label="Wstecz">${I.left}</button>
-        <div class="wins-viewport"><div class="wins-track" id="wins-track"><div class="wins-empty">Ładowanie ostatnich wygranych…</div></div></div>
-        <button class="strip-arrow next" aria-label="Dalej">${I.right}</button>
-      </section>
-
-      ${u ? `<section class="section">
-        <div class="section-head"><h2>${I.crown}<a href="#/vip">Postęp VIP</a></h2></div>
-        ${vipCard(u)}
-      </section>
-      <section class="section" id="home-ach"></section>` : ''}
-
-      <section class="section">
-        <div class="cat-cards" id="recent-cards"></div>
-      </section>
-
-      <section class="section">
+      <section class="section home-games">
         <div class="filters">
           <label class="search">${I.search}<input id="g-search" placeholder="Szukaj gry…" autocomplete="off"></label>
           <div class="tabs" id="g-tabs">
@@ -1073,14 +1125,26 @@ const App = (() => {
           </div>
           <button class="btn btn-green" id="random-game" style="border-radius:999px">${I.shuffle}Losowa gra</button>
         </div>
-      </section>
-
-      <section class="section">
-        <div class="section-head"><h2>${I.flame}Najpopularniejsze</h2></div>
         <div class="games-grid" id="games-grid"></div>
       </section>
 
       <section class="section">
+        <div class="cat-cards" id="recent-cards"></div>
+      </section>
+
+      <section class="wins-strip" hidden>
+        <button class="strip-arrow prev" aria-label="Wstecz">${I.left}</button>
+        <div class="wins-viewport"><div class="wins-track" id="wins-track"></div></div>
+        <button class="strip-arrow next" aria-label="Dalej">${I.right}</button>
+      </section>
+
+      ${u ? `<section class="section">
+        <div class="section-head"><h2>${I.crown}Twoje postępy</h2><a class="section-more" href="#/vip">Poziomy VIP ›</a></div>
+        ${vipCard(u, true)}
+        <div id="home-ach" class="home-ach-wrap"></div>
+      </section>` : ''}
+
+      <section class="section" id="home-nums-sec" hidden>
         <div class="section-head"><h2>${I.roulette}Ostatnie numery ruletki</h2></div>
         <div class="card"><div class="last-nums" id="home-nums" style="max-width:none"><span class="muted">Brak spinów — zakręć jako pierwszy!</span></div></div>
       </section>
@@ -1088,7 +1152,7 @@ const App = (() => {
         <div class="section-head"><h2>${I.book}Poradniki</h2><a class="section-more" href="poradniki/">Wszystkie poradniki ›</a></div>
         <div class="guide-grid">${GUIDES.map(([f, t, d, big, c]) => {
           const [a, b, e] = c.split(', ');
-          return `<a class="guide-tile" href="poradniki/${f}.html" style="--g-bg:radial-gradient(circle at 70% 40%, ${a} 0%, ${b} 40%, ${e} 75%, #0e0818 100%)">
+          return `<a class="guide-tile" href="poradniki/${f}.html" style="--g-bg:radial-gradient(circle at 70% 40%, ${a} 0%, ${b} 40%, ${e} 75%, #120609 100%)">
             <span class="g-art">${big}</span><b>${t}</b><small>${d}</small></a>`; }).join('')}</div>
       </section>
       ${window.Ads?.slot('section') || ''}`;
@@ -1098,14 +1162,17 @@ const App = (() => {
     const track = $('.hero-track', view);
     const dots = $$('.hero-dots button', view);
     let idx = 0;
+    const slides = $$('.slide', track);
     const go = (i) => {
       idx = (i + SLIDES.length) % SLIDES.length;
-      track.style.transform = `translateX(-${idx * 100}%)`;
+      slides.forEach((sl, j) => { sl.classList.toggle('on', j === idx); sl.inert = j !== idx; });
       dots.forEach((d, j) => d.classList.toggle('active', j === idx));
     };
     go(0);
-    let timer = setInterval(() => go(idx + 1), 6000);
-    const resetTimer = () => { clearInterval(timer); timer = setInterval(() => go(idx + 1), 6000); };
+    // slajdy przenikają się co 8 s; po kliknięciu strzałki odliczanie zaczyna się od nowa
+    const tick = () => { if (!document.hidden) go(idx + 1); };
+    let timer = setInterval(tick, 8000);
+    const resetTimer = () => { clearInterval(timer); timer = setInterval(tick, 8000); };
     $('.hero-arrow.prev', view).onclick = () => { go(idx - 1); resetTimer(); };
     $('.hero-arrow.next', view).onclick = () => { go(idx + 1); resetTimer(); };
     dots.forEach((d) => (d.onclick = () => { go(+d.dataset.i); resetTimer(); }));
@@ -1116,7 +1183,9 @@ const App = (() => {
     const drawGames = () => {
       const q = $('#g-search').value.trim().toLowerCase();
       const list = GAMES.filter((g) => (cat === 'all' || g.cat === cat) && (!q || (g.name + ' ' + g.sub).toLowerCase().includes(q)));
-      const html = list.length ? list.map(gameTile).join('') : '<div class="empty">Brak gier pasujących do wyszukiwania.</div>';
+      const rnd = cat === 'all' && !q ? `<button type="button" class="tile tile-random" id="tile-random"><div class="tile-art"><div class="tr-ico">${I.shuffle}</div>
+        <div class="t-title">Losowa gra</div><div class="t-sub">Niech diabeł wybierze</div></div><div class="tile-meta"><span class="dim">${GAMES.length} gier</span></div></button>` : '';
+      const html = list.length ? list.map(gameTile).join('') + rnd : '<div class="empty">Brak gier pasujących do wyszukiwania.</div>';
       // przerysowujemy tylko przy zmianie – inaczej odświeżanie lobby restartowałoby animację kafelka pod kursorem
       const grid = $('#games-grid');
       if (grid._html !== html) { grid._html = html; grid.innerHTML = html; }
@@ -1129,7 +1198,9 @@ const App = (() => {
       drawGames();
     }));
     $('#guest-more', view)?.addEventListener('click', welcomeModal);
-    $('#random-game').onclick = () => { location.hash = '#/' + GAMES[Math.floor(Math.random() * GAMES.length)].id; };
+    const randomGame = () => { const on = GAMES.filter((g) => !gameOff(g.id)); location.hash = '#/' + on[Math.floor(Math.random() * on.length)].id; };
+    $('#random-game').onclick = randomGame;
+    $('#games-grid').addEventListener('click', (e) => { if (e.target.closest('#tile-random')) randomGame(); });
 
     if (u && typeof Social !== 'undefined') Social.homeAch($('#home-ach'));
     // ostatnio grane (tylko zalogowani)
@@ -1145,11 +1216,10 @@ const App = (() => {
         if (!list.some((x) => x.g.id === id)) list.push({ g: GAMES.find((x) => x.id === id) });
       }
       const html = list.map(({ g, r }) => {
-        const players = state.lobby?.perGame?.[g.id]?.players ?? 0;
         return `<a class="cat-card" href="#/${g.id}" data-game="${g.id}">
           <div class="cc-art" style="--cc-bg:${g.bg}"><h3>${esc(g.name)}</h3>${g.art()}</div>
           <div class="cc-foot">${r ? `${I.history}Ostatnio grane<span class="right">${ago(r.last)} · <b>${rundy(r.rounds)}</b></span>`
-            : `${I[g.icon] || I.flame}${esc(g.sub)}<span class="right"><i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś</span>`}</div>
+            : `${I[g.icon] || I.flame}${esc(g.sub)}<span class="right">${tileMeta(g)}</span>`}</div>
         </a>`;
       }).join('');
       if (el._html !== html) { el._html = html; el.innerHTML = html; }
@@ -1182,6 +1252,7 @@ const App = (() => {
       const t = $('#wins-track');
       if (loginWall('x')) $('.wins-strip', view)?.remove();
       else if (t) {
+        $('.wins-strip', view).hidden = !L.wins.length;
         t.innerHTML = L.wins.length ? L.wins.map((w) => `
           <div class="win-card">${gameThumb(w.game)}
             <div style="min-width:0"><div class="who">${nk(w.username)} wygrał(a)</div>
@@ -1191,7 +1262,7 @@ const App = (() => {
         strip();
       }
       const nums = $('#home-nums');
-      if (nums && L.lastNumbers.length) nums.innerHTML = L.lastNumbers.map(numChip).join('');
+      if (nums && L.lastNumbers.length) { nums.innerHTML = L.lastNumbers.map(numChip).join(''); $('#home-nums-sec', view).hidden = false; }
     };
     load();
     const lt = setInterval(() => { winIdx++; strip(); }, 4000);
@@ -1203,8 +1274,8 @@ const App = (() => {
   const colorOf = (n) => (n === 0 ? 'green' : RED.has(n) ? 'red' : 'black');
   const numChip = (n) => `<span class="num-chip ${colorOf(n)}">${n}</span>`;
 
-  function vipCard(u) {
-    return `<div class="card vip-card">
+  function vipCard(u, slim = false) {
+    return `<div class="card vip-card${slim ? ' slim' : ''}">
       <svg class="star" viewBox="0 0 64 64"><path d="M32 6l7.6 16.2 17.4 2.3-12.8 12.2 3.2 17.6L32 45.6l-15.4 8.7 3.2-17.6L7 24.5l17.4-2.3z" fill="none" stroke="#c69c6d" stroke-width="5" stroke-linejoin="round"/></svg>
       <div class="vip-body">
         <div class="vip-row"><span>${nk(u.username)}</span><span class="pct">${u.vip.progress.toFixed(2).replace('.', ',')}%</span></div>
@@ -1229,7 +1300,7 @@ const App = (() => {
           <div class="tag">${tag}</div>
           <h3>${base > 0 ? `${fmt((b ? b.amount : base * 100))} ŻK ${BONUS_EVERY[k]}` : BONUS_NAMES[k] + ' jest obecnie wyłączony'}</h3>
           <p class="muted" style="margin:0 0 16px">${text}${base > 0 && k !== 'hourly' ? ` Podstawa ${fmt(base * 100)} ŻK × mnożnik VIP${u ? ` (Twój: ×${String(mult).replace('.', ',')})` : ''}${u?.prestige ? ` × prestiż (×${pzX(pzMult(u.prestige))})` : ''}.` : base > 0 && u?.prestige ? ` Podstawa ${fmt(base * 100)} ŻK × prestiż (×${pzX(pzMult(u.prestige))}).` : ''}</p>
-          ${!u ? '<button class="btn btn-white" data-login style="background:#fff;color:#120a3a;border-radius:999px">Zaloguj się, aby odebrać</button>'
+          ${!u ? '<button class="btn btn-white" data-login style="border-radius:999px">Zaloguj się, aby odebrać</button>'
             : base > 0 ? `<button class="btn btn-green btn-lg" data-bonus="${k}" ${ready && u.approved !== false ? '' : 'disabled'}>${I.gift}${ready ? 'Odbierz bonus' : 'Następny: ' + dateTime(b.availableAt)}</button>` : ''}
         </div>
         <svg class="big-coin" viewBox="0 0 24 24">${coin().replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>
@@ -1239,9 +1310,9 @@ const App = (() => {
       <h1 class="page-title">${I.gift}Promocje</h1>
       <div class="card code-card">${codeForm('p-code')}</div>
       <div class="promo-list">
-        ${card('hourly', '#BONUS GODZINNY', 'Co godzinę darmowe żetony – ta sama kwota dla każdego gracza.', 'background:radial-gradient(circle at 85% 30%, rgba(46,196,182,.35), transparent 45%), linear-gradient(120deg, #0f4c5c, #0b1d2a)')}
+        ${card('hourly', '#BONUS GODZINNY', 'Co godzinę darmowe żetony – ta sama kwota dla każdego gracza.', 'background:radial-gradient(circle at 85% 30%, rgba(255,122,61,.32), transparent 45%), linear-gradient(120deg, #5a1a10, #1c0b0c)')}
         ${card('daily', '#BONUS DZIENNY', 'Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.', '')}
-        ${card('weekly', '#BONUS TYGODNIOWY', 'Raz w tygodniu większa porcja żetonów.', 'background:radial-gradient(circle at 85% 30%, rgba(167,139,250,.35), transparent 45%), linear-gradient(120deg, #3b1d7a, #140a3a)')}
+        ${card('weekly', '#BONUS TYGODNIOWY', 'Raz w tygodniu większa porcja żetonów.', 'background:radial-gradient(circle at 85% 30%, rgba(224,38,63,.35), transparent 45%), linear-gradient(120deg, #5a0f22, #1a0810)')}
         ${card('monthly', '#BONUS MIESIĘCZNY', 'Największy bonus – raz w miesiącu.', 'background:radial-gradient(circle at 85% 30%, rgba(246,197,68,.35), transparent 45%), linear-gradient(120deg, #6b1530, #1e0a20)')}
         ${window.Ads?.promoCard() || ''}
       </div>
@@ -1263,12 +1334,12 @@ const App = (() => {
     const c = state.config;
     const b = (k, l) => (Number(c[k] || 0) > 0 ? fmt(Math.round(Number(c[k]) * l.bonus * 100)) : '–');
     const daily = Number(c.dailyBonus || 0) > 0;
-    return `<div class="table-wrap"><table class="tbl"><thead><tr><th>Poziom</th><th class="num">Wymagany obrót</th><th class="num">Mnożnik bonusów</th>
-      ${daily ? '<th class="num">Dzienny</th>' : ''}<th class="num">Tygodniowy</th><th class="num">Miesięczny</th><th></th></tr></thead><tbody>
-      ${levels.map((l) => `<tr><td><b>${esc(l.name)}</b></td><td class="num">${amt(l.from * 100)}</td>
-        <td class="num">×${String(l.bonus).replace('.', ',')}</td>
-        ${daily ? `<td class="num">${b('dailyBonus', l)}</td>` : ''}<td class="num">${b('weeklyBonus', l)}</td><td class="num">${b('monthlyBonus', l)}</td>
-        <td>${l.name === cur ? '<span class="badge online">Twój poziom</span>' : ''}</td></tr>`).join('')}
+    return `<div class="table-wrap"><table class="tbl vip-tbl"><thead><tr><th>Poziom</th><th class="num">Wymagany obrót</th><th class="num">Mnożnik bonusów</th>
+      ${daily ? '<th class="num">Dzienny</th>' : ''}<th class="num">Tygodniowy</th><th class="num">Miesięczny</th></tr></thead><tbody>
+      ${levels.map((l) => `<tr class="${l.name === cur ? 'cur' : ''}"><td class="lvl"><b>${esc(l.name)}</b>${l.name === cur ? ' <span class="badge online">Twój poziom</span>' : ''}</td>
+        <td class="num" data-l="Wymagany obrót">${amt(l.from * 100)}</td>
+        <td class="num" data-l="Mnożnik bonusów">×${String(l.bonus).replace('.', ',')}</td>
+        ${daily ? `<td class="num" data-l="Dzienny">${b('dailyBonus', l)}</td>` : ''}<td class="num" data-l="Tygodniowy">${b('weeklyBonus', l)}</td><td class="num" data-l="Miesięczny">${b('monthlyBonus', l)}</td></tr>`).join('')}
       </tbody></table></div>
       <p class="muted" style="font-size:14px">Poziom rośnie wraz z sumą postawionych żetonów (obrotem) we wszystkich grach. Im wyższy poziom, tym większe bonusy${Number(c.dailyBonus || 0) > 0 ? ' dzienne,' : ''} tygodniowe i miesięczne.</p>`;
   }
@@ -1363,7 +1434,7 @@ const App = (() => {
   // ───────────────────────── ranking ─────────────────────────
   function leaderboardView(view) {
     view.innerHTML = `<h1 class="page-title">${I.trophy}TOP wygrane</h1>
-      <div class="tabs" id="lb-tabs" style="margin-bottom:16px;width:max-content;max-width:100%">
+      <div class="tabs lb-tabs" id="lb-tabs">
         <button data-t="biggestWins" class="active">Największe wygrane</button>
         <button data-t="topMultipliers">Najwyższe mnożniki</button>
         <button data-t="richest">Najbogatsi</button>

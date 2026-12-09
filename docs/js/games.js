@@ -1179,7 +1179,7 @@ const Games = (() => {
       if (skip !== 'chance') cIn.value = p.chance.toFixed(2);
       $('#d-tlabel').textContent = mode === 'under' ? 'Rzut poniżej' : 'Rzut powyżej';
       const pct = target;
-      const green = 'var(--green-btn)', red = 'var(--red)';
+      const green = 'var(--green)', red = 'var(--red)';
       $('.seg-l').style.cssText = `width:${pct}%;background:${mode === 'under' ? green : red}`;
       $('.seg-r').style.cssText = `width:${100 - pct}%;background:${mode === 'under' ? red : green}`;
       $('#d-handle').style.left = pct + '%';
@@ -1329,7 +1329,7 @@ const Games = (() => {
       canvas.style.width = width + 'px'; canvas.style.height = height + 'px';
       L = { dpr, s, h, top, cx: width / 2, width, height, n, pegR: Math.max(2, Math.min(s * 0.1, 4.6)), ballR: Math.max(4, Math.min(s * 0.24, 10)) };
       slotsEl.style.width = (s * (n + 1)) + 'px';
-      slotsEl.style.setProperty('--slot-font', Math.max(8, Math.min(s * 0.34, 15)) + 'px');
+      slotsEl.style.setProperty('--slot-font', Math.max(10, Math.min(s * 0.42, 15)) + 'px');   // min. 10 px – czytelne także na telefonie
       drawSlots();
       draw(performance.now());
     }

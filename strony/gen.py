@@ -42,7 +42,7 @@ TPL = """<!doctype html>
   <title>{title}</title>
   <meta name="description" content="{desc}">
   <link rel="canonical" href="{canon}">
-  <meta name="theme-color" content="#0f212e">
+  <meta name="theme-color" content="#140b0f">
   <meta name="google-adsense-account" content="ca-pub-5399189990508356">
   <meta property="og:type" content="article">
   <meta property="og:title" content="{title}">
@@ -53,7 +53,7 @@ TPL = """<!doctype html>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{root}css/static.css?v=2">
+  <link rel="stylesheet" href="{root}css/static.css?v=3">
 </head>
 <body>
 <header class="st-top"><div class="in">
