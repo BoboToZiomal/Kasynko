@@ -426,7 +426,7 @@ const Games = (() => {
     ['1–12', '13–24', '25–36'].forEach((t, i) => {
       h += cell(`outside dozen-cell${i ? ' dz' : ''}`, `dozen:${i + 1}`, `4/${2 + i * 4}/5/${6 + i * 4}`, `${2 + i * 4}/2/${6 + i * 4}/3`, `<span>${t}</span>`);
     });
-    const outs = [['low', '1–18'], ['even', 'Parzyste'], ['red', ''], ['black', ''], ['odd', 'Nieparzyste'], ['high', '19–36']];
+    const outs = [['low', '1–18'], ['even', 'Parzyste'], ['red', 'Czerwone'], ['black', 'Czarne'], ['odd', 'Nieparzyste'], ['high', '19–36']];
     outs.forEach(([k, t], i) => {
       const cls = k === 'red' ? 'red-bet' : k === 'black' ? 'black-bet' : '';
       h += cell(`outside ${cls}${i === 2 || i === 4 ? ' dz' : ''}`, `${k}:`, `5/${2 + i * 2}/6/${4 + i * 2}`, `${2 + i * 2}/1/${4 + i * 2}/2`, t ? `<span>${t}</span>` : '');
@@ -1179,7 +1179,7 @@ const Games = (() => {
       if (skip !== 'chance') cIn.value = p.chance.toFixed(2);
       $('#d-tlabel').textContent = mode === 'under' ? 'Rzut poniżej' : 'Rzut powyżej';
       const pct = target;
-      const green = 'var(--green-btn)', red = 'var(--red)';
+      const green = 'var(--green)', red = 'var(--red)';
       $('.seg-l').style.cssText = `width:${pct}%;background:${mode === 'under' ? green : red}`;
       $('.seg-r').style.cssText = `width:${100 - pct}%;background:${mode === 'under' ? red : green}`;
       $('#d-handle').style.left = pct + '%';
@@ -1329,7 +1329,7 @@ const Games = (() => {
       canvas.style.width = width + 'px'; canvas.style.height = height + 'px';
       L = { dpr, s, h, top, cx: width / 2, width, height, n, pegR: Math.max(2, Math.min(s * 0.1, 4.6)), ballR: Math.max(4, Math.min(s * 0.24, 10)) };
       slotsEl.style.width = (s * (n + 1)) + 'px';
-      slotsEl.style.setProperty('--slot-font', Math.max(8, Math.min(s * 0.34, 15)) + 'px');
+      slotsEl.style.setProperty('--slot-font', Math.max(10, Math.min(s * 0.42, 15)) + 'px');   // min. 10 px – czytelne także na telefonie
       drawSlots();
       draw(performance.now());
     }

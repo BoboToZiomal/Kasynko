@@ -771,7 +771,7 @@
       const X = (t) => padL + (t / xMax) * (w - padL - padR);
       const Y = (v) => h - padB - ((v - 1) / (yMax - 1)) * (h - padT - padB);
       ctx.font = '600 12px Rubik, Arial, sans-serif';
-      ctx.fillStyle = '#7f8ea3'; ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
+      ctx.fillStyle = '#a08a91'; ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
       const ys = niceStep((yMax - 1) / 4);
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       for (let v = 1; v <= yMax + 1e-9; v += ys) { ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke(); ctx.fillText(fmtX(v), padL - 8, Y(v)); }
@@ -779,9 +779,9 @@
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       for (let t = 0; t <= xMax; t += xs) ctx.fillText(`${Math.round(t / 1000)}s`, X(t), h - padB + 10);
       if (cashedAt) {
-        ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(0,231,1,.7)';
+        ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(61,220,132,.7)';
         ctx.beginPath(); ctx.moveTo(padL, Y(cashedAt)); ctx.lineTo(w - padR, Y(cashedAt)); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = '#00e701'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        ctx.fillStyle = '#3ddc84'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
         ctx.fillText(`Twoja wypłata ${fmtX(cashedAt)}`, padL + 8, Y(cashedAt) - 4);
       }
       if (ms <= 0) return;
@@ -1048,7 +1048,7 @@
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       for (let v = Math.ceil(lo / ys) * ys; v <= hi + 1e-9; v += ys) {
         ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke();
-        ctx.fillStyle = '#7f8ea3'; ctx.fillText(v.toFixed(ys < 1 ? 1 : 0).replace('.', ','), padL - 8, Y(v));
+        ctx.fillStyle = '#a08a91'; ctx.fillText(v.toFixed(ys < 1 ? 1 : 0).replace('.', ','), padL - 8, Y(v));
       }
       const xs = niceStep(dur / 1000 / 5);
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -1059,7 +1059,7 @@
       if (!T.length) return;
       const last = T[T.length - 1][1];
       const up = mine ? mine.value >= mine.cost : last >= 100;
-      const col = showCrash ? '#ff3b55' : up ? '#3dff8a' : '#ff5a78';
+      const col = showCrash ? '#ff3b55' : up ? '#3ddc84' : '#ff5a78';
       ctx.save();
       ctx.beginPath(); ctx.rect(padL, 0, w - padL - padR, h); ctx.clip();
       ctx.beginPath();
@@ -1069,7 +1069,7 @@
       ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
       ctx.lineTo(X(tEnd), h - padB); ctx.lineTo(X(T[0][0]), h - padB); ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, h - padB);
-      g.addColorStop(0, showCrash ? 'rgba(255,59,85,.2)' : up ? 'rgba(61,255,138,.22)' : 'rgba(255,90,120,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      g.addColorStop(0, showCrash ? 'rgba(255,59,85,.2)' : up ? 'rgba(61,220,132,.22)' : 'rgba(255,90,120,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g; ctx.fill();
       ctx.restore();
       if (mine) {
@@ -1124,9 +1124,9 @@
       if (n >= 2 && ticks[n - 1][0] !== lastTickT) {
         lastTickT = ticks[n - 1][0];
         const d = (ticks[n - 1][1] / ticks[n - 2][1] - 1) * 100;
-        priceEl.className = `cr-mult ${d >= 0 ? 'up' : 'down'}`;
+        priceEl.className = `cr-mult ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`;
         chgEl.textContent = `${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2).replace('.', ',')}%`;
-        chgEl.className = `st-chg ${d >= 0 ? 'up' : 'down'}`;
+        chgEl.className = `st-chg ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`;
       }
     }
     raf = requestAnimationFrame(frame);
@@ -1456,7 +1456,7 @@
       let lo = Math.min(...v), hi = Math.max(...v);
       if (hi - lo < hi * 0.002) { hi += hi * 0.001; lo -= hi * 0.001; }
       const pts = v.map((x, i) => `${(i / (v.length - 1) * 78 + 1).toFixed(1)},${(23 - (x - lo) / (hi - lo) * 22).toFixed(1)}`).join(' ');
-      return `<svg viewBox="0 0 80 24" width="80" height="24" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${v[v.length - 1] >= v[0] ? '#3dff8a' : '#ff5a78'}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+      return `<svg viewBox="0 0 80 24" width="80" height="24" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${v[v.length - 1] >= v[0] ? '#3ddc84' : '#ff5a78'}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
     }
     function renderQuotes() {
       const mine = new Map(mineAll().map((p) => [p.sym, p.side]));
@@ -1576,12 +1576,12 @@
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       for (let v = Math.ceil(lo / ys) * ys; v <= hi + 1e-9; v += ys) {
         ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke();
-        ctx.fillStyle = '#7f8ea3'; ctx.fillText(v.toFixed(ys < 0.1 ? 2 : ys < 1 ? 1 : 0).replace('.', ','), padL - 8, Y(v));
+        ctx.fillStyle = '#a08a91'; ctx.fillText(v.toFixed(ys < 0.1 ? 2 : ys < 1 ? 1 : 0).replace('.', ','), padL - 8, Y(v));
       }
       const xs = { 60: 15, 300: 60, 900: 180, 3600: 600 }[range] || 60;
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       for (let s = 0; s <= range; s += xs) {
-        ctx.fillStyle = '#7f8ea3';
+        ctx.fillStyle = '#a08a91';
         ctx.fillText(s ? `−${s >= 60 && s % 60 === 0 ? s / 60 + ' min' : s + 's'}` : 'teraz', X(now - s * 1000), h - padB + 10);
       }
       // plotki i ich wyniki na osi czasu (etykiety, które by na siebie nachodziły, pomijamy)
@@ -1594,12 +1594,12 @@
         if (at < t0) continue;
         const x = X(at);
         ctx.setLineDash(n.done ? [] : [3, 4]);
-        ctx.strokeStyle = n.done ? (n.up ? 'rgba(61,255,138,.35)' : 'rgba(255,90,120,.35)') : 'rgba(255,213,74,.45)';
+        ctx.strokeStyle = n.done ? (n.up ? 'rgba(61,220,132,.35)' : 'rgba(255,90,120,.35)') : 'rgba(255,213,74,.45)';
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(x, padT - 6); ctx.lineTo(x, h - padB); ctx.stroke();
         ctx.setLineDash([]);
         ctx.font = '800 12px Rubik, Arial, sans-serif'; ctx.textBaseline = 'bottom';
-        label(x, n.done ? `${n.up ? '▲' : '▼'}${n.size}%` : '?', n.done ? (n.up ? '#3dff8a' : '#ff5a78') : '#ffd54a');
+        label(x, n.done ? `${n.up ? '▲' : '▼'}${n.size}%` : '?', n.done ? (n.up ? '#3ddc84' : '#ff5a78') : '#ffd54a');
         if (n.done && n.at >= t0) {        // plotka, która zapowiedziała ten ruch
           const xr = X(n.at);
           ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(255,213,74,.3)';
@@ -1610,7 +1610,7 @@
       ctx.restore();
       const last = vis[vis.length - 1][1];
       const ref = mine ? mine.value >= mine.cost : last >= vis[0][1];
-      const col = ref ? '#3dff8a' : '#ff5a78';
+      const col = ref ? '#3ddc84' : '#ff5a78';
       ctx.save();
       ctx.beginPath(); ctx.rect(padL, 0, w - padL - padR, h); ctx.clip();
       ctx.beginPath();
@@ -1619,7 +1619,7 @@
       ctx.strokeStyle = col; ctx.lineWidth = range > 300 ? 2 : 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
       ctx.lineTo(X(now), h - padB); ctx.lineTo(X(vis[0][0]), h - padB); ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, h - padB);
-      g.addColorStop(0, ref ? 'rgba(61,255,138,.22)' : 'rgba(255,90,120,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      g.addColorStop(0, ref ? 'rgba(61,220,132,.22)' : 'rgba(255,90,120,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g; ctx.fill();
       ctx.restore();
       if (mine) {
@@ -1661,9 +1661,9 @@
       if (n >= 2 && ticks[n - 1][0] !== lastTickT) {
         lastTickT = ticks[n - 1][0];
         const d = (ticks[n - 1][1] / ticks[n - 2][1] - 1) * 100;
-        priceEl.className = `cr-mult ${d >= 0 ? 'up' : 'down'}`;
+        priceEl.className = `cr-mult ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`;
         chgEl.textContent = `${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2).replace('.', ',')}%`;
-        chgEl.className = `st-chg ${d >= 0 ? 'up' : 'down'}`;
+        chgEl.className = `st-chg ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`;
       }
     }
     raf = requestAnimationFrame(frame);

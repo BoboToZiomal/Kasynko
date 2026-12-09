@@ -7,25 +7,26 @@ DOCS = os.path.join(HERE, '..', 'docs')
 SITE = 'https://diabelskiekasyno.online/'
 LOGO = '''<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8.5 13 C5 8 5.5 3.5 7.5 1.5 C8 6 10 8.5 13.5 9.5z" fill="#ff3b55"/><path d="M31.5 13 C35 8 34.5 3.5 32.5 1.5 C32 6 30 8.5 26.5 9.5z" fill="#ff3b55"/><circle cx="20" cy="22" r="16.5" fill="#d1153a"/><circle cx="20" cy="22" r="16.5" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="4.6 4"/><circle cx="20" cy="22" r="10.5" fill="#140d1e"/><path d="M20 15.5v13M15.6 16.5v3.2a4.4 4.4 0 0 0 8.8 0v-3.2M15.6 16.5l-1 1.4M24.4 16.5l1 1.4M20 15.5l-1 1.4M20 15.5l1 1.4" stroke="#f6c544" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'''
 
-G = lambda a, b, c: f'radial-gradient(circle at 78% 45%, {a} 0%, {b} 36%, {c} 66%, #0e0818 100%)'
+WINE, FELT, GOLD, VIOL = ('#e0213f', '#7c0f2c', '#2a0d16'), ('#1fbf75', '#0b6b45', '#0a2a1c'), ('#f6c544', '#b45309', '#3a1a06'), ('#a855f7', '#6b21a8', '#200a3c')
+G = lambda a, b, c: f'radial-gradient(circle at 78% 45%, {a} 0%, {b} 36%, {c} 66%, #140b0f 100%)'
 # baner każdej strony: (duży napis, tło, trasa gry, tekst przycisku, tag)
 HERO = {
-    'poradniki/index.html': ('21<br>35:1', G('#d1153a', '#7a1050', '#2a0b3a'), '', 'Zagraj za darmo', '#PORADNIKI'),
-    'poradniki/ruletka.html': ('35:1', G('#e0213f', '#7c0f2c', '#16301f'), 'roulette', 'Zagraj w ruletkę', '#RULETKA'),
-    'poradniki/blackjack.html': ('21', G('#1fbf75', '#0b6b45', '#0b2f3a'), 'blackjack', 'Usiądź przy stole', '#BLACKJACK'),
-    'poradniki/poker-texas-holdem.html': ('A♠ K♠', G('#3b82f6', '#4c1d95', '#1e1240'), 'spin', 'Zagraj w Poker Spin', '#POKER'),
-    'poradniki/kosci.html': ('99/x', G('#22d3ee', '#0e7490', '#12324a'), 'dice', 'Rzuć kośćmi', '#KOŚCI'),
-    'poradniki/crash.html': ('×2,00', G('#ff7a1a', '#b5179e', '#3a0b4e'), 'crash', 'Zagraj w Crash', '#CRASH'),
-    'poradniki/miny-i-wieza.html': ('5×5', G('#f6c544', '#b45309', '#3b1d0b'), 'mines', 'Zagraj w Miny', '#MINY · WIEŻA'),
-    'poradniki/plinko.html': ('C(n,k)', G('#ec4899', '#9d174d', '#3a0b2e'), 'plinko', 'Zagraj w Plinko', '#PLINKO'),
-    'poradniki/automaty-rtp.html': ('96%', G('#a855f7', '#6b21a8', '#2a0b3a'), 'slots', 'Zakręć automatem', '#AUTOMATY'),
-    'poradniki/matematyka-gier.html': ('EV', G('#14b8a6', '#115e59', '#0b2f3a'), '', 'Zagraj za darmo', '#MATEMATYKA'),
-    'gry.html': ('ŻK', G('#d1153a', '#7a1050', '#2a0b3a'), '', 'Zagraj za darmo', '#GRY'),
-    'uczciwosc.html': ('SHA<br>256', G('#3ddc84', '#15803d', '#12324a'), 'fair', 'Sprawdź losowanie', '#UCZCIWOŚĆ'),
-    'o-kasynie.html': ('ŻK', G('#ff3b55', '#9f1239', '#2a0b3a'), '', 'Zagraj za darmo', '#O KASYNIE'),
-    'odpowiedzialna-gra.html': ('18+', G('#f59e0b', '#9a3412', '#2a0b1a'), '', 'Wróć do kasyna', '#GRAJ Z GŁOWĄ'),
-    'prywatnosc.html': ('RODO', G('#38bdf8', '#1e40af', '#1e1240'), '', 'Wróć do kasyna', '#PRYWATNOŚĆ'),
-    'regulamin.html': ('§', G('#64748b', '#334155', '#1e1b3a'), '', 'Wróć do kasyna', '#REGULAMIN'),
+    'poradniki/index.html': ('21<br>35:1', G(*WINE), '', 'Zagraj za darmo', '#PORADNIKI'),
+    'poradniki/ruletka.html': ('35:1', G(*WINE), 'roulette', 'Zagraj w ruletkę', '#RULETKA'),
+    'poradniki/blackjack.html': ('21', G(*FELT), 'blackjack', 'Usiądź przy stole', '#BLACKJACK'),
+    'poradniki/poker-texas-holdem.html': ('A♠ K♠', G(*FELT), 'spin', 'Zagraj w Poker Spin', '#POKER'),
+    'poradniki/kosci.html': ('99/x', G(*VIOL), 'dice', 'Rzuć kośćmi', '#KOŚCI'),
+    'poradniki/crash.html': ('×2,00', G(*VIOL), 'crash', 'Zagraj w Crash', '#CRASH'),
+    'poradniki/miny-i-wieza.html': ('5×5', G(*VIOL), 'mines', 'Zagraj w Miny', '#MINY · WIEŻA'),
+    'poradniki/plinko.html': ('C(n,k)', G(*VIOL), 'plinko', 'Zagraj w Plinko', '#PLINKO'),
+    'poradniki/automaty-rtp.html': ('96%', G(*GOLD), 'slots', 'Zakręć automatem', '#AUTOMATY'),
+    'poradniki/matematyka-gier.html': ('EV', G(*GOLD), '', 'Zagraj za darmo', '#MATEMATYKA'),
+    'gry.html': ('ŻK', G(*WINE), '', 'Zagraj za darmo', '#GRY'),
+    'uczciwosc.html': ('SHA<br>256', G(*FELT), 'fair', 'Sprawdź losowanie', '#UCZCIWOŚĆ'),
+    'o-kasynie.html': ('ŻK', G(*WINE), '', 'Zagraj za darmo', '#O KASYNIE'),
+    'odpowiedzialna-gra.html': ('18+', G(*GOLD), '', 'Wróć do kasyna', '#GRAJ Z GŁOWĄ'),
+    'prywatnosc.html': ('RODO', G(*WINE), '', 'Wróć do kasyna', '#PRYWATNOŚĆ'),
+    'regulamin.html': ('§', G(*WINE), '', 'Wróć do kasyna', '#REGULAMIN'),
 }
 
 DATE = '2026-12-08'
@@ -42,7 +43,7 @@ TPL = """<!doctype html>
   <title>{title}</title>
   <meta name="description" content="{desc}">
   <link rel="canonical" href="{canon}">
-  <meta name="theme-color" content="#0f212e">
+  <meta name="theme-color" content="#140b0f">
   <meta name="google-adsense-account" content="ca-pub-5399189990508356">
   <meta property="og:type" content="article">
   <meta property="og:title" content="{title}">
@@ -53,7 +54,7 @@ TPL = """<!doctype html>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{root}css/static.css?v=2">
+  <link rel="stylesheet" href="{root}css/static.css?v=4">
 </head>
 <body>
 <header class="st-top"><div class="in">

@@ -161,7 +161,7 @@ const Social = (() => {
       <div class="ach-icon">${a.icon}</div>
       <div class="ach-txt"><div class="ach-top"><b>${esc(a.name)}</b><span class="ach-rar">${RAR[a.r] || ''}</span></div>
         <span>${esc(a.desc)}</span>${prog}
-        <small>${got ? `zdobyte ${dateTime(a.unlockedAt)}` : 'do zdobycia'} · ma ${a.pct}% graczy · ${a.points} pkt</small>${act}</div></div>`;
+        <small>${got ? `zdobyte ${dateTime(a.unlockedAt)}` : 'do zdobycia'}${a.pct > 0 ? ` · ma ${a.pct}% graczy` : ''} · ${a.points} pkt</small>${act}</div></div>`;
   }
   function achHero(d) {
     const sm = d.summary, list = d.achievements, got = list.filter((a) => a.unlockedAt);
@@ -465,7 +465,7 @@ const Social = (() => {
         <div><span>Największa wygrana</span><b>${fmt(t.bestWin)} ŻK</b></div>
         <div><span>Najwyższy mnożnik</span><b>${t.rounds ? '×' + Number(t.bestX).toLocaleString('pl-PL', { maximumFractionDigits: 2 }) : '–'}</b></div>
         <div><span>Saldo</span><b>${fmt(p.balance)} ŻK</b></div>
-        <div><span>Bilans gier</span><b class="${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</b></div>
+        <div><span>Bilans gier</span><b class="${profit > 0 ? 'pos' : profit < 0 ? 'neg' : ''}">${profit > 0 ? '+' : ''}${fmt(profit)}</b></div>
       </div>
       ${p.biggest ? `<div class="pp-big">💰 Największa wygrana: <b>+${fmt(p.biggest.payout - p.biggest.bet)} ŻK</b> w grze ${esc(gameName(p.biggest.game))}
         (stawka ${fmt(p.biggest.bet)}, ${new Date(p.biggest.at).toLocaleDateString('pl-PL')})</div>` : ''}
