@@ -408,67 +408,91 @@ const Games = (() => {
       ${rows.length > 1 ? `<details><summary>Wszystkie zakłady (${rows.length})</summary>${rows.map(bdRow).join('')}</details>` : ''}</div>`;
   }
 
+  /**
+   * Plansza ruletki. Każde pole ma dwie pozycje w siatce: --ha (plansza pozioma, komputer)
+   * i --va (plansza pionowa na wąskim ekranie telefonu: zero na górze, numery w 3 kolumnach,
+   * tuziny i zakłady zewnętrzne z boku). Którą użyć, wybiera CSS – obrót telefonu nie wymaga przebudowy.
+   */
   function boardHtml() {
-    let h = `<div class="rc green zero" data-k="straight:0" style="grid-row:1/span 3;grid-column:1">0</div>`;
+    const cell = (cls, k, ha, va, txt) => `<div class="rc ${cls}" data-k="${k}" style="--ha:${ha};--va:${va}">${txt}</div>`;
+    let h = cell('green zero', 'straight:0', '1/1/4/2', '1/3/2/6', '0');
     for (let c = 0; c < 12; c++) {
       for (let r = 0; r < 3; r++) {
         const n = c * 3 + (3 - r);
-        h += `<div class="rc ${App.colorOf(n)}${c === 4 || c === 8 ? ' dz' : ''}" data-k="straight:${n}" style="grid-row:${r + 1};grid-column:${c + 2}">${n}</div>`;
+        h += cell(`${App.colorOf(n)}${c === 4 || c === 8 ? ' dz' : ''}`, `straight:${n}`, `${r + 1}/${c + 2}`, `${c + 2}/${5 - r}`, n);
       }
     }
-    [3, 2, 1].forEach((col, r) => {
-      h += `<div class="rc outside" data-k="column:${col}" style="grid-row:${r + 1};grid-column:14">2:1</div>`;
-    });
+    [3, 2, 1].forEach((col, r) => { h += cell('outside col-cell', `column:${col}`, `${r + 1}/14`, `14/${2 + col}`, '2:1'); });
     ['1–12', '13–24', '25–36'].forEach((t, i) => {
-      h += `<div class="rc outside dozen-cell${i ? ' dz' : ''}" data-k="dozen:${i + 1}" style="grid-row:4;grid-column:${2 + i * 4}/span 4">${t}</div>`;
+      h += cell(`outside dozen-cell${i ? ' dz' : ''}`, `dozen:${i + 1}`, `4/${2 + i * 4}/5/${6 + i * 4}`, `${2 + i * 4}/2/${6 + i * 4}/3`, `<span>${t}</span>`);
     });
     const outs = [['low', '1–18'], ['even', 'Parzyste'], ['red', ''], ['black', ''], ['odd', 'Nieparzyste'], ['high', '19–36']];
     outs.forEach(([k, t], i) => {
       const cls = k === 'red' ? 'red-bet' : k === 'black' ? 'black-bet' : '';
-      h += `<div class="rc outside ${cls}${i === 2 || i === 4 ? ' dz' : ''}" data-k="${k}:" style="grid-row:5;grid-column:${2 + i * 2}/span 2">${t}</div>`;
+      h += cell(`outside ${cls}${i === 2 || i === 4 ? ' dz' : ''}`, `${k}:`, `5/${2 + i * 2}/6/${4 + i * 2}`, `${2 + i * 2}/1/${4 + i * 2}/2`, t ? `<span>${t}</span>` : '');
     });
     return h;
   }
 
   /**
    * Strefy zakładów na kilka pól: krawędź między 2 numerami (split), róg 4 numerów (corner),
-   * dolna krawędź kolumny = 3 numery w górę (street), dolny róg między kolumnami = 6 numerów (linia),
-   * oraz zakłady z zerem. Pozycje liczone z rzeczywistego układu pól.
+   * krawędź rzędu 3 numerów (street), róg między dwoma rzędami = 6 numerów (linia), oraz zakłady z zerem.
+   * Pozycje liczone z rzeczywistego układu pól – działa dla planszy poziomej i pionowej.
    */
   function buildHotspots(board) {
     $$('.hs', board).forEach((e) => e.remove());
     const box = (n) => {
       const el = $(`.rc[data-k="straight:${n}"]`, board);
-      return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+      const b = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+      b.cx = b.x + b.w / 2; b.cy = b.y + b.h / 2;
+      return b;
     };
+    const B = [];
+    for (let n = 0; n <= 36; n++) B[n] = box(n);
+    const vert = B[4].cy - B[1].cy > B[4].cx - B[1].cx;      // pionowa: następny rząd numerów jest niżej, nie obok
     const T = 16; // grubość strefy
     const spots = [];
     const add = (type, nums, cx, cy, w, h) => spots.push({ key: `${type}:${[...nums].sort((a, b) => a - b).join('-')}`, cx, cy, w, h });
-    for (let c = 0; c < 12; c++) {
-      for (let r = 0; r < 3; r++) {
-        const n = c * 3 + (3 - r);
-        const b = box(n);
-        const right = c < 11 ? box(n + 3) : null;
-        const below = r < 2 ? box(n - 1) : null;
-        const gx = right ? (b.x + b.w + right.x) / 2 : 0;
-        const gy = below ? (b.y + b.h + below.y) / 2 : b.y + b.h + 2;
-        if (right) add('split', [n, n + 3], gx, b.y + b.h / 2, T, b.h * 0.5);
-        if (below) add('split', [n, n - 1], b.x + b.w / 2, gy, b.w * 0.5, T);
-        if (right && below) add('corner', [n, n - 1, n + 3, n + 2], gx, gy, T + 6, T + 6);
-        if (r === 2) {
-          add('street', [n, n + 1, n + 2], b.x + b.w / 2, gy, b.w * 0.6, T);
-          if (right) add('line', [n, n + 1, n + 2, n + 3, n + 4, n + 5], gx, gy, T + 6, T);
+    /** Strefa na granicy dwóch sąsiednich pól. */
+    const edge = (a, b) => {
+      const A = B[a], C = B[b];
+      if (Math.abs(A.cx - C.cx) > Math.abs(A.cy - C.cy)) {
+        const [l, r] = A.cx < C.cx ? [A, C] : [C, A];
+        return { cx: (l.x + l.w + r.x) / 2, cy: A.cy, w: T, h: A.h * 0.5 };
+      }
+      const [t, u] = A.cy < C.cy ? [A, C] : [C, A];
+      return { cx: A.cx, cy: (t.y + t.h + u.y) / 2, w: A.w * 0.5, h: T };
+    };
+    /** Punkt na zewnętrznej krawędzi rzędu (od strony tuzinów) przy polu n z „pierwszej” kolumny (1, 4, 7…). */
+    const outer = (n) => (vert ? { x: B[n].x - 2, y: B[n].cy } : { x: B[n].cx, y: B[n].y + B[n].h + 2 });
+    for (let row = 0; row < 12; row++) {
+      const f = row * 3 + 1;                                   // 1, 4, 7 … – pole przy tuzinach
+      for (let n = f; n < f + 3; n++) {
+        if (row < 11) { const e = edge(n, n + 3); add('split', [n, n + 3], e.cx, e.cy, e.w, e.h); }
+        if (n < f + 2) {
+          const e = edge(n, n + 1); add('split', [n, n + 1], e.cx, e.cy, e.w, e.h);
+          if (row < 11) {
+            // środek rogu = przecięcie szczelin: między rzędami (n | n+3) i między kolumnami (n | n+1)
+            const r1 = edge(n, n + 3), c1 = edge(n, n + 1), across = r1.w === T;
+            add('corner', [n, n + 1, n + 3, n + 4], across ? r1.cx : c1.cx, across ? c1.cy : r1.cy, T + 6, T + 6);
+          }
         }
       }
+      const o = outer(f);
+      add('street', [f, f + 1, f + 2], o.x, o.y, vert ? T : B[f].w * 0.6, vert ? B[f].h * 0.6 : T);
+      if (row < 11) {
+        const g = edge(f, f + 3);                              // szczelina między tym a następnym rzędem
+        add('line', [f, f + 1, f + 2, f + 3, f + 4, f + 5], vert ? o.x : g.cx, vert ? g.cy : o.y, vert ? T : T + 6, vert ? T + 6 : T);
+      }
     }
-    const zero = $('.rc[data-k="straight:0"]', board);
-    const zx = zero.offsetLeft + zero.offsetWidth;
-    const b3 = box(3), b2 = box(2), b1 = box(1);
-    const gx0 = (zx + b3.x) / 2;
-    [[3, b3], [2, b2], [1, b1]].forEach(([n, b]) => add('split', [0, n], gx0, b.y + b.h / 2, T, b.h * 0.5));
-    add('trio', [0, 2, 3], gx0, (b3.y + b3.h + b2.y) / 2, T + 6, T + 6);
-    add('trio', [0, 1, 2], gx0, (b2.y + b2.h + b1.y) / 2, T + 6, T + 6);
-    add('basket', [0, 1, 2, 3], gx0, b1.y + b1.h + 2, T + 6, T);
+    const Z = B[0];
+    const zgap = (n) => (vert ? { x: B[n].cx, y: (Z.y + Z.h + B[n].y) / 2 } : { x: (Z.x + Z.w + B[n].x) / 2, y: B[n].cy });
+    [3, 2, 1].forEach((n) => { const g = zgap(n); add('split', [0, n], g.x, g.y, vert ? B[n].w * 0.5 : T, vert ? T : B[n].h * 0.5); });
+    const mid = (a, b) => { const p = zgap(a), q = zgap(b); return [(p.x + q.x) / 2, (p.y + q.y) / 2]; };
+    add('trio', [0, 2, 3], ...mid(2, 3), T + 6, T + 6);
+    add('trio', [0, 1, 2], ...mid(1, 2), T + 6, T + 6);
+    const g1 = zgap(1), o1 = outer(1);
+    add('basket', [0, 1, 2, 3], vert ? o1.x : g1.x, vert ? g1.y : o1.y, vert ? T : T + 6, vert ? T + 6 : T);
     board.insertAdjacentHTML('beforeend', spots.map((s) => {
       const type = s.key.split(':')[0];
       return `<div class="hs" data-k="${s.key}" title="${BET_NAMES[type]}: ${s.key.split(':')[1].replace(/-/g, ', ')}"

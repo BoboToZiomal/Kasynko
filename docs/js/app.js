@@ -295,13 +295,18 @@ const App = (() => {
   }
 
   function toast(msg, type = '') {
-    const el = document.createElement('div');
-    el.className = `toast ${type}`;
     if (type === 'err') Sound.play('error');
-    el.textContent = msg;
-    $('#toasts').append(el);
-    setTimeout(() => el.classList.add('out'), 4000);
-    setTimeout(() => el.remove(), 4600);
+    // Ten sam komunikat już wisi (np. kilka stuknięć w zamkniętą planszę)? Nie dokładamy kolejnego – tylko wydłużamy jego czas.
+    let el = [...$('#toasts').children].find((t) => t.textContent === msg && !t.classList.contains('out'));
+    if (el) { clearTimeout(el._out); clearTimeout(el._rm); }
+    else {
+      el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      $('#toasts').append(el);
+    }
+    el._out = setTimeout(() => el.classList.add('out'), 4000);
+    el._rm = setTimeout(() => el.remove(), 4600);
   }
 
   // ───────────────────────── modale ─────────────────────────
