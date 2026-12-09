@@ -105,3 +105,12 @@ body { background: var(--bg); }
   .home-recent .cat-card .cc-foot .right { margin-left: 0; width: 100%; font-size: 11px; gap: 4px; }
   .home-progress .home-ach-wrap { margin-top: 10px; }
 }
+
+/* okienko potwierdzenia w stylu kasyna (zamiast białego confirm/prompt przeglądarki) */
+.modal.ask-modal { max-width: 420px; }
+.ask-modal .modal-head svg { color: var(--brand); }
+.ask-text { margin: 0 0 16px; color: var(--text); font-size: 15px; line-height: 1.5; }
+.ask-input { width: 100%; margin-bottom: 16px; }
+.ask-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.ask-actions .btn { min-width: 110px; }
+@media (max-width: 480px) { .ask-actions .btn { flex: 1; min-width: 0; } }

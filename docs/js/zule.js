@@ -3,7 +3,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, amt, esc, $, $$, route, onLeave, state, setUser, showBalance, requireLogin } = App;
+  const { I, api, toast, coin, fmt, amt, esc, $, $$, route, onLeave, state, setUser, showBalance, requireLogin, ask } = App;
   const G = Games;
 
   // ───────── symbole (własne rysunki, viewBox 100×100) ─────────
@@ -390,9 +390,9 @@
       if (pendingBonus) { busy = true; setBtns(); resume().finally(() => { busy = false; if (alive) setBtns(); }); return; }
       if (mode === 'auto') runAuto(); else once(false);
     };
-    buyBtn.onclick = () => {
+    buyBtn.onclick = async () => {
       if (!requireLogin() || busy || auto) return;
-      if (!confirm(`Kupić ustawkę (15 darmowych spinów) za ${fmt(getBet() * 100)} ŻK?`)) return;
+      if (!(await ask(`Kupić ustawkę (15 darmowych spinów) za ${fmt(getBet() * 100)} ŻK?`, { title: 'Kup ustawkę', ok: 'Kupuję' })) || busy || auto) return;
       once(true);
     };
     draw(grid);

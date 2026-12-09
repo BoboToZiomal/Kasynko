@@ -320,11 +320,11 @@ const App = (() => {
   }
 
   // ───────────────────────── modale ─────────────────────────
-  function openModal({ title, icon = '', body, hero = false, wide = false, onMount }) {
+  function openModal({ title, icon = '', body, hero = false, wide = false, onMount, onClose, cls = '' }) {
     const root = $('#modal-root');
     const back = document.createElement('div');
     back.className = 'modal-back';
-    back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" style="${wide === 'x' ? 'max-width:1060px' : wide ? 'max-width:620px' : ''}">
+    back.innerHTML = `<div class="modal${cls ? ' ' + cls : ''}" role="dialog" aria-modal="true" style="${wide === 'x' ? 'max-width:1060px' : wide ? 'max-width:620px' : ''}">
       <div class="modal-head">${icon}<span>${title}</span><button class="icon-btn close" aria-label="Zamknij">${I.close}</button></div>
       ${hero ? `<div class="modal-hero">${logo()}</div>` : ''}
       <div class="modal-body">${body}</div></div>`;
@@ -332,12 +332,13 @@ const App = (() => {
     const close = () => {
       if (closed) return;
       closed = true;
+      onClose?.();
       document.removeEventListener('keydown', onKey);
       $$('[id]', back).forEach((e) => e.removeAttribute('id'));
       back.classList.add('closing'); back.inert = true;
       setTimeout(() => back.remove(), 260);
     };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const onKey = (e) => { if (e.key === 'Escape' && !back.nextElementSibling) close(); };   // Esc zamyka tylko okienko na wierzchu
     back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
     $('.close', back).onclick = close;
     document.addEventListener('keydown', onKey);
@@ -345,6 +346,32 @@ const App = (() => {
     onMount?.(back.querySelector('.modal'), close);
     $('input', back)?.focus();
     return close;
+  }
+
+  /**
+   * Okienko potwierdzenia w stylu kasyna (zamiast białego confirm/prompt przeglądarki).
+   * Zwraca Promise: true/false, a z polem tekstowym (input) – wpisany tekst albo null po anulowaniu.
+   */
+  function ask(text, { title = 'Potwierdź', ok = 'Tak', cancel = 'Anuluj', danger = false, input = null } = {}) {
+    return new Promise((resolve) => {
+      let answer = input ? null : false;
+      openModal({
+        title, icon: danger ? I.shield : '', cls: 'ask-modal',
+        body: `<p class="ask-text">${esc(text).replace(/\n/g, '<br>')}</p>
+          ${input ? `<input class="input ask-input" value="${esc(input.value ?? '')}" placeholder="${esc(input.placeholder ?? '')}" autocomplete="off" ${input.type ? `type="${input.type}"` : ''}>` : ''}
+          <div class="ask-actions"><button class="btn btn-ghost" data-a="no">${esc(cancel)}</button>
+          <button class="btn ${danger ? 'btn-red' : 'btn-green'}" data-a="yes">${esc(ok)}</button></div>`,
+        onClose: () => resolve(answer),
+        onMount: (m, close) => {
+          const inp = $('.ask-input', m);
+          const yes = () => { answer = inp ? inp.value : true; close(); };
+          $('[data-a="yes"]', m).onclick = yes;
+          $('[data-a="no"]', m).onclick = close;
+          if (inp) { inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') yes(); }); setTimeout(() => inp.select(), 0); }
+          else setTimeout(() => $('[data-a="yes"]', m).focus(), 0);
+        },
+      });
+    });
   }
 
   function authModal(mode = 'login') {
@@ -1681,7 +1708,7 @@ const App = (() => {
     $('#pf-ava-big').onclick = pick;
     const del = $('#pf-ava-del');
     if (del) del.onclick = async () => {
-      if (!confirm('Usunąć avatar? Zamiast zdjęcia znowu będzie pierwsza litera nicku.')) return;
+      if (!(await ask('Usunąć avatar? Zamiast zdjęcia znowu będzie pierwsza litera nicku.', { title: 'Avatar', ok: 'Usuń', danger: true }))) return;
       try { const r = await api('/avatar', { data: null }); setUser(r.user); toast('Avatar usunięty', 'ok'); profileView(view); } catch (e) { toast(e.message, 'err'); }
     };
     if (typeof Social !== 'undefined') Social.badges($('#pf-badges'));
@@ -1748,7 +1775,7 @@ const App = (() => {
   }
 
   return {
-    state, I, api, toast, openModal, authModal, walletModal, setUser, showBalance, requireLogin,
+    state, I, api, toast, openModal, ask, authModal, walletModal, setUser, showBalance, requireLogin,
     route, onLeave, render, start, coin, logoSvg, fmt, amt, esc, ago, dateTime, $, $$,
     GAMES, gameName, gameOff, loginWall, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut, nk, pzBadge, nbSet, pzLoad,
   };

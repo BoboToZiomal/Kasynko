@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, amt, esc, nk, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES, ava } = App;
+  const { I, api, toast, coin, fmt, amt, esc, nk, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES, ava, ask } = App;
 
   let tab = 'overview';
 
@@ -49,7 +49,7 @@
   }
 
   async function approveUser(u, approve) {
-    if (!approve && !confirm(`Odrzucić i usunąć konto ${u.username}?`)) return false;
+    if (!approve && !(await ask(`Odrzucić i usunąć konto ${u.username}?`, { title: 'Nowe konto', ok: 'Odrzuć i usuń', danger: true }))) return false;
     try {
       await api(`/admin/users/${u.id}/approve`, { approve });
       toast(approve ? `Zaakceptowano konto ${u.username} – dostało żetony powitalne` : `Usunięto konto ${u.username}`, 'ok');
@@ -58,7 +58,7 @@
   }
 
   async function deleteUser(u) {
-    const typed = prompt(`Usunąć NA ZAWSZE konto ${u.username} razem z saldem i historią gier?\nWpisz nazwę konta, aby potwierdzić:`);
+    const typed = await ask(`Usunąć NA ZAWSZE konto ${u.username} razem z saldem i historią gier?\nWpisz nazwę konta, aby potwierdzić:`, { title: 'Usuwanie konta', ok: 'Usuń na zawsze', danger: true, input: { placeholder: u.username } });
     if (typed === null) return false;
     if (typed.trim().toLowerCase() !== u.username.toLowerCase()) { toast('Nazwa się nie zgadza – konto nie zostało usunięte', 'err'); return false; }
     try {
@@ -436,7 +436,7 @@
           try { await api(`/admin/users/${u.id}/flags`, { isAdmin: !u.is_admin }); toast('Zapisano', 'ok'); close(); users(); } catch (e) { toast(e.message, 'err'); }
         };
         modal.querySelector('[data-a="block"]').onclick = async () => {
-          if (!u.is_blocked && !confirm(`Zablokować konto ${u.username}? Gracz zostanie wylogowany.`)) return;
+          if (!u.is_blocked && !(await ask(`Zablokować konto ${u.username}? Gracz zostanie wylogowany.`, { title: 'Blokada konta', ok: 'Zablokuj', danger: true }))) return;
           try { await api(`/admin/users/${u.id}/flags`, { isBlocked: !u.is_blocked }); toast('Zapisano', 'ok'); close(); users(); } catch (e) { toast(e.message, 'err'); }
         };
         modal.querySelector('[data-a="pass"]').onclick = () => $('#m-pass', modal).classList.toggle('hidden');
@@ -444,7 +444,7 @@
         modal.querySelector('[data-a="stats"]').onclick = () => { close(); resetStatsModal(u); };
         const avb = modal.querySelector('[data-a="avatar"]');
         if (avb) avb.onclick = async () => {
-          if (!confirm(`Usunąć avatar gracza ${u.username}? Dostanie o tym powiadomienie.`)) return;
+          if (!(await ask(`Usunąć avatar gracza ${u.username}? Dostanie o tym powiadomienie.`, { title: 'Avatar gracza', ok: 'Usuń', danger: true }))) return;
           try {
             await api(`/admin/users/${u.id}/avatar`);
             toast('Avatar usunięty', 'ok'); close(); users();
@@ -633,7 +633,7 @@
           body: c.used_by.length ? `<div class="table-wrap" style="background:var(--bg)"><table class="tbl"><tbody>${c.used_by.map((u) => `<tr><td><b>${esc(u.username)}</b></td><td class="muted">${dateTime(u.at)}</td></tr>`).join('')}</tbody></table></div>`
             : '<div class="empty">Nikt jeszcze nie użył tego kodu.</div>' });
       } else if (act === 'del') {
-        if (!confirm(`Usunąć kod ${c.code}? Historia jego użyć też zniknie (żetony graczy zostają).`)) return;
+        if (!(await ask(`Usunąć kod ${c.code}? Historia jego użyć też zniknie (żetony graczy zostają).`, { title: 'Usuwanie kodu', ok: 'Usuń', danger: true }))) return;
         try { await api('/admin/codes/delete', { code: c.code }); toast(`Usunięto kod ${c.code}`, 'ok'); codes(); } catch (e) { toast(e.message, 'err'); }
       }
     }));
@@ -704,19 +704,19 @@
     const run = async (body, msg) => {
       try { await api('/admin/loans/decide', body); toast(msg, 'ok'); loans(); refreshPendingBadge(); } catch (e) { toast(e.message, 'err'); }
     };
-    $$('[data-l]', body()).forEach((b) => (b.onclick = () => {
+    $$('[data-l]', body()).forEach((b) => (b.onclick = async () => {
       const l = d.loans.find((x) => x.id === +b.dataset.id);
       const a = b.dataset.l;
       if (a === 'cancel') {
-        if (confirm(`Wycofać ofertę dla ${l.username}?`)) run({ id: l.id, action: 'cancel' }, 'Oferta wycofana');
+        if (await ask(`Wycofać ofertę dla ${l.username}?`, { title: 'Oferta kredytu', ok: 'Wycofaj', danger: true })) run({ id: l.id, action: 'cancel' }, 'Oferta wycofana');
       } else if (a === 'extend') {
-        const days = prompt(`O ile dni przedłużyć termin spłaty dla ${l.username}?`, '3');
+        const days = await ask(`O ile dni przedłużyć termin spłaty dla ${l.username}?`, { title: 'Przedłużenie terminu', ok: 'Przedłuż', input: { value: '3', type: 'number' } });
         if (days === null) return;
         run({ id: l.id, action: 'extend', days: Math.round(Number(days)) }, 'Termin przedłużony');
       } else if (a === 'collect') {
-        if (confirm(`Zabrać z salda gracza ${l.username} do ${fmt(l.remaining)} ŻK (tyle, ile ma)? Gracz nie dostanie za to punktów zdolności.`)) run({ id: l.id, action: 'collect' }, 'Ściągnięto z salda');
+        if (await ask(`Zabrać z salda gracza ${l.username} do ${fmt(l.remaining)} ŻK (tyle, ile ma)? Gracz nie dostanie za to punktów zdolności.`, { title: 'Ściąganie długu', ok: 'Zabierz', danger: true })) run({ id: l.id, action: 'collect' }, 'Ściągnięto z salda');
       } else if (a === 'forgive') {
-        const note = prompt(`Umorzyć kredyt gracza ${l.username}? Pozostałe ${fmt(l.remaining)} ŻK przepadnie. Notatka (opcjonalnie):`, '');
+        const note = await ask(`Umorzyć kredyt gracza ${l.username}? Pozostałe ${fmt(l.remaining)} ŻK przepadnie. Notatka (opcjonalnie):`, { title: 'Umorzenie kredytu', ok: 'Umórz', danger: true, input: { placeholder: 'Notatka' } });
         if (note === null) return;
         run({ id: l.id, action: 'forgive', note: note.trim() || null }, 'Kredyt umorzony');
       }
@@ -836,7 +836,7 @@
     $$('.onoff').forEach((b) => (b.onclick = async () => {
       const on = !offList().includes(b.dataset.game);
       const name = GAMES.find((g) => g.id === b.dataset.game)?.name;
-      if (on && !confirm(`Wyłączyć grę „${name}”? Gracze nie będą mogli postawić nowych stawek.`)) return;
+      if (on && !(await ask(`Wyłączyć grę „${name}”? Gracze nie będą mogli postawić nowych stawek.`, { title: 'Wyłączanie gry', ok: 'Wyłącz', danger: true }))) return;
       b.disabled = true;
       try {
         const r = await api('/admin/games/toggle', { game: b.dataset.game, enabled: !on });

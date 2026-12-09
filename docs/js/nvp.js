@@ -3,7 +3,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, esc, $, $$, route, onLeave, state, setUser, showBalance, requireLogin } = App;
+  const { I, api, toast, coin, fmt, esc, $, $$, route, onLeave, state, setUser, showBalance, requireLogin, ask } = App;
   const G = Games;
 
   const LINES = [[2,2,2,2,2],[1,1,1,1,1],[3,3,3,3,3],[0,0,0,0,0],[4,4,4,4,4],[0,1,2,3,4],[4,3,2,1,0],[1,2,3,2,1],[3,2,1,2,3],[2,1,0,1,2],[2,3,4,3,2],[1,2,1,2,1],[3,2,3,2,3],[0,0,2,4,4],[4,4,2,0,0]];
@@ -437,9 +437,9 @@
       if (pendingBonus) { busy = true; setBtns(); resume().finally(() => { busy = false; if (alive) setBtns(); }); return; }
       if (mode === 'auto') runAuto(); else once(false);
     };
-    buyBtn.onclick = () => {
+    buyBtn.onclick = async () => {
       if (!requireLogin() || busy || auto) return;
-      if (!confirm(`Kupić bitkę (10 darmowych spinów, strona: ${SIDES[curSide].name}) za ${fmt(getBet() * 100)} ŻK?`)) return;
+      if (!(await ask(`Kupić bitkę (10 darmowych spinów, strona: ${SIDES[curSide].name}) za ${fmt(getBet() * 100)} ŻK?`, { title: 'Kup bitkę', ok: 'Kupuję' })) || busy || auto) return;
       once(true);
     };
     setSide(curSide);
