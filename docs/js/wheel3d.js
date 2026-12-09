@@ -253,7 +253,7 @@ const Wheel3D = (() => {
   const M_PAINT = 0, M_WOOD = 1, M_CONE = 2, M_METAL = 3, M_BALL = 4, M_BAND = 5, M_POCKET = 6, M_FLAT = 7;
   const METAL = '#efc36c';                                   // polerowany mosiądz (barwa odbicia)
   const C = {
-    case: hex('#3a170c'), caseTop: hex('#4d1f10'), wall: hex('#2c1209'), track: hex('#5c2814'), apron: hex('#2a1209'),
+    case: hex('#3a170c'), caseTop: hex('#4d1f10'), wall: hex('#2c1209'), track: hex('#5c2814'), apron: hex('#4a1f0d'), socket: hex('#0d0503'),
     inner: hex('#35170b'), cone: hex('#6a3318'), metal: hex(METAL), white: [1, 1, 1, 1], ball: hex('#f3efe6'),
     pk: { green: hex('#0d7c40'), red: hex('#a8132e'), black: hex('#141416') },
     pkWall: { green: hex('#0a6634'), red: hex('#8c0f26'), black: hex('#0f0f11') },
@@ -350,13 +350,17 @@ const Wheel3D = (() => {
     revolve(st, [[R_RIM + 0.012, ZT + 0.004], [R_RIM + 0.004, ZT + 0.003], [R_RIM, ZT]], { n: NS, col: C.metal, spec: 1, smooth: true, mat: M_METAL });
     revolve(st, [[R_RIM, ZT], [R_RIM, ZB]], { n: NS, col: C.wall, spec: 0.5, mat: M_WOOD });
     revolve(st, [[R_RIM, ZB], [R_TR, ZB2]], { n: NS, col: C.track, spec: 0.55, mat: M_WOOD });
-    revolve(st, [[R_TR, ZB2], [R_RING, ZR]], { n: NS, col: C.apron, spec: 0.07, mat: M_WOOD });
-    for (const D of DIAS) {                                       // romb: piramidka na zjeździe
-      const a = D.a, w = 0.013;
+    revolve(st, [[R_TR, ZB2], [R_RING, ZR]], { n: NS, col: C.apron, spec: 0.1, mat: M_WOOD });
+    for (const D of DIAS) {                                       // romb: mosiężna piramidka osadzona w ciemnym gnieździe na zjeździe
+      const a = D.a, w = 0.015;
       const nr = -(ZB2 - ZR), nz = R_TR - R_RING, nl = Math.hypot(nr, nz);
-      const pR = (r, da) => at(a + da / r, r, apronZ(r) + 0.001);
-      const c0 = pR(DIA_RM - DIA_L - 0.006, 0), c1 = pR(DIA_RM, w), c2 = pR(DIA_RM + DIA_L + 0.006, 0), c3 = pR(DIA_RM, -w);
-      const ap = at(a, DIA_RM + (nr / nl) * 0.008, apronZ(DIA_RM) + (nz / nl) * 0.008);
+      const nA = [Math.sin(a) * nr / nl, -Math.cos(a) * nr / nl, nz / nl];
+      const pR = (r, da, dz = 0.001) => at(a + da / r, r, apronZ(r) + dz);
+      const s0 = pR(DIA_RM - DIA_L - 0.013, 0, 0.0004), s1 = pR(DIA_RM, w + 0.007, 0.0004), s2 = pR(DIA_RM + DIA_L + 0.013, 0, 0.0004), s3 = pR(DIA_RM, -w - 0.007, 0.0004);
+      const sv = [s0, s1, s2, s3].map((q) => st.vert(q, nA, C.socket, WHITE_UV, 0.05, M_WOOD));
+      st.i.push(sv[0], sv[1], sv[2], sv[0], sv[2], sv[3]);
+      const c0 = pR(DIA_RM - DIA_L - 0.007, 0), c1 = pR(DIA_RM, w), c2 = pR(DIA_RM + DIA_L + 0.007, 0), c3 = pR(DIA_RM, -w);
+      const ap = at(a, DIA_RM + (nr / nl) * 0.011, apronZ(DIA_RM) + (nz / nl) * 0.011);
       const fs = [[c0, c1], [c1, c2], [c2, c3], [c3, c0]];
       for (const [p, q] of fs) {
         const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], v = [ap[0] - p[0], ap[1] - p[1], ap[2] - p[2]];
