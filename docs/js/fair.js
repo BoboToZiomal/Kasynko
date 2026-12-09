@@ -39,6 +39,31 @@ const Fair = (() => {
     const perm = await shuffle(rng, 312);
     return perm.map((p) => base[p]);
   }
+  /** Baccarat: but 8 talii (416 kart), karty bierze się od początku. */
+  async function bacShoe(rng) {
+    const base = [];
+    for (let d = 0; d < 8; d++) for (const s of ['S', 'H', 'D', 'C']) for (const r of ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']) base.push(r + s);
+    return (await shuffle(rng, 416)).map((p) => base[p]);
+  }
+  const bacVal = (c) => { const r = c.slice(0, -1); return r === 'A' ? 1 : ['10', 'J', 'Q', 'K'].includes(r) ? 0 : +r; };
+  const bacTot = (h) => h.reduce((a, c) => a + bacVal(c), 0) % 10;
+  /** Rozdanie od karty nr pos (od 1): Gracz, Bankier, Gracz, Bankier, potem trzecie karty wg tabeli. */
+  function bacHand(cards, pos) {
+    let i = pos - 1;
+    const P = [cards[i], cards[i + 2]], B = [cards[i + 1], cards[i + 3]];
+    i += 4;
+    let pt = bacTot(P), bt = bacTot(B);
+    const natural = pt >= 8 || bt >= 8;
+    if (!natural) {
+      let p3 = null;
+      if (pt <= 5) { P.push(cards[i++]); p3 = bacVal(P[2]); }
+      const draw = p3 === null ? bt <= 5
+        : bt <= 2 || (bt === 3 && p3 !== 8) || (bt === 4 && p3 >= 2 && p3 <= 7) || (bt === 5 && p3 >= 4 && p3 <= 7) || (bt === 6 && p3 >= 6 && p3 <= 7);
+      if (draw) B.push(cards[i++]);
+      pt = bacTot(P); bt = bacTot(B);
+    }
+    return { player: P, banker: B, pt, bt, winner: pt > bt ? 'P' : bt > pt ? 'B' : 'T', natural, used: i - (pos - 1) };
+  }
   const CROSS = { easy: [20, 40, 10], medium: [20, 120, 15], hard: [16, 200, 20], expert: [12, 300, 30] };
   const TOWER = { easy: [4, 1], medium: [3, 1], hard: [2, 1], expert: [3, 2], master: [4, 3] };
 
@@ -130,6 +155,11 @@ const Fair = (() => {
         const R = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'], S = ['S', 'H', 'D', 'C'];
         return { deck: (await shuffle(rng, 52)).map((c) => R[Math.floor(c / 4)] + S[c % 4]) };
       }
+      case 'baccarat': {                                   // nonce = numer buta, parametr = numer pierwszej karty rozdania
+        const cards = await bacShoe(rng), burn = bacVal(cards[0]) || 10, first = burn + 2;
+        const pos = Math.max(first, Math.min(411, Math.floor(+p.pos) || first));
+        return { bacCards: cards, bacBurn: burn, bacFirst: first, bacPos: pos, bacHand: bacHand(cards, pos) };
+      }
       case 'blackjack': case 'live_blackjack': {
         const s = await shoe(rng);
         return { next: s.slice(-8).reverse() };            // karty dobierane od końca buta
@@ -137,7 +167,7 @@ const Fair = (() => {
       default: return null;
     }
   }
-  return { sha256hex, makeRng, shuffle, replay };
+  return { sha256hex, makeRng, shuffle, replay, bacShoe, bacHand };
 })();
 if (typeof module !== 'undefined') module.exports = Fair;
 
@@ -145,9 +175,9 @@ if (typeof App !== 'undefined') (() => {
   const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
   const GAMES = {
     roulette: 'Ruletka', live_roulette: 'Ruletka Live', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
-    crash: 'Crash', blackjack: 'Blackjack', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Diabelskie Wiertła', cross: 'Piekielna Przeprawa', spin: 'Poker Spin',
+    crash: 'Crash', blackjack: 'Blackjack', baccarat: 'Baccarat', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Diabelskie Wiertła', cross: 'Piekielna Przeprawa', spin: 'Poker Spin',
   };
-  const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier', cross: 'difficulty' };
+  const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier', cross: 'difficulty', baccarat: 'pos' };
 
   function describe(game, r, p) {
     if (!r) return 'Tej gry nie da się jeszcze powtórzyć w przeglądarce – sprawdź zgodność hasha.';
@@ -196,6 +226,14 @@ if (typeof App !== 'undefined') (() => {
         <div class="dim" style="font-size:12px;margin-top:6px">Karty rozdaje się po dwie, zaczynając od gracza za przyciskiem (przy 3 graczach: 6 kart, przy 2: 4 karty).
         Następne karty to flop (3), turn i river. Cała talia: ${r.deck.map(nice).join(' ')}</div>`;
     }
+    if ('bacHand' in r) {
+      const S = { S: '♠', H: '♥', D: '♦', C: '♣' }, nice = (c) => c.slice(0, -1) + S[c.slice(-1)], h = r.bacHand;
+      const W = { P: 'wygrywa Gracz', B: 'wygrywa Bankier', T: 'remis' };
+      return `Pierwsza karta buta <b>${nice(r.bacCards[0])}</b> → spalono <b>${r.bacBurn}</b> ${r.bacBurn === 1 ? 'kartę' : r.bacBurn < 5 ? 'karty' : 'kart'}, pierwsze rozdanie od karty nr ${r.bacFirst}.
+        <div style="margin-top:6px">Rozdanie od karty nr <b>${r.bacPos}</b>: Gracz <b>${h.player.map(nice).join(' ')}</b> (${h.pt}) · Bankier <b>${h.banker.map(nice).join(' ')}</b> (${h.bt}) → <b>${W[h.winner]}</b>${h.natural ? ' (naturalna)' : ''}</div>
+        <details style="margin-top:6px"><summary class="dim">Cała kolejność 416 kart w bucie</summary>
+        <div class="dim mono" style="font-size:12px;margin-top:6px;word-break:break-word">${r.bacCards.map((c, i) => `${i + 1}.${nice(c)}`).join(' ')}</div></details>`;
+    }
     if ('next' in r) return `Kolejne karty z buta: <b>${r.next.join(' ')}</b> (${game === 'blackjack' ? 'Ty, krupier, Ty, krupier…' : 'kolejno po miejscach przy stole'})`;
     return '';
   }
@@ -207,7 +245,8 @@ if (typeof App !== 'undefined') (() => {
         <p class="muted">Każdy wynik powstaje z <b>tajnego ziarna serwera</b>, Twojego <b>ziarna gracza</b> i <b>numeru zakładu (nonce)</b>.
         Zanim zagrasz, widzisz <b>hash</b> (odcisk SHA-256) ziarna serwera – serwer nie może go już zmienić, bo hash przestałby pasować.
         Gdy klikniesz „Zmień ziarno”, poprzednie ziarno zostaje ujawnione: sprawdzisz, że pasuje do hasha, i powtórzysz każdy wynik poniżej.
-        W grach na żywo (Ruletka Live, Crash, Blackjack Live, Diabelska Giełda, Giełda 24/7) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.</p></div>
+        W grach na żywo (Ruletka Live, Crash, Blackjack Live, Diabelska Giełda, Giełda 24/7) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.
+        W Baccaracie ziarno ma cały wspólny but (nonce = numer buta) – hash widać przy stole, ziarno po wymianie buta.</p></div>
       <div class="fair-grid">
         <div class="card" id="fair-mine">${state.user ? '<div class="empty">Ładowanie…</div>' : `<p class="muted">Zaloguj się, aby zobaczyć swoje ziarna.</p><button class="btn btn-green" id="fair-login">Zaloguj się</button>`}</div>
         <form class="card" id="fair-check"><h3>${I.dice}Sprawdź wynik</h3>
@@ -224,11 +263,12 @@ if (typeof App !== 'undefined') (() => {
     const setParam = () => {
       const k = PARAMS[game.value];
       pw.classList.toggle('hidden', !k);
-      $('#fc-plabel').textContent = { rows: 'Liczba rzędów (8–16)', mines: 'Liczba min (1–24)', difficulty: 'Poziom: easy, medium, hard, expert, master', tier: 'Nominał monety (10, 100 albo 1000 ŻK)' }[k] || '';
-      if (k && !$('#fc-param').value) $('#fc-param').value = { rows: 16, mines: 3, difficulty: 'medium', tier: 10 }[k];
+      $('#fc-plabel').textContent = { pos: 'Numer pierwszej karty rozdania (z historii)', rows: 'Liczba rzędów (8–16)', mines: 'Liczba min (1–24)', difficulty: 'Poziom: easy, medium, hard, expert, master', tier: 'Nominał monety (10, 100 albo 1000 ŻK)' }[k] || '';
+      if (k && !$('#fc-param').value) $('#fc-param').value = { pos: '', rows: 16, mines: 3, difficulty: 'medium', tier: 10 }[k];
       if (game.value === 'live_roulette') $('#fc-client').value = 'live_roulette';
       if (game.value === 'crash') $('#fc-client').value = 'crash';
       if (game.value === 'live_blackjack') $('#fc-client').value = 'live_blackjack';
+      if (game.value === 'baccarat') $('#fc-client').value = 'baccarat';
       if (game.value === 'stock' || game.value === 'stock24') $('#fc-client').value = game.value;
     };
     game.onchange = setParam;
@@ -255,6 +295,13 @@ if (typeof App !== 'undefined') (() => {
     };
 
     $('#fair-login')?.addEventListener('click', () => authModal('login'));
+    // Baccarat: ziarno należy do buta, nie do gracza – pobieramy je, jeśli but już się skończył
+    if (q.get('game') === 'baccarat' && !$('#fc-seed').value && q.get('nonce')) {
+      api('/games/baccarat/shoe', { id: +q.get('nonce') }).then((s) => {
+        if (s.seed) { $('#fc-seed').value = s.seed; $('#fair-check').requestSubmit(); }
+        else $('#fc-out').innerHTML = `<div class="muted">But #${s.id} wciąż jest w grze. Ziarno zostanie ujawnione po wymianie buta (karta odcinająca albo 2 godziny) – wtedy sprawdzisz to rozdanie.</div>`;
+      }).catch((e) => { $('#fc-out').innerHTML = `<div class="neg">${esc(e.message)}</div>`; });
+    } else if (q.get('game') === 'baccarat' && $('#fc-seed').value) $('#fair-check').requestSubmit();
     if (!state.user) return;
     async function drawMine(d) {
       const checks = await Promise.all(d.revealed.map((r) => Fair.sha256hex(r.seed)));
@@ -278,7 +325,7 @@ if (typeof App !== 'undefined') (() => {
         catch (ex) { toast(ex.message, 'err'); }
       };
       // wynik z historii: jeśli ziarno już ujawnione, wpisujemy je od razu
-      if (q.get('hash') && !$('#fc-seed').value) {
+      if (q.get('game') === 'baccarat') { /* ziarno buta – wyżej */ } else if (q.get('hash') && !$('#fc-seed').value) {
         const r = d.revealed.find((x) => x.hash === q.get('hash'));
         if (r) { $('#fc-seed').value = r.seed; $('#fair-check').requestSubmit(); }
         else $('#fc-out').innerHTML = '<div class="muted">Ziarno tego zakładu nie jest jeszcze ujawnione. Kliknij „Zmień ziarno”, a potem sprawdź wynik.</div>';
@@ -292,7 +339,7 @@ if (typeof App !== 'undefined') (() => {
     const f = b.details?.fair;
     if (!f || !GAMES[b.game]) return '';
     const d = b.details, p = PARAMS[b.game];
-    const pv = p === 'rows' ? d.rows : p === 'mines' ? d.mines : p === 'difficulty' ? d.difficulty : p === 'tier' ? d.tier : '';
+    const pv = p === 'pos' ? d.pos : p === 'rows' ? d.rows : p === 'mines' ? d.mines : p === 'difficulty' ? d.difficulty : p === 'tier' ? d.tier : '';
     const qs = new URLSearchParams({ game: b.game, client: f.client, nonce: f.nonce, hash: f.hash, ...(f.seed ? { seed: f.seed } : {}), ...(pv ? { p: pv } : {}) });
     return ` <a class="fair-link" href="#/fair?${qs}" title="Sprawdź uczciwość losowania">${I.shield}</a>`;
   };
