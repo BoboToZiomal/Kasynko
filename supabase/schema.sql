@@ -93,6 +93,36 @@ create table if not exists kasyno.bj_games (
   updated_at timestamptz not null default now()
 );
 
+-- Baccarat: wspólny but dla wszystkich graczy i rozdania z niego (tablica wyników buta).
+create table if not exists kasyno.bac_shoes (
+  id         bigint generated always as identity primary key,
+  seed       text not null,
+  cards      text[] not null,
+  pos        int not null,                 -- numer następnej karty (od 1)
+  burn       int not null,                 -- ile kart spalono po odkryciu pierwszej
+  cut        int not null,                 -- ostatnia pozycja przed kartą odcinającą
+  hands      int not null default 0,
+  created_at timestamptz not null default now(),
+  ended_at   timestamptz,
+  end_reason text                          -- cut | time
+);
+create index if not exists bac_shoes_open on kasyno.bac_shoes(id desc) where ended_at is null;
+create table if not exists kasyno.bac_rounds (
+  id         bigint generated always as identity primary key,
+  shoe_id    bigint not null references kasyno.bac_shoes(id) on delete cascade,
+  user_id    bigint references kasyno.users(id) on delete set null,
+  player     text[] not null,
+  banker     text[] not null,
+  pt         int not null,
+  bt         int not null,
+  winner     text not null,                -- P | B | T
+  ppair      boolean not null,
+  bpair      boolean not null,
+  nat        boolean not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists bac_rounds_shoe on kasyno.bac_rounds(shoe_id, id);
+
 -- Usunięte: stary Crash dla jednego gracza (zastąpiony Crashem na żywo).
 drop function if exists kasyno.crash_tick(bigint);
 drop table if exists kasyno.crash_games cascade;   -- razem z kasyno.crash_view
@@ -596,6 +626,8 @@ alter table kasyno.tower_games enable row level security;
 alter table kasyno.cross_games enable row level security;
 alter table kasyno.roulette_presets enable row level security;
 alter table kasyno.ad_rewards enable row level security;
+alter table kasyno.bac_shoes enable row level security;
+alter table kasyno.bac_rounds enable row level security;
 
 -- Usuwamy stare wersje funkcji API (pozwala bezpiecznie zmieniać ich parametry).
 do $$ declare r record; begin
@@ -698,7 +730,7 @@ end $$;
 -- Gry z osobnymi limitami stawek (klucz → nazwa do komunikatów).
 create or replace function kasyno.game_names() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher","forge":"Piekielna Kuźnia","drill":"Diabelskie Wiertła","cross":"Piekielna Przeprawa","spin":"Poker Spin"}'::jsonb
+  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher","forge":"Piekielna Kuźnia","drill":"Diabelskie Wiertła","cross":"Piekielna Przeprawa","spin":"Poker Spin","baccarat":"Baccarat"}'::jsonb
 $$;
 
 /** Przywileje prestiżu: mnożnik wszystkich bonusów (+50% za poziom, maks. ×6)
@@ -5158,6 +5190,7 @@ language sql immutable set search_path = '' as $$
            {"code":"crash10","name":"Kosmonauta","desc":"Wypłać w Crashu przy ×10 lub więcej","icon":"🚀","r":"r","cat":"gry"},
            {"code":"sapper","name":"Saper","desc":"Odkryj 10 kryształów w Minach i wypłać","icon":"💎","r":"r","cat":"gry"},
            {"code":"tower_top","name":"Na szczycie","desc":"Zdobądź ostatnie piętro Diabelskiej Wieży","icon":"🗼","r":"e","cat":"gry"},
+           {"code":"bac_tie","name":"Remis u krupiera","desc":"Wygraj zakład na remis w Baccaracie","icon":"🤝","r":"r","cat":"gry"},
            {"code":"plinko100","name":"Kulka szczęścia","desc":"Traf w Plinko przegródkę ×100 lub więcej","icon":"🔴","r":"e","cat":"gry"},
            {"code":"zule_bonus","name":"Pierwsza ustawka","desc":"Zagraj bonus w Łódzkiej Ustawce","icon":"👊","r":"r","cat":"gry"},
            {"code":"battle","name":"Walka mnożników","desc":"Zobacz walkę żuli w Drezdenko kontra Chybice","icon":"🩴","r":"r","cat":"gry"},
@@ -5238,6 +5271,7 @@ begin
     codes := codes || 'blackjack'::text; end if;
   if p_game = 'crash' and coalesce((d->>'cashout')::numeric, 0) >= 10 then codes := codes || 'crash10'::text; end if;
   if p_game = 'mines' and p_payout > 0 and coalesce((d->>'safe')::int, 0) >= 10 then codes := codes || 'sapper'::text; end if;
+  if p_game = 'baccarat' and coalesce((d->'wins'->>'tie')::bigint, 0) > 0 then codes := codes || 'bac_tie'::text; end if;
   if p_game = 'tower' and p_payout > 0 and coalesce((d->>'level')::int, 0) >= 9 then codes := codes || 'tower_top'::text; end if;
   if p_game = 'plinko' and coalesce((d->>'multiplier')::numeric, 0) >= 100 then codes := codes || 'plinko100'::text; end if;
   if p_game = 'zule' and coalesce((d->>'freeSpins')::int, 0) > 0 then codes := codes || 'zule_bonus'::text; end if;
@@ -6432,6 +6466,187 @@ begin
     end if;
   end loop;
   return jsonb_build_object('ok', true, 'count', coalesce(cardinality(ids), 0));
+end $$;
+
+-- ═══════════════════════════ GRA: baccarat (wspólny but) ═══════════════════════════
+-- Jeden but 8 talii (416 kart) dla wszystkich graczy: każde rozdanie zabiera kolejne karty, więc talia naprawdę się
+-- wyczerpuje. Nowy but: gdy dojdzie do karty odcinającej (zostaje 60 kart) albo po 2 godzinach od tasowania.
+-- Uczciwość: kolejność kart = shuffle_int(416) z HMAC(ziarno buta, "baccarat:<numer buta>:kursor"). Hash ziarna widać
+-- przez cały czas gry butem, samo ziarno – po wymianie buta. Pierwsza karta buta jest odkryta i spala tyle kart,
+-- ile wynosi jej wartość (figura i 10 → 10).
+-- Wypłaty: Gracz 1:1, Bankier 0,95:1 (5% prowizji), Remis 8:1 (Gracz i Bankier wracają), pary 11:1.
+create or replace function kasyno.bac_ttl() returns interval
+language sql immutable set search_path = '' as $$ select interval '2 hours' $$;
+
+create or replace function kasyno.bac_val(c text) returns int
+language sql immutable set search_path = '' as $$
+  select case left(c, length(c) - 1) when 'A' then 1 when '10' then 0 when 'J' then 0 when 'Q' then 0 when 'K' then 0
+              else left(c, length(c) - 1)::int end
+$$;
+
+create or replace function kasyno.bac_total(cards text[]) returns int
+language sql immutable set search_path = '' as $$
+  select coalesce(sum(kasyno.bac_val(c)), 0)::int % 10 from unnest(cards) c
+$$;
+
+create or replace function kasyno.bac_pair(cards text[]) returns boolean
+language sql immutable set search_path = '' as $$
+  select left(cards[1], length(cards[1]) - 1) = left(cards[2], length(cards[2]) - 1)
+$$;
+
+/** Nowy but: tasowanie z ziarna buta, odkrycie pierwszej karty i spalenie kart. */
+create or replace function kasyno.bac_new_shoe() returns kasyno.bac_shoes
+language plpgsql volatile set search_path = '' as $$
+declare s kasyno.bac_shoes; seed text := kasyno.new_seed(); base text[]; perm int[]; v int;
+begin
+  insert into kasyno.bac_shoes(seed, cards, pos, burn, cut) values (seed, '{}', 1, 0, 357) returning * into s;
+  base := array(select r || su from generate_series(1, 8) d,
+                  unnest(array['S','H','D','C']) with ordinality su_(su, so),
+                  unnest(array['A','2','3','4','5','6','7','8','9','10','J','Q','K']) with ordinality r_(r, ro)
+                order by d, so, ro);
+  perform kasyno.fair_start(seed, 'baccarat', s.id);
+  perm := kasyno.shuffle_int(416);
+  perform kasyno.fair_stop();
+  s.cards := array(select base[perm[i] + 1] from generate_series(1, 416) i);
+  v := kasyno.bac_val(s.cards[1]);
+  if v = 0 then v := 10; end if;
+  s.burn := v;
+  s.pos := v + 2;                       -- odkryta karta + v spalonych
+  update kasyno.bac_shoes set cards = s.cards, burn = s.burn, pos = s.pos where id = s.id;
+  -- stare buty (razem z rozdaniami) trzymamy 60 dni – do sprawdzania w Uczciwości
+  delete from kasyno.bac_shoes where ended_at < now() - interval '60 days';
+  return s;
+end $$;
+
+/** Aktualny but; zużyty albo przeterminowany zamyka i tasuje nowy. */
+create or replace function kasyno.bac_current() returns kasyno.bac_shoes
+language plpgsql volatile set search_path = '' as $$
+declare s kasyno.bac_shoes;
+begin
+  select * into s from kasyno.bac_shoes where ended_at is null order by id desc limit 1;
+  if found and s.pos <= s.cut and s.created_at > now() - kasyno.bac_ttl() then return s; end if;
+  -- wymiana buta: jedna naraz
+  perform pg_advisory_xact_lock(7212001);
+  select * into s from kasyno.bac_shoes where ended_at is null order by id desc limit 1;
+  if found and s.pos <= s.cut and s.created_at > now() - kasyno.bac_ttl() then return s; end if;
+  if found then
+    update kasyno.bac_shoes set ended_at = now(), end_reason = case when s.pos > s.cut then 'cut' else 'time' end
+    where ended_at is null;
+  end if;
+  return kasyno.bac_new_shoe();
+end $$;
+
+create or replace function kasyno.bac_view(s kasyno.bac_shoes) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'id', s.id, 'hash', kasyno.sha256hex(s.seed), 'total', 416, 'left', 417 - s.pos, 'toCut', greatest(s.cut - s.pos + 1, 0),
+    'first', s.cards[1], 'burned', s.burn, 'hands', s.hands,
+    'started', kasyno.ms(s.created_at), 'expires', kasyno.ms(s.created_at + kasyno.bac_ttl()),
+    'road', coalesce((select jsonb_agg(jsonb_build_object('w', r.winner, 'p', r.pt, 'b', r.bt, 'pp', r.ppair, 'bp', r.bpair, 'n', r.nat) order by r.id)
+                      from kasyno.bac_rounds r where r.shoe_id = s.id), '[]'::jsonb))
+$$;
+
+create or replace function kasyno.bac_prev() returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'hash', kasyno.sha256hex(x.seed), 'seed', x.seed, 'hands', x.hands,
+           'reason', x.end_reason, 'started', kasyno.ms(x.created_at), 'ended', kasyno.ms(x.ended_at)) order by x.id desc), '[]'::jsonb)
+  from (select * from kasyno.bac_shoes where ended_at is not null order by id desc limit 5) x
+$$;
+
+create or replace function public.dk_bac_state(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare s kasyno.bac_shoes := kasyno.bac_current();   -- osobno: funkcje stable widzą stan sprzed zapytania
+begin
+  return jsonb_build_object('shoe', kasyno.bac_view(s), 'prev', kasyno.bac_prev(), 'now', kasyno.ms(now()));
+end $$;
+
+/** But do sprawdzenia w Uczciwości: ziarno tylko gdy but jest już zamknięty. */
+create or replace function public.dk_bac_shoe(p_token text default null, p_id bigint default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare s kasyno.bac_shoes;
+begin
+  select * into s from kasyno.bac_shoes where id = p_id;
+  if not found then perform kasyno.fail('Nie ma takiego buta (stare buty są usuwane po 60 dniach)'); end if;
+  return jsonb_build_object('id', s.id, 'hash', kasyno.sha256hex(s.seed), 'seed', case when s.ended_at is not null then s.seed end,
+    'ended', s.ended_at is not null);
+end $$;
+
+create or replace function public.dk_bac_deal(p_token text default null, p_bets jsonb default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  u kasyno.users := kasyno.auth(p_token);
+  keys text[] := array['player', 'banker', 'tie', 'ppair', 'bpair'];
+  k text; amt jsonb; b jsonb := '{}'; c bigint; total bigint := 0;
+  s kasyno.bac_shoes; fresh boolean; pos0 int; i int;
+  p text[]; bk text[]; pt int; bt int; p3 int; nat boolean := false; w text; pp boolean; bp boolean;
+  payout bigint := 0; rid bigint; lines jsonb := '{}';
+begin
+  if p_bets is null or jsonb_typeof(p_bets) <> 'object' then perform kasyno.fail('Postaw żetony na stole'); end if;
+  for k, amt in select key, value from jsonb_each(p_bets) loop
+    if not k = any(keys) then perform kasyno.fail('Nieznany zakład: ' || k); end if;
+    if jsonb_typeof(amt) <> 'number' then perform kasyno.fail('Nieprawidłowa kwota'); end if;
+    c := kasyno.cents((amt #>> '{}')::numeric);
+    if c < 0 then perform kasyno.fail('Nieprawidłowa kwota'); end if;
+    if c > 0 then b := b || jsonb_build_object(k, c); total := total + c; end if;
+  end loop;
+  if total = 0 then perform kasyno.fail('Postaw żetony na stole'); end if;
+  if b ? 'player' and b ? 'banker' then perform kasyno.fail('Nie można obstawić jednocześnie Gracza i Bankiera'); end if;
+  perform kasyno.validate_stake(total, 'baccarat');
+  perform kasyno.take_bet(u.id, total, 'baccarat');
+
+  -- karty bierzemy po kolei z wierzchu wspólnego buta (blokada: jedno rozdanie naraz)
+  perform kasyno.bac_current();
+  select * into s from kasyno.bac_shoes where ended_at is null order by id desc limit 1 for update;
+  fresh := s.hands = 0;
+  pos0 := s.pos; i := s.pos;
+  p := array[s.cards[i], s.cards[i + 2]];
+  bk := array[s.cards[i + 1], s.cards[i + 3]];
+  i := i + 4;
+  pt := kasyno.bac_total(p); bt := kasyno.bac_total(bk);
+  pp := kasyno.bac_pair(p); bp := kasyno.bac_pair(bk);
+  if pt >= 8 or bt >= 8 then
+    nat := true;
+  else
+    if pt <= 5 then
+      p := p || s.cards[i]; i := i + 1;
+      p3 := kasyno.bac_val(p[3]);
+    end if;
+    if (p3 is null and bt <= 5)
+       or (p3 is not null and (bt <= 2 or (bt = 3 and p3 <> 8) or (bt = 4 and p3 between 2 and 7)
+                               or (bt = 5 and p3 between 4 and 7) or (bt = 6 and p3 between 6 and 7))) then
+      bk := bk || s.cards[i]; i := i + 1;
+    end if;
+    pt := kasyno.bac_total(p); bt := kasyno.bac_total(bk);
+  end if;
+  w := case when pt > bt then 'P' when bt > pt then 'B' else 'T' end;
+  update kasyno.bac_shoes set pos = i, hands = hands + 1 where id = s.id;
+  insert into kasyno.bac_rounds(shoe_id, user_id, player, banker, pt, bt, winner, ppair, bpair, nat)
+  values (s.id, u.id, p, bk, pt, bt, w, pp, bp, nat) returning id into rid;
+
+  -- wypłaty (z oddaniem stawki)
+  for k, amt in select key, value from jsonb_each(b) loop
+    c := (amt #>> '{}')::bigint;
+    c := case k
+      when 'player' then case w when 'P' then c * 2 when 'T' then c else 0 end
+      when 'banker' then case w when 'B' then c + floor(c * 0.95)::bigint when 'T' then c else 0 end
+      when 'tie' then case when w = 'T' then c * 9 else 0 end
+      when 'ppair' then case when pp then c * 12 else 0 end
+      when 'bpair' then case when bp then c * 12 else 0 end
+    end;
+    lines := lines || jsonb_build_object(k, c);
+    payout := payout + c;
+  end loop;
+  perform kasyno.pay_win(u.id, payout, 'baccarat');
+  perform kasyno.record_bet(u.id, 'baccarat', total, payout, jsonb_build_object(
+    'bets', b, 'wins', lines, 'player', to_jsonb(p), 'banker', to_jsonb(bk), 'pt', pt, 'bt', bt, 'winner', w,
+    'ppair', pp, 'bpair', bp, 'natural', nat, 'shoe', s.id, 'pos', pos0,
+    'fair', jsonb_build_object('hash', kasyno.sha256hex(s.seed), 'client', 'baccarat', 'nonce', s.id)));
+  select * into s from kasyno.bac_shoes where id = s.id;
+  return jsonb_build_object(
+    'round', jsonb_build_object('id', rid, 'player', to_jsonb(p), 'banker', to_jsonb(bk), 'pt', pt, 'bt', bt, 'winner', w,
+      'ppair', pp, 'bpair', bp, 'natural', nat, 'pos', pos0, 'wins', lines, 'fresh', fresh),
+    'bet', total, 'payout', payout, 'shoe', kasyno.bac_view(s), 'prev', case when fresh then kasyno.bac_prev() end,
+    'user', kasyno.user_json(u.id));
 end $$;
 
 -- ───────────────────────────── uprawnienia ─────────────────────────────

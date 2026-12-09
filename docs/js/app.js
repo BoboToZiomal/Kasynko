@@ -193,6 +193,9 @@ const App = (() => {
     [/^\/games\/drill$/, (m, b) => ['dk_drill', { p_amount: b.amount, p_target: b.target, p_pick: b.pick }]],
     [/^\/games\/forge\/spin$/, (m, b) => ['dk_forge_spin', { p_amount: b.amount, p_buy: b.buy || null }]],
     [/^\/games\/plinko\/drop$/, (m, b) => ['dk_plinko_drop', { p_amount: b.amount, p_risk: b.risk, p_rows: b.rows }]],
+    [/^\/games\/baccarat$/, () => ['dk_bac_state', {}]],
+    [/^\/games\/baccarat\/deal$/, (m, b) => ['dk_bac_deal', { p_bets: b.bets }]],
+    [/^\/games\/baccarat\/shoe$/, (m, b) => ['dk_bac_shoe', { p_id: b.id }]],
     [/^\/games\/blackjack$/, () => ['dk_bj_state', {}]],
     [/^\/games\/blackjack\/deal$/, (m, b) => ['dk_bj_deal', { p_amount: b.amount }]],
     [/^\/games\/blackjack\/action$/, (m, b) => ['dk_bj_action', { p_action: b.action }]],
@@ -253,7 +256,7 @@ const App = (() => {
   // Odczyty można bezpiecznie powtórzyć po chwilowym błędzie sieci lub serwera.
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
-  const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
+  const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_bac_state', 'dk_bac_shoe', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
     'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_spin_state', 'dk_rpreset_list', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_nick_marks', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -673,6 +676,17 @@ const App = (() => {
     return `<svg viewBox="0 0 100 90">${card('bj-c1', 38, 48, -14, 'A', '♠', '#111')}${card('bj-c2', 62, 46, 12, 'K', '♥', '#d9223f')}
       <circle class="bj-chip" cx="50" cy="82" r="7" fill="#f6c544" stroke="#8a5a00" stroke-width="2" stroke-dasharray="3 2"/></svg>`;
   }
+  function bacArt() {
+    const card = (x, y, rot, rank, suit, color) => `<g transform="translate(${x} ${y}) rotate(${rot})">
+      <rect x="-17" y="-24" width="34" height="48" rx="4" fill="#fff" stroke="#0002"/>
+      <text x="-12" y="-11" font-size="10" font-weight="800" fill="${color}" font-family="Arial">${rank}</text>
+      <text x="0" y="9" font-size="20" text-anchor="middle" fill="${color}">${suit}</text></g>`;
+    return `<svg viewBox="0 0 100 90"><rect x="6" y="58" width="40" height="22" rx="6" fill="#1f6fd6" stroke="#fff8" stroke-width="2"/>
+      <rect x="54" y="58" width="40" height="22" rx="6" fill="#d1153a" stroke="#fff8" stroke-width="2"/>
+      <text x="26" y="74" font-size="13" font-weight="800" text-anchor="middle" fill="#fff" font-family="Arial">G</text>
+      <text x="74" y="74" font-size="13" font-weight="800" text-anchor="middle" fill="#fff" font-family="Arial">B</text>
+      ${card(30, 30, -10, '9', '♦', '#d9223f')}${card(70, 30, 10, 'K', '♠', '#111')}</svg>`;
+  }
   function slotsArt() {
     return `<svg viewBox="0 0 100 100">
       <text class="sl-7" x="50" y="74" text-anchor="middle" font-family="Anton, Impact, sans-serif" font-size="76" fill="#e0112b" stroke="#6b0010" stroke-width="3">7</text>
@@ -818,6 +832,7 @@ const App = (() => {
     { id: 'roulette', name: 'Ruletka', sub: 'Solo · europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
     { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'cards' },
     { id: 'spin', name: 'Poker Spin', sub: 'Turniej · mnożnik puli', cat: 'table', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 48%,#2a0b3a 100%)', art: () => window.Spin ? Spin.art() : cardsArt(), icon: 'poker' },
+    { id: 'baccarat', name: 'Baccarat', sub: 'Wspólny but · 8 talii', cat: 'table', bg: '', art: bacArt, icon: 'cards' },
     { id: 'blackjack', name: 'Blackjack', sub: 'Solo · 3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
     { id: 'nvp', name: 'Drezdenko kontra Chybice', sub: 'Automat · bitka', cat: 'slots', bg: 'linear-gradient(120deg,#2f8a4a 0%,#6a5a2a 50%,#d9731f 100%)', art: nvpArt, icon: 'star' },
@@ -838,7 +853,7 @@ const App = (() => {
     quick: 'linear-gradient(165deg,#b06cff 0%,#6a1fb8 50%,#200a3c 100%)',
   };
   const KIND_OF = { crash: 'live', stock: 'live', stock24: 'live', live_roulette: 'live', live_blackjack: 'live', spin: 'live',
-    roulette: 'table', blackjack: 'table', slots: 'slots', nvp: 'slots', zule: 'slots', forge: 'slots', coinpush: 'slots' };
+    roulette: 'table', blackjack: 'table', baccarat: 'table', slots: 'slots', nvp: 'slots', zule: 'slots', forge: 'slots', coinpush: 'slots' };
   GAMES.forEach((g) => { g.kind = KIND_OF[g.id] || 'quick'; g.bg = KIND_BG[g.kind]; });
   const gameName = (id) => GAMES.find((g) => g.id === id)?.name ?? id;
   /** Linijka pod kafelkiem: liczba graczy tylko gdy ktoś grał; w grach na żywo – ostatni wynik. */
@@ -1529,6 +1544,7 @@ const App = (() => {
     if (b.game === 'plinko') return `${esc(Games.PLINKO_RISKS[d.risk]?.name ?? d.risk)} · ${d.rows} rzędów · ${Number(d.multiplier).toLocaleString('pl-PL')}×`;
     if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
+    if (b.game === 'baccarat') return `${{ P: 'Gracz', B: 'Bankier', T: 'Remis' }[d.winner] ?? ''} ${d.pt}:${d.bt} · but #${d.shoe}`;
     if (b.game === 'blackjack' || b.game === 'live_blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
     if (b.game === 'mines') return `${d.mines} ${d.mines === 1 ? 'mina' : d.mines < 5 ? 'miny' : 'min'} · ${d.safe} ${d.safe === 1 ? 'kryształ' : d.safe > 1 && d.safe < 5 ? 'kryształy' : 'kryształów'}${d.hit !== null && d.hit !== undefined ? ' · trafiona bomba' : ''}`;
     if (b.game === 'tower') return `${esc(Games.TOWER_DIFFS[d.difficulty]?.name ?? d.difficulty)} · piętro ${d.level}/9${b.payout === 0 ? ' · czaszka' : ''}`;

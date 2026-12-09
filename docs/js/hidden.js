@@ -11,7 +11,7 @@ const Hidden = (() => {
     'page:achievements': 'Osiągnięcia', 'page:stats': 'Statystyki', 'page:history': 'Historia', 'page:profile': 'Profil',
     'page:credit': 'Kredyt', 'page:fair': 'Uczciwość',
     'page:crash': 'Gra: Crash', 'page:stock': 'Gra: Giełda', 'page:stock24': 'Gra: Giełda 24/7', 'page:mines': 'Gra: Miny', 'page:tower': 'Gra: Diabelska Wieża', 'page:live_roulette': 'Gra: Ruletka Live',
-    'page:roulette': 'Gra: Ruletka', 'page:live_blackjack': 'Gra: Blackjack Live', 'page:blackjack': 'Gra: Blackjack', 'page:slots': 'Gra: Siódemki',
+    'page:roulette': 'Gra: Ruletka', 'page:live_blackjack': 'Gra: Blackjack Live', 'page:blackjack': 'Gra: Blackjack', 'page:baccarat': 'Gra: Baccarat', 'page:slots': 'Gra: Siódemki',
     'page:nvp': 'Gra: Drezdenko kontra Chybice', 'page:coinpush': 'Gra: Coin Pusher', 'page:zule': 'Gra: Łódzka Ustawka', 'page:forge': 'Gra: Piekielna Kuźnia', 'page:drill': 'Gra: Diabelskie Wiertła', 'page:cross': 'Gra: Piekielna Przeprawa', 'page:spin': 'Gra: Poker Spin', 'page:plinko': 'Gra: Plinko', 'page:dice': 'Gra: Kości',
   };
 
