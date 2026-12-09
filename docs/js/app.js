@@ -1124,6 +1124,16 @@ const App = (() => {
         <button class="strip-arrow next" aria-label="Dalej">${I.right}</button>
       </section>
 
+      <section class="section home-recent">
+        <div class="cat-cards" id="recent-cards"></div>
+      </section>
+
+      ${u ? `<section class="section home-progress">
+        <div class="section-head"><h2>${I.crown}Twoje postępy</h2><a class="section-more" href="#/vip">Poziomy VIP ›</a></div>
+        ${vipCard(u, true)}
+        <div id="home-ach" class="home-ach-wrap"></div>
+      </section>` : ''}
+
       <section class="section home-games">
         <div class="filters">
           <label class="search">${I.search}<input id="g-search" placeholder="Szukaj gry…" autocomplete="off"></label>
@@ -1138,16 +1148,6 @@ const App = (() => {
         </div>
         <div class="games-grid" id="games-grid"></div>
       </section>
-
-      <section class="section">
-        <div class="cat-cards" id="recent-cards"></div>
-      </section>
-
-      ${u ? `<section class="section">
-        <div class="section-head"><h2>${I.crown}Twoje postępy</h2><a class="section-more" href="#/vip">Poziomy VIP ›</a></div>
-        ${vipCard(u, true)}
-        <div id="home-ach" class="home-ach-wrap"></div>
-      </section>` : ''}
 
       <section class="section" id="home-nums-sec" hidden>
         <div class="section-head"><h2>${I.roulette}Ostatnie numery ruletki</h2></div>
