@@ -114,3 +114,12 @@ body { background: var(--bg); }
 .ask-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .ask-actions .btn { min-width: 110px; }
 @media (max-width: 480px) { .ask-actions .btn { flex: 1; min-width: 0; } }
+
+/* ruletka solo: koło 3D (ten sam model co w Ruletce Live) */
+.r3-view { position: relative; flex: 1 1 480px; min-width: 0; align-self: stretch; height: clamp(300px, 30vw, 390px); overflow: hidden; border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 58%, rgba(28,110,72,.55), rgba(10,40,26,.35) 55%, transparent 78%); }
+.r3-view canvas { position: absolute; left: 0; top: 0; display: block; }
+.roulette-stage:has(.r3-view) { padding-top: 8px; }
+@media (max-width: 640px) {
+  .r3-view { flex-basis: 100%; height: 260px; }
+}

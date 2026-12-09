@@ -387,6 +387,86 @@ const Games = (() => {
     const ret = count ? 36 / count : b.type === 'dozen' || b.type === 'column' ? 3 : 2;
     return { ret, odds: `${ret - 1}:1` };
   }
+  /**
+   * Koło 3D (ten sam model i fizyka kulki co w Ruletce Live) dla ruletki solo.
+   * Ma to samo API co koło 2D (setRest, spin, destroy); bez WebGL zwraca null i gra zostaje przy kole 2D.
+   */
+  function createWheel3D(stage) {
+    if (typeof Wheel3D === 'undefined') return null;
+    const box = document.createElement('div');
+    box.className = 'r3-view';
+    box.innerHTML = '<canvas></canvas><div class="w3-reveal"></div>';
+    const cv = box.querySelector('canvas'), reveal = box.querySelector('.w3-reveal');
+    const gl3 = Wheel3D.createRenderer(cv);
+    if (!gl3) return null;
+    stage.prepend(box);
+    const ball = Wheel3D.createBall();
+    const MS = 7200;
+    const IDLE = { tilt: 46, zoom: 0.96 }, BASE = { tilt: 52, yaw: -14, zoom: 1 };
+    const cam = { tilt: IDLE.tilt, yaw: BASE.yaw, zoom: IDLE.zoom, fx: 0, fy: 0 };
+    let W = 0, H = 0, dpr = 1, raf = 0, last = 0, alive = true, visible = true, on = false, landed = false, orbit = 0, backTimer = 0;
+    const size = () => {
+      const w = box.clientWidth || 600, h = Math.max(box.clientHeight, 200);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (w === W && h === H) return;
+      W = w; H = h;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+    };
+    const draw = (b) => {
+      const Rr = Math.round(Math.max(200, Math.min(W * 0.78, H * 1.12, 480))) / 2;
+      gl3.draw({ W, H, dpr, yaw: (cam.yaw * Math.PI) / 180, tilt: (cam.tilt * Math.PI) / 180, S: Rr * cam.zoom, oy: H * 0.22, wy: H * 0.52,
+        fx: cam.fx, fy: cam.fy, theta: ball.angle(), ball: b });
+    };
+    const frame = (now) => {
+      raf = 0;
+      if (!alive || !visible || document.hidden) return;
+      const dt = Math.min(0.05, (now - (last || now)) / 1000);
+      last = now;
+      const b = ball.ball(now), p = on ? ball.progress(now) || 0 : 0;
+      const Dd = Math.max(200, Math.min(W * 0.78, H * 1.12, 480));
+      // spokojny widok całego koła; w czasie kręcenia kamera krąży, a gdy kulka schodzi z toru – najeżdża na nią
+      const w = on ? (landed ? 1 : ball.focus(now)) : 0;
+      if (on) orbit += dt * 3.5;
+      const target = {
+        tilt: on ? BASE.tilt + w * 6 : IDLE.tilt, yaw: BASE.yaw + orbit,
+        zoom: on ? BASE.zoom + p * 0.08 + w * 0.85 * Math.min(1, Dd / 420) : IDLE.zoom,
+        fx: b ? b.x * w : 0, fy: b ? b.y * w : 0,
+      };
+      const k = 1 - Math.exp(-dt * (on ? 5 : 2.2));
+      for (const key of Object.keys(target)) cam[key] += (target[key] - cam[key]) * k;
+      draw(b);
+      raf = requestAnimationFrame(frame);
+    };
+    const run = () => { if (!raf && alive && visible && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } };
+    const ro = new ResizeObserver(() => { size(); if (!raf && alive) draw(ball.ball()); });
+    ro.observe(box);
+    const io = new IntersectionObserver((es) => { visible = es[es.length - 1].isIntersecting; run(); });
+    io.observe(box);
+    document.addEventListener('visibilitychange', run);
+    size(); run();
+    ball.prepare(MS / 1000);   // rzut liczony w tle, zanim gracz zakręci
+    return {
+      setRest(n) { ball.setRest(n); },
+      spin(n) {
+        clearTimeout(backTimer);
+        on = true; landed = false;
+        reveal.className = 'w3-reveal'; reveal.innerHTML = '';
+        return ball.spin(n, MS).then(() => {
+          if (!alive) return;
+          landed = true;
+          const col = n === 0 ? 'green' : App.colorOf(n);
+          const lbl = n === 0 ? 'Zero' : [col === 'red' ? 'Czerwone' : 'Czarne', n % 2 ? 'Nieparzyste' : 'Parzyste', n <= 18 ? '1–18' : '19–36'].join(' · ');
+          reveal.innerHTML = `<div class="w3-num ${col}"><b>${n}</b></div><div class="w3-lbl">${lbl}</div>`;
+          reveal.className = 'w3-reveal on';
+          backTimer = setTimeout(() => { on = false; landed = false; }, 2600);   // po chwili kamera wraca do całego koła
+          ball.prepare(MS / 1000);
+        });
+      },
+      destroy() { alive = false; clearTimeout(backTimer); cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', run); ball.destroy(); },
+    };
+  }
+
   function rouletteBreakdown(number, bets) {
     return (bets || []).map((b) => {
       const { ret, odds } = betReturn(b);
@@ -620,7 +700,10 @@ const Games = (() => {
       </div>
       ${gameFooter('Ruletka europejska', 'roulette', ' (łączna stawka)')}`;
 
-    const wheel = createWheel($('#wheel'), $('#wheel-wrap'));
+    // koło 3D (jak w Ruletce Live); bez WebGL – dotychczasowe koło 2D
+    const wheel3 = createWheel3D($('.roulette-stage', view));
+    if (wheel3) $('#wheel-wrap').classList.add('w3-disc');
+    const wheel = wheel3 || createWheel($('#wheel'), $('#wheel-wrap'));
     let alive = true;
     onLeave(() => { alive = false; wheel.destroy(); });
     const hub = $('#hub-num');
