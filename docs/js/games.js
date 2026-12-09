@@ -426,7 +426,7 @@ const Games = (() => {
     ['1–12', '13–24', '25–36'].forEach((t, i) => {
       h += cell(`outside dozen-cell${i ? ' dz' : ''}`, `dozen:${i + 1}`, `4/${2 + i * 4}/5/${6 + i * 4}`, `${2 + i * 4}/2/${6 + i * 4}/3`, `<span>${t}</span>`);
     });
-    const outs = [['low', '1–18'], ['even', 'Parzyste'], ['red', ''], ['black', ''], ['odd', 'Nieparzyste'], ['high', '19–36']];
+    const outs = [['low', '1–18'], ['even', 'Parzyste'], ['red', 'Czerwone'], ['black', 'Czarne'], ['odd', 'Nieparzyste'], ['high', '19–36']];
     outs.forEach(([k, t], i) => {
       const cls = k === 'red' ? 'red-bet' : k === 'black' ? 'black-bet' : '';
       h += cell(`outside ${cls}${i === 2 || i === 4 ? ' dz' : ''}`, `${k}:`, `5/${2 + i * 2}/6/${4 + i * 2}`, `${2 + i * 2}/1/${4 + i * 2}/2`, t ? `<span>${t}</span>` : '');

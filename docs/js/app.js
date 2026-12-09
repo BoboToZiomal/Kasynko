@@ -742,14 +742,14 @@ const App = (() => {
     // kurs skacze w górę i w dół: kupno (żółta kropka) i sprzedaż wyżej (zielona)
     const pts = '10,62 15,55 20,66 25,58 30,70 35,61 40,52 45,60 50,46 55,54 60,40 65,49 70,36 75,44 80,30 85,38 90,26';
     const candles = [[15, 52, 64], [30, 58, 72], [45, 48, 62], [60, 38, 52], [75, 34, 46]]
-      .map(([x, y1, y2], i) => `<rect x="${x - 2.5}" y="${y1}" width="5" height="${y2 - y1}" rx="1" fill="${i % 2 ? '#ff5a78' : '#3dff8a'}" opacity=".28"/>`).join('');
+      .map(([x, y1, y2], i) => `<rect x="${x - 2.5}" y="${y1}" width="5" height="${y2 - y1}" rx="1" fill="${i % 2 ? '#ff5a78' : '#3ddc84'}" opacity=".28"/>`).join('');
     return `<svg viewBox="0 0 100 100">
       <path d="M8 90 L8 12 M8 90 L94 90" stroke="#ffffff55" stroke-width="2"/>
       <path class="st-buy-l" d="M8 70 H94" stroke="#ffd54a" stroke-width="1.5" stroke-dasharray="3 3"/>${candles}
-      <polyline class="st-line" pathLength="100" points="${pts}" fill="none" stroke="#3dff8a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <polyline class="st-line" pathLength="100" points="${pts}" fill="none" stroke="#3ddc84" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
       <circle class="st-buy" cx="30" cy="70" r="4.5" fill="#ffd54a" stroke="#0b2a3a" stroke-width="1.5"/>
-      <g class="st-sell"><circle cx="90" cy="26" r="5.5" fill="#3dff8a" stroke="#0b2a3a" stroke-width="1.5"/>
-      <text x="14" y="22" font-size="12" font-weight="800" fill="#3dff8a" font-family="Rubik, Arial">+31%</text></g></svg>`;
+      <g class="st-sell"><circle cx="90" cy="26" r="5.5" fill="#3ddc84" stroke="#0b2a3a" stroke-width="1.5"/>
+      <text x="14" y="22" font-size="12" font-weight="800" fill="#3ddc84" font-family="Rubik, Arial">+31%</text></g></svg>`;
   }
 
   function minesArt() {
@@ -816,9 +816,9 @@ const App = (() => {
   function tileMeta(g) {
     const L = state.lobby, players = L?.perGame?.[g.id]?.players ?? 0;
     if (players > 0) return `<i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś`;
-    if (g.id === 'crash' && L?.lastCrashes?.length) return `Ostatnio <b class="pos">×${Number(L.lastCrashes[0]).toFixed(2).replace('.', ',')}</b>`;
+    if (g.id === 'crash' && L?.lastCrashes?.length) return `Ostatnio <b>×${Number(L.lastCrashes[0]).toFixed(2).replace('.', ',')}</b>`;
     if (g.id === 'roulette' && L?.lastNumbers?.length) return `Ostatni numer ${numChip(L.lastNumbers[0])}`;
-    return `<span class="dim">${g.kind === 'live' ? 'Na żywo · dołącz do stołu' : 'Zagraj pierwszy dziś'}</span>`;
+    return '';
   }
   const gameOff = (id) => (state.config?.disabledGames || []).includes(id);
   /** Ranking, profile i czat widzą tylko zalogowani (i zaakceptowani) gracze. Zwraca HTML zasłony albo ''. */
@@ -1019,6 +1019,8 @@ const App = (() => {
       if (bar._h !== html) { bar._h = html; bar.innerHTML = html; }
       const show = mq.matches && vis.length > 0 && !vis.some((b) => onScreen.has(b)) && !document.body.classList.contains('nav-open');
       bar.classList.toggle('show', show);
+      // przycisk w panelu, częściowo widoczny pod paskiem, nie prześwituje spod niego
+      srcs.forEach((b) => { if (show) b.dataset.mhid = ''; else delete b.dataset.mhid; });
     };
     const later = () => { if (!raf) raf = requestAnimationFrame(sync); };
     const io = new IntersectionObserver((es) => { es.forEach((e) => (e.isIntersecting ? onScreen.add(e.target) : onScreen.delete(e.target))); later(); },
@@ -1032,7 +1034,7 @@ const App = (() => {
     bar.addEventListener('click', (e) => { const b = srcOf(e); if (b) b.click(); });
     mq.addEventListener('change', later);
     sync();
-    onLeave(() => { io.disconnect(); mo.disconnect(); mq.removeEventListener('change', later); bar.remove(); });
+    onLeave(() => { srcs.forEach((b) => delete b.dataset.mhid); io.disconnect(); mo.disconnect(); mq.removeEventListener('change', later); bar.remove(); });
   }
 
   function render() {
@@ -1080,27 +1082,27 @@ const App = (() => {
     { tag: '#BONUS', title: 'Odbieraj darmowe żetony co godzinę, co tydzień i co miesiąc!', cta: 'Sprawdź', href: '#/promotions',
       big: 'BONUS<br>CO 1H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #120609 100%)' },
     { tag: '#BLACKJACK', title: 'Pokonaj krupiera — blackjack płaci 3 do 2', cta: 'Usiądź przy stole', href: '#/blackjack',
-      big: '21', bg: 'radial-gradient(circle at 72% 45%, #1fbf75 0%, #0b6b45 35%, #0b2f3a 65%, #120609 100%)' },
+      big: '21', bg: 'radial-gradient(circle at 72% 45%, #1fbf75 0%, #0b6b45 35%, #0a2a1c 65%, #120609 100%)' },
     { tag: '#PORADNIKI', title: 'Naucz się zasad, szans i strategii — poradniki do każdej gry', cta: 'Czytaj poradniki', href: 'poradniki/',
-      big: '35:1<br>21', bg: 'radial-gradient(circle at 72% 45%, #3b82f6 0%, #4c1d95 36%, #1e1240 66%, #120609 100%)' },
+      big: '35:1<br>21', bg: 'radial-gradient(circle at 72% 45%, #f6c544 0%, #b45309 36%, #3a1a06 66%, #120609 100%)' },
   ];
 
   // Poradniki (osobne strony HTML w docs/poradniki) – kafelki na stronie głównej.
   const GUIDES = [
-    ['ruletka', 'Ruletka', 'Zakłady, wypłaty i szanse', '35:1', '#e0213f, #7c0f2c, #16301f'],
-    ['blackjack', 'Blackjack', 'Strategia podstawowa w tabelach', '21', '#1fbf75, #0b6b45, #0b2f3a'],
-    ['poker-texas-holdem', 'Poker', 'Układy, outy i turniej', 'A♠ K♠', '#3b82f6, #4c1d95, #1e1240'],
-    ['crash', 'Crash', 'Kiedy wypłacić', '×2,00', '#ff7a1a, #b5179e, #3a0b4e'],
-    ['kosci', 'Kości', 'Szansa a mnożnik', '99/x', '#22d3ee, #0e7490, #12324a'],
-    ['miny-i-wieza', 'Miny i Wieża', 'Mnożniki i szanse', '5×5', '#f6c544, #b45309, #3b1d0b'],
-    ['plinko', 'Plinko', 'Rozkład kulek i ryzyko', 'C(n,k)', '#ec4899, #9d174d, #3a0b2e'],
-    ['automaty-rtp', 'Automaty', 'RTP i zmienność', '96%', '#a855f7, #6b21a8, #2a0b3a'],
+    ['ruletka', 'Ruletka', 'Zakłady, wypłaty i szanse', '35:1', '#e0213f, #7c0f2c, #140b0f'],
+    ['blackjack', 'Blackjack', 'Strategia podstawowa w tabelach', '21', '#1fbf75, #0b6b45, #140b0f'],
+    ['poker-texas-holdem', 'Poker', 'Układy, outy i turniej', 'A♠ K♠', '#1fbf75, #0b6b45, #140b0f'],
+    ['crash', 'Crash', 'Kiedy wypłacić', '×2,00', '#a855f7, #6b21a8, #140b0f'],
+    ['kosci', 'Kości', 'Szansa a mnożnik', '99/x', '#a855f7, #6b21a8, #140b0f'],
+    ['miny-i-wieza', 'Miny i Wieża', 'Mnożniki i szanse', '5×5', '#a855f7, #6b21a8, #140b0f'],
+    ['plinko', 'Plinko', 'Rozkład kulek i ryzyko', 'C(n,k)', '#a855f7, #6b21a8, #140b0f'],
+    ['automaty-rtp', 'Automaty', 'RTP i zmienność', '96%', '#f6c544, #b45309, #140b0f'],
   ];
 
   function homeView(view) {
     const u = state.user;
     view.innerHTML = `
-      ${u ? '' : `<div class="guest-note">${I.shield}<div><b>Kasyno bez pieniędzy.</b> Gra się tylko o darmowe żetony – nie da się ich kupić ani wypłacić.</div>
+      ${u ? '' : `<div class="guest-note">${I.shield}<div><b>Kasyno bez pieniędzy</b><span class="gn-long"> – gra się tylko o darmowe żetony, nie da się ich kupić ani wypłacić</span><span class="gn-short"> – tylko darmowe żetony</span></div>
         <button class="btn btn-ghost btn-sm" id="guest-more">Więcej</button></div>`}
       <section class="hero" id="hero">
         <div class="hero-track">${SLIDES.map((s) => `
@@ -1119,9 +1121,10 @@ const App = (() => {
           <label class="search">${I.search}<input id="g-search" placeholder="Szukaj gry…" autocomplete="off"></label>
           <div class="tabs" id="g-tabs">
             <button data-c="all" class="active">${I.casino}Wszystkie</button>
+            <button data-c="live">${I.live}Na żywo</button>
             <button data-c="table">${I.spade}Stołowe</button>
             <button data-c="slots">${I.slots}Automaty</button>
-            <button data-c="random">${I.dice}Losowe</button>
+            <button data-c="quick">${I.bomb}Szybkie gry</button>
           </div>
           <button class="btn btn-green" id="random-game" style="border-radius:999px">${I.shuffle}Losowa gra</button>
         </div>
@@ -1182,9 +1185,9 @@ const App = (() => {
     let cat = 'all';
     const drawGames = () => {
       const q = $('#g-search').value.trim().toLowerCase();
-      const list = GAMES.filter((g) => (cat === 'all' || g.cat === cat) && (!q || (g.name + ' ' + g.sub).toLowerCase().includes(q)));
+      const list = GAMES.filter((g) => (cat === 'all' || g.kind === cat) && (!q || (g.name + ' ' + g.sub).toLowerCase().includes(q)));
       const rnd = cat === 'all' && !q ? `<button type="button" class="tile tile-random" id="tile-random"><div class="tile-art"><div class="tr-ico">${I.shuffle}</div>
-        <div class="t-title">Losowa gra</div><div class="t-sub">Niech diabeł wybierze</div></div><div class="tile-meta"><span class="dim">${GAMES.length} gier</span></div></button>` : '';
+        <div class="t-title">Losowa gra</div><div class="t-sub">Niech diabeł wybierze</div></div></button>` : '';
       const html = list.length ? list.map(gameTile).join('') + rnd : '<div class="empty">Brak gier pasujących do wyszukiwania.</div>';
       // przerysowujemy tylko przy zmianie – inaczej odświeżanie lobby restartowałoby animację kafelka pod kursorem
       const grid = $('#games-grid');
@@ -1546,7 +1549,8 @@ const App = (() => {
   const AV = new Map();      // nick (małymi) -> { v, data }
   const avWant = new Map();  // nick -> najnowsza wersja, o którą trzeba zapytać
   let avTimer = 0;
-  const avColor = (name) => { let h = 7; for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) >>> 0; return `hsl(${h % 360} 52% 40%)`; };
+  const AV_COLS = ['#7c0f2c', '#a3122f', '#8a2a4a', '#b45309', '#6b21a8', '#0f6e47', '#9d174d', '#c2410c', '#5b2333', '#7a4a0c'];
+  const avColor = (name) => { let h = 7; for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) >>> 0; return AV_COLS[h % AV_COLS.length]; };
   function ava(name, v = 0, cls = '') {
     name = String(name ?? '?');
     return `<span class="ava ${cls}" data-av="${esc(name)}" data-av-v="${Number(v) || 0}" style="--ac:${avColor(name)}" aria-hidden="true">${esc(([...name][0] || '?').toUpperCase())}</span>`;
@@ -1654,7 +1658,7 @@ const App = (() => {
         <div class="stat"><div class="k">Saldo</div><div class="v">${coin()}${fmt(u.balance)}</div></div>
         <div class="stat"><div class="k">Łączny obrót</div><div class="v">${coin()}${fmt(u.wagered)}</div></div>
         <div class="stat"><div class="k">Łącznie wygrane</div><div class="v">${coin()}${fmt(u.won)}</div></div>
-        <div class="stat"><div class="k">Bilans gier</div><div class="v ${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : ''}${fmt(profit)}</div></div>
+        <div class="stat"><div class="k">Bilans gier</div><div class="v ${profit > 0 ? 'pos' : profit < 0 ? 'neg' : ''}">${profit > 0 ? '+' : ''}${fmt(profit)}</div></div>
       </div>
       <div class="section"><div class="section-head"><h2>${I.star}Odznaki</h2><a class="btn btn-sm" href="#/achievements">Wszystkie</a></div><div id="pf-badges"></div></div>
       <div class="section"><div class="section-head"><h2>${I.crown}Postęp VIP</h2></div>${vipCard(u)}</div>
