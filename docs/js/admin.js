@@ -27,7 +27,8 @@
       tab = t;
       $$('#ad-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.t === t));
       $('#ad-body').innerHTML = '<div class="empty">Ładowanie…</div>';
-      ({ overview, users, history, tx: transactions, codes, loans, settings })[t]().catch((e) => toast(e.message, 'err'));
+      // gdy admin zdążył przejść na inną stronę (albo zakładkę), spóźnione wczytanie nie ma gdzie się narysować – bez komunikatu
+      ({ overview, users, history, tx: transactions, codes, loans, settings })[t]().catch((e) => { if ($('#ad-body') && tab === t) toast(e.message, 'err'); });
     };
     $$('#ad-tabs button').forEach((b) => (b.onclick = () => show(b.dataset.t)));
     show(tab);
@@ -67,7 +68,8 @@
     } catch (e) { toast(e.message, 'err'); return false; }
   }
 
-  const body = () => $('#ad-body');
+  // panel mógł już zniknąć (admin przeszedł na inną stronę w trakcie wczytywania) – wtedy rysujemy w nieużywany element
+  const body = () => $('#ad-body') || document.createElement('div');
   const signed = (c) => `<span class="${c >= 0 ? 'pos' : 'neg'}">${c >= 0 ? '+' : ''}${fmt(c)}</span>`;
 
   const statBox = (k, v, sub = '') => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
