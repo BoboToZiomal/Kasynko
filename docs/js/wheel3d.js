@@ -244,25 +244,34 @@ const Wheel3D = (() => {
   }
 
   // ═════════════════════════ RYSOWANIE (WebGL) ═════════════════════════
+  // Wygląd jak w prawdziwym kole kasynowym: lakierowane drewno z usłojeniem (misa) i promienistym fornirem
+  // (stożek), polerowany mosiądz odbijający lampy nad stołem (krzyżak, przegródki, romby, listwy),
+  // lakierowane kieszenie z cieniem w zagłębieniach i kulka z żywicy z połyskiem. Kształt brył się nie zmienia –
+  // fizyka kulki liczy zderzenia z tymi samymi wymiarami.
   const hex = (h, a = 1) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255, a];
+  // materiał wierzchołka – sposób cieniowania w shaderze
+  const M_PAINT = 0, M_WOOD = 1, M_CONE = 2, M_METAL = 3, M_BALL = 4, M_BAND = 5, M_POCKET = 6, M_FLAT = 7;
+  const METAL = '#efc36c';                                   // polerowany mosiądz (barwa odbicia)
   const C = {
-    wall: hex('#6e3d1b'), wood: hex('#8e5a2c'), rimTop: hex('#9b6534'), track: hex('#3a2414'), gold: hex('#d9b052'), apron: hex('#2c1a0e'),
-    inner: hex('#6a4522'), cone: hex('#93602f'), fret: hex('#d4ad55'), white: [1, 1, 1, 1], ball: [0.95, 0.96, 0.98, 1],
-    pk: { green: hex('#0b6e3c'), red: hex('#8f0f29'), black: hex('#0e1216') },
-    pkWall: { green: hex('#095a31'), red: hex('#760c22'), black: hex('#0b0e11') },
-    band: { green: '#16a35c', red: '#d81f45', black: '#1d242b' },
+    case: hex('#3a170c'), caseTop: hex('#4d1f10'), wall: hex('#2c1209'), track: hex('#5c2814'), apron: hex('#2a1209'),
+    inner: hex('#35170b'), cone: hex('#6a3318'), metal: hex(METAL), white: [1, 1, 1, 1], ball: hex('#f3efe6'),
+    pk: { green: hex('#0d7c40'), red: hex('#a8132e'), black: hex('#141416') },
+    pkWall: { green: hex('#0a6634'), red: hex('#8c0f26'), black: hex('#0f0f11') },
+    band: { green: '#0e8a47', red: '#b5142f', black: '#151518' },
   };
+  const STRIDE = 14;
   const WHITE_UV = [0.5, 0.92], BAND_V = 0.75;
   const colOf = (i) => { const n = Games.WHEEL[i]; return n === 0 ? 'green' : App.colorOf(n); };
 
   class Mesh {
     constructor() { this.v = []; this.i = []; }
-    vert(p, n, c, uv, s) { this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], c[3], uv[0], uv[1], s); return this.v.length / 13 - 1; }
+    vert(p, n, c, uv, s, mat = M_PAINT) { this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], c[3], uv[0], uv[1], s, mat); return this.v.length / STRIDE - 1; }
     quad(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
   }
-  /** Bryła obrotowa z profilu [[r, z], …]: o.n odcinków po obwodzie, o.col(s) kolor odcinka, o.smooth – gładkie normalne w profilu. */
+  /** Bryła obrotowa z profilu [[r, z], …]: o.n odcinków po obwodzie, o.col(s) kolor odcinka, o.smooth – gładkie normalne w profilu,
+      o.mat – materiał, o.spec – połysk lakieru. */
   function revolve(m, prof, o) {
-    const n = o.n, off = o.off || 0;
+    const n = o.n, off = o.off || 0, mat = o.mat ?? M_PAINT;
     const en = prof.slice(0, -1).map((p, i) => { const dr = prof[i + 1][0] - p[0], dz = prof[i + 1][1] - p[1], l = Math.hypot(dr, dz) || 1; return [dz / l, -dr / l]; });
     const vn = prof.map((p, i) => {
       if (!o.smooth) return null;
@@ -277,42 +286,42 @@ const Wheel3D = (() => {
         for (const [a, pi] of [[a0, e], [a1, e], [a1, e + 1], [a0, e + 1]]) {
           const nn = vn[pi] || en[e], pr = prof[pi];
           const uv = o.uv ? o.uv(a, pi === e ? 0 : 1) : WHITE_UV;
-          idx.push(m.vert(at(a, pr[0], pr[1]), [Math.sin(a) * nn[0], -Math.cos(a) * nn[0], nn[1]], col, uv, o.spec ?? 0.1));
+          idx.push(m.vert(at(a, pr[0], pr[1]), [Math.sin(a) * nn[0], -Math.cos(a) * nn[0], nn[1]], col, uv, o.spec ?? 0.1, mat));
         }
         m.quad(...idx);
       }
     }
   }
   /** Prostopadłościan: środek, trzy osie (jednostkowe), połowy wymiarów. */
-  function box(m, c, ax, h, col, spec) {
+  function box(m, c, ax, h, col, spec, mat = M_METAL) {
     for (let k = 0; k < 3; k++) for (const sg of [-1, 1]) {
       const nA = ax[k], A = ax[(k + 1) % 3], B = ax[(k + 2) % 3], hA = h[(k + 1) % 3], hB = h[(k + 2) % 3];
       const fc = [c[0] + nA[0] * h[k] * sg, c[1] + nA[1] * h[k] * sg, c[2] + nA[2] * h[k] * sg];
       const pt = (u, v) => [fc[0] + A[0] * hA * u + B[0] * hB * v, fc[1] + A[1] * hA * u + B[1] * hB * v, fc[2] + A[2] * hA * u + B[2] * hB * v];
       const nn = [nA[0] * sg, nA[1] * sg, nA[2] * sg];
-      m.quad(m.vert(pt(-1, -1), nn, col, WHITE_UV, spec), m.vert(pt(1, -1), nn, col, WHITE_UV, spec), m.vert(pt(1, 1), nn, col, WHITE_UV, spec), m.vert(pt(-1, 1), nn, col, WHITE_UV, spec));
+      m.quad(m.vert(pt(-1, -1), nn, col, WHITE_UV, spec, mat), m.vert(pt(1, -1), nn, col, WHITE_UV, spec, mat), m.vert(pt(1, 1), nn, col, WHITE_UV, spec, mat), m.vert(pt(-1, 1), nn, col, WHITE_UV, spec, mat));
     }
   }
-  /** Walec od p0 do p1 (t – oś prostopadła do niego), promień rad. */
-  function tube(m, p0, p1, t, rad, col, spec, k = 10) {
+  /** Walec (lub stożek ścięty) od p0 do p1 (t – oś prostopadła do niego), promień rad przy p0 i rad1 przy p1. */
+  function tube(m, p0, p1, t, rad, col, spec, k = 10, mat = M_METAL, rad1 = rad) {
     const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), d = [(p1[0] - p0[0]) / L, (p1[1] - p0[1]) / L, (p1[2] - p0[2]) / L];
     const u = [d[1] * t[2] - d[2] * t[1], d[2] * t[0] - d[0] * t[2], d[0] * t[1] - d[1] * t[0]];
     for (let i = 0; i < k; i++) {
       const ids = [];
-      for (const [f, p] of [[i, p0], [i + 1, p0], [i + 1, p1], [i, p1]]) {
+      for (const [f, p, rr] of [[i, p0, rad], [i + 1, p0, rad], [i + 1, p1, rad1], [i, p1, rad1]]) {
         const a = (f / k) * TAU, nn = [t[0] * Math.cos(a) + u[0] * Math.sin(a), t[1] * Math.cos(a) + u[1] * Math.sin(a), t[2] * Math.cos(a) + u[2] * Math.sin(a)];
-        ids.push(m.vert([p[0] + nn[0] * rad, p[1] + nn[1] * rad, p[2] + nn[2] * rad], nn, col, WHITE_UV, spec));
+        ids.push(m.vert([p[0] + nn[0] * rr, p[1] + nn[1] * rr, p[2] + nn[2] * rr], nn, col, WHITE_UV, spec, mat));
       }
       m.quad(...ids);
     }
   }
-  function sphere(m, c, rad, col, spec, nl = 16, nb = 12) {
-    const first = m.v.length / 13;
+  function sphere(m, c, rad, col, spec, nl = 16, nb = 12, mat = M_METAL) {
+    const first = m.v.length / STRIDE;
     for (let j = 0; j <= nb; j++) {
       const th = (j / nb) * Math.PI, z = Math.cos(th), rs = Math.sin(th);
       for (let i = 0; i <= nl; i++) {
         const ph = (i / nl) * TAU, nn = [Math.cos(ph) * rs, Math.sin(ph) * rs, z];
-        m.vert([c[0] + nn[0] * rad, c[1] + nn[1] * rad, c[2] + nn[2] * rad], nn, col, WHITE_UV, spec);
+        m.vert([c[0] + nn[0] * rad, c[1] + nn[1] * rad, c[2] + nn[2] * rad], nn, col, WHITE_UV, spec, mat);
       }
     }
     for (let j = 0; j < nb; j++) for (let i = 0; i < nl; i++) {
@@ -326,22 +335,22 @@ const Wheel3D = (() => {
       const [r0, c0] = rings[k], [r1, c1] = rings[k + 1];
       for (let s = 0; s < n; s++) {
         const a0 = (s * TAU) / n, a1 = ((s + 1) * TAU) / n;
-        m.quad(m.vert(at(a0, r0, z), [0, 0, 1], c0, WHITE_UV, 0), m.vert(at(a1, r0, z), [0, 0, 1], c0, WHITE_UV, 0),
-          m.vert(at(a1, r1, z), [0, 0, 1], c1, WHITE_UV, 0), m.vert(at(a0, r1, z), [0, 0, 1], c1, WHITE_UV, 0));
+        m.quad(m.vert(at(a0, r0, z), [0, 0, 1], c0, WHITE_UV, 0, M_FLAT), m.vert(at(a1, r0, z), [0, 0, 1], c0, WHITE_UV, 0, M_FLAT),
+          m.vert(at(a1, r1, z), [0, 0, 1], c1, WHITE_UV, 0, M_FLAT), m.vert(at(a0, r1, z), [0, 0, 1], c1, WHITE_UV, 0, M_FLAT));
       }
     }
   }
 
   function buildMeshes() {
-    // część nieruchoma: obudowa, tor, zjazd, romby
-    const st = new Mesh();
-    revolve(st, [[1, ZTAB], [1, ZT]], { n: 128, col: C.wall, spec: 0.12 });
-    revolve(st, [[1, ZT], [0.997, ZT + 0.018], [0.986, ZT + 0.028], [0.97, ZT + 0.03]], { n: 128, col: C.rimTop, smooth: true, spec: 0.25 });
-    revolve(st, [[0.97, ZT + 0.03], [R_RIM + 0.012, ZT + 0.004]], { n: 128, col: C.wood, spec: 0.2 });
-    revolve(st, [[R_RIM + 0.012, ZT + 0.004], [R_RIM, ZT]], { n: 128, col: C.gold, spec: 0.7 });
-    revolve(st, [[R_RIM, ZT], [R_RIM, ZB]], { n: 128, col: C.wall, spec: 0.1 });
-    revolve(st, [[R_RIM, ZB], [R_TR, ZB2]], { n: 128, col: C.track, spec: 0.25 });
-    revolve(st, [[R_TR, ZB2], [R_RING, ZR]], { n: 128, col: C.apron, spec: 0.15 });
+    // część nieruchoma: obudowa z mahoniu, mosiężna listwa, tor kulki z jaśniejszego drewna, zjazd, romby
+    const st = new Mesh(), NS = 160;
+    revolve(st, [[1, ZTAB], [1, ZT]], { n: NS, col: C.case, spec: 0.55, mat: M_WOOD });
+    revolve(st, [[1, ZT], [0.997, ZT + 0.018], [0.986, ZT + 0.028], [0.97, ZT + 0.03]], { n: NS, col: C.caseTop, smooth: true, spec: 0.7, mat: M_WOOD });
+    revolve(st, [[0.97, ZT + 0.03], [R_RIM + 0.012, ZT + 0.004]], { n: NS, col: C.caseTop, spec: 0.7, mat: M_WOOD });
+    revolve(st, [[R_RIM + 0.012, ZT + 0.004], [R_RIM + 0.004, ZT + 0.003], [R_RIM, ZT]], { n: NS, col: C.metal, spec: 1, smooth: true, mat: M_METAL });
+    revolve(st, [[R_RIM, ZT], [R_RIM, ZB]], { n: NS, col: C.wall, spec: 0.5, mat: M_WOOD });
+    revolve(st, [[R_RIM, ZB], [R_TR, ZB2]], { n: NS, col: C.track, spec: 0.55, mat: M_WOOD });
+    revolve(st, [[R_TR, ZB2], [R_RING, ZR]], { n: NS, col: C.apron, spec: 0.07, mat: M_WOOD });
     for (const D of DIAS) {                                       // romb: piramidka na zjeździe
       const a = D.a, w = 0.013;
       const nr = -(ZB2 - ZR), nz = R_TR - R_RING, nl = Math.hypot(nr, nz);
@@ -353,52 +362,59 @@ const Wheel3D = (() => {
         const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], v = [ap[0] - p[0], ap[1] - p[1], ap[2] - p[2]];
         let nn = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
         const l = Math.hypot(...nn); nn = nn.map((k) => k / l);
-        const i0 = st.vert(p, nn, C.gold, WHITE_UV, 0.9), i1 = st.vert(q, nn, C.gold, WHITE_UV, 0.9), i2 = st.vert(ap, nn, C.gold, WHITE_UV, 0.9);
+        const i0 = st.vert(p, nn, C.metal, WHITE_UV, 1, M_METAL), i1 = st.vert(q, nn, C.metal, WHITE_UV, 1, M_METAL), i2 = st.vert(ap, nn, C.metal, WHITE_UV, 1, M_METAL);
         st.i.push(i0, i1, i2);
       }
     }
-    // wirnik: pola numerów (tekstura), kieszenie, przegródki, stożek, krzyżak
+    // wirnik: pola numerów (tekstura z mosiężnymi listewkami), lakierowane kieszenie, przegródki, stożek z forniru
     const ro = new Mesh(), SUB = 4, n = P * SUB, off = -SEG / 2;
-    revolve(ro, [[R_RING, ZR], [R_PK, ZR2]], { n, off, col: C.white, spec: 0.18, uv: (a, k) => [(a / SEG + 0.5) / P, k * BAND_V] });
-    revolve(ro, [[R_PK, ZR2], [R_PK, ZP]], { n, off, col: (s) => C.pkWall[colOf(Math.floor(s / SUB))], spec: 0.08 });
-    revolve(ro, [[R_PK, ZP], [R_IN, ZP]], { n, off, col: (s) => C.pk[colOf(Math.floor(s / SUB))], spec: 0.1 });
-    revolve(ro, [[R_IN, ZP], [R_IN, ZF]], { n, off, col: C.inner, spec: 0.1 });
-    revolve(ro, [[R_IN, ZF], [R_IN - 0.012, ZF + 0.004]], { n, off, col: C.gold, spec: 0.7 });
-    revolve(ro, [[R_IN - 0.012, coneZ(R_IN - 0.012)], ...CONE.filter((p) => p[0] < R_IN - 0.012)], { n: 96, col: C.cone, smooth: true, spec: 0.22 });
-    revolve(ro, [[R_TOP, ZC], [0, ZC]], { n: 48, col: C.gold, spec: 0.7 });
+    revolve(ro, [[R_RING, ZR], [R_PK, ZR2]], { n, off, col: C.white, spec: 0.8, mat: M_BAND, uv: (a, k) => [(a / SEG + 0.5) / P, k * BAND_V] });
+    revolve(ro, [[R_PK, ZR2], [R_PK, ZP]], { n, off, col: (s) => C.pkWall[colOf(Math.floor(s / SUB))], spec: 0.45, mat: M_POCKET });
+    revolve(ro, [[R_PK, ZP], [R_IN, ZP]], { n, off, col: (s) => C.pk[colOf(Math.floor(s / SUB))], spec: 0.45, mat: M_POCKET });
+    revolve(ro, [[R_IN, ZP], [R_IN, ZF]], { n, off, col: C.inner, spec: 0.5, mat: M_CONE });
+    revolve(ro, [[R_IN, ZF], [R_IN - 0.006, ZF + 0.003], [R_IN - 0.012, ZF + 0.004]], { n, off, col: C.metal, spec: 1, smooth: true, mat: M_METAL });
+    revolve(ro, [[R_IN - 0.012, coneZ(R_IN - 0.012)], ...CONE.filter((p) => p[0] < R_IN - 0.012)], { n: 128, col: C.cone, smooth: true, spec: 0.5, mat: M_CONE });
+    // piasta i toczony trzpień krzyżaka (mosiądz)
+    revolve(ro, [[R_TOP, ZC], [R_TOP - 0.006, ZC + 0.009], [0.095, ZC + 0.016], [0.07, ZC + 0.021], [0.05, ZC + 0.023]], { n: 64, col: C.metal, spec: 1, smooth: true, mat: M_METAL });
+    revolve(ro, [[0.05, ZC + 0.023], [0.041, ZC + 0.03], [0.027, ZC + 0.035], [0.022, ZC + 0.05], [0.026, ZC + 0.055], [0.036, ZC + 0.06], [0.036, ZC + 0.066],
+      [0.024, ZC + 0.072], [0.017, ZC + 0.088], [0.015, ZC + 0.1]], { n: 48, col: C.metal, spec: 1, smooth: true, mat: M_METAL });
+    sphere(ro, [0, 0, ZC + 0.118], 0.024, C.metal, 1, 24, 16);
     for (let i = 0; i < P; i++) {
       const a = (i - 0.5) * SEG, d = [Math.sin(a), -Math.cos(a), 0], t = [Math.cos(a), Math.sin(a), 0];
       const rm = (R_PK + R_IN) / 2;
       const zt = ZFR - FT / 2;
-      box(ro, [d[0] * rm, d[1] * rm, (ZP + zt) / 2], [d, t, [0, 0, 1]], [(R_PK - R_IN) / 2, FT / 2, (zt - ZP) / 2], C.fret, 0.85);
-      tube(ro, [d[0] * R_IN, d[1] * R_IN, zt], [d[0] * R_PK, d[1] * R_PK, zt], t, FT / 2, C.fret, 0.9);   // zaokrąglony grzbiet
+      box(ro, [d[0] * rm, d[1] * rm, (ZP + zt) / 2], [d, t, [0, 0, 1]], [(R_PK - R_IN) / 2, FT / 2, (zt - ZP) / 2], C.metal, 1);
+      tube(ro, [d[0] * R_IN, d[1] * R_IN, zt], [d[0] * R_PK, d[1] * R_PK, zt], t, FT / 2, C.metal, 1);   // zaokrąglony grzbiet
     }
-    for (let k = 0; k < 4; k++) {                                // krzyżak: ramiona po stożku i gałki
-      const a = (k * TAU) / 4, r0 = R_TOP, r1 = 0.4;
-      const p0 = at(a, r0, coneZ(r0) + 0.014), p1 = at(a, r1, coneZ(r1) + 0.014);
-      const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
-      const d = [(p1[0] - p0[0]) / L, (p1[1] - p0[1]) / L, (p1[2] - p0[2]) / L], t = [Math.cos(a), Math.sin(a), 0];
-      const up = [d[1] * t[2] - d[2] * t[1], d[2] * t[0] - d[0] * t[2], d[0] * t[1] - d[1] * t[0]];
-      box(ro, [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2], [d, t, up], [L / 2, 0.016, 0.009], C.gold, 0.9);
-      sphere(ro, at(a, 0.41, coneZ(0.41) + 0.03), 0.034, C.gold, 1);
+    // ramiona krzyżaka: okrągłe pręty biegnące nad stożkiem, zakończone gałkami
+    const armZ = (r) => Math.max(coneZ(r) + 0.024, ZC + 0.03 - (r - 0.045) * 0.05);
+    for (let k = 0; k < 4; k++) {
+      const a = (k * TAU) / 4, t = [Math.cos(a), Math.sin(a), 0];
+      const rs = [0.04, 0.1, 0.16, 0.22, 0.28, 0.34, 0.385];
+      for (let j = 0; j < rs.length - 1; j++) {
+        const r0 = rs[j], r1 = rs[j + 1], w0 = 0.0125 - j * 0.0007, w1 = 0.0125 - (j + 1) * 0.0007;
+        tube(ro, at(a, r0, armZ(r0)), at(a, r1, armZ(r1)), t, w0, C.metal, 1, 14, M_METAL, w1);
+        if (j) sphere(ro, at(a, r0, armZ(r0)), w0, C.metal, 1, 12, 8);
+      }
+      const rk = 0.385, zk = armZ(rk);
+      sphere(ro, at(a, rk, zk), 0.016, C.metal, 1, 16, 10);              // kołnierz
+      sphere(ro, at(a, rk + 0.022, zk + 0.008), 0.026, C.metal, 1, 20, 14); // gałka
     }
-    revolve(ro, [[0.05, ZC], [0.05, ZC + 0.03], [0.03, ZC + 0.04]], { n: 32, col: C.gold, spec: 0.9, smooth: true });
-    sphere(ro, [0, 0, ZC + 0.07], 0.045, C.gold, 1);
     // stół (sukno), cień koła, kulka i jej cień
     const felt = new Mesh();
     disc(felt, ZTAB, [[0, hex('#1b6a45')], [1.2, hex('#0f4a30', 0.9)], [2.4, hex('#0a281a', 0)]]);
-    disc(felt, ZTAB + 0.001, [[0, [0, 0, 0, 0.55]], [1.0, [0, 0, 0, 0.55]], [1.16, [0, 0, 0, 0]]]);
+    disc(felt, ZTAB + 0.001, [[0, [0, 0, 0, 0.6]], [1.0, [0, 0, 0, 0.6]], [1.2, [0, 0, 0, 0]]]);
     const ball = new Mesh();
-    sphere(ball, [0, 0, 0], 1, C.ball, 1, 28, 18);
+    sphere(ball, [0, 0, 0], 1, C.ball, 1, 32, 20, M_BALL);
     const shadow = new Mesh();
-    disc(shadow, 0, [[0, [0, 0, 0, 0.55]], [0.55, [0, 0, 0, 0.32]], [1, [0, 0, 0, 0]]], 32);
+    disc(shadow, 0, [[0, [0, 0, 0, 0.6]], [0.55, [0, 0, 0, 0.34]], [1, [0, 0, 0, 0]]], 32);
     return { st, ro, felt, ball, shadow };
   }
 
-  /** Tekstura pól z numerami (37 pól + biały skrawek dla brył bez tekstury). */
-  function bandCanvas() {
+  /** Tekstura pól z numerami: kolor pola, kremowy numer, mosiężne listewki (kanał alfa = maska metalu) + biały skrawek. */
+  function bandImage() {
     const c = document.createElement('canvas'); c.width = 4096; c.height = 256;
-    const g = c.getContext('2d'), cw = c.width / P, bh = c.height * BAND_V;
+    const g = c.getContext('2d'), cw = c.width / P, bh = Math.round(c.height * BAND_V);
     g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
     // proporcje: szerokość pola na kole (łuk w połowie pierścienia) do jego głębokości
     const physW = ((R_RING + R_PK) / 2) * SEG, physH = Math.hypot(R_RING - R_PK, ZR - ZR2);
@@ -406,34 +422,127 @@ const Wheel3D = (() => {
     for (let i = 0; i < P; i++) {
       g.fillStyle = C.band[colOf(i)]; g.fillRect(i * cw, 0, cw + 1, bh);
       g.save();
-      g.translate(i * cw + cw / 2, bh * 0.5);
+      g.translate(i * cw + cw / 2, bh * 0.52);
       g.scale(1, sy);
-      g.fillStyle = '#fff'; g.font = `700 ${Math.round(cw * 0.5)}px Rubik, Arial, sans-serif`;
+      g.fillStyle = '#f7f1e3'; g.font = `700 ${Math.round(cw * 0.5)}px Outfit, Rubik, Arial, sans-serif`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 3; g.shadowOffsetY = 1.5;
       g.fillText(String(Games.WHEEL[i]), 0, cw * 0.03);
       g.restore();
     }
-    g.fillStyle = '#e2bf68';
-    for (let i = 0; i <= P; i++) g.fillRect(i * cw - 2.5, 0, 5, bh);
-    g.fillRect(0, 0, c.width, 9); g.fillRect(0, bh - 11, c.width, 11);
-    return c;
+    // lekki cień ku wnętrzu koła (pole opada w stronę kieszeni)
+    const og = g.createLinearGradient(0, 0, 0, bh);
+    og.addColorStop(0, 'rgba(255,255,255,0.06)'); og.addColorStop(0.6, 'rgba(0,0,0,0)'); og.addColorStop(1, 'rgba(0,0,0,0.22)');
+    g.fillStyle = og; g.fillRect(0, 0, c.width, bh);
+    // mosiężne listewki między polami i na brzegach
+    g.fillStyle = METAL;
+    const SEP = 3, TOP = 8, BOT = 10;
+    for (let i = 0; i <= P; i++) g.fillRect(Math.round(i * cw) - SEP, 0, SEP * 2, bh);
+    g.fillRect(0, 0, c.width, TOP); g.fillRect(0, bh - BOT, c.width, BOT);
+    const img = g.getImageData(0, 0, c.width, c.height), d = img.data, Wd = c.width;
+    const metalCol = new Uint8Array(Wd);
+    for (let i = 0; i <= P; i++) for (let x = Math.round(i * cw) - SEP; x < Math.round(i * cw) + SEP; x++) if (x >= 0 && x < Wd) metalCol[x] = 1;
+    for (let y = 0; y < bh; y++) {
+      const row = y < TOP || y >= bh - BOT;
+      for (let x = 0; x < Wd; x++) if (row || metalCol[x]) d[(y * Wd + x) * 4 + 3] = 128;
+    }
+    return img;
   }
 
-  const VS = `attribute vec3 aP; attribute vec3 aN; attribute vec4 aC; attribute vec2 aT; attribute float aS;
+  const VS = `attribute vec3 aP; attribute vec3 aN; attribute vec4 aC; attribute vec2 aT; attribute float aS; attribute float aM;
     uniform mat4 uVP; uniform mat4 uM;
-    varying vec3 vW; varying vec3 vN; varying vec4 vC; varying vec2 vT; varying float vS;
-    void main() { vec4 w = uM * vec4(aP, 1.0); vW = w.xyz; vN = mat3(uM) * aN; vC = aC; vT = aT; vS = aS; gl_Position = uVP * w; }`;
-  const FS = `precision mediump float;
+    varying vec3 vW; varying vec3 vN; varying vec4 vC; varying vec2 vT; varying float vS; varying vec3 vO; varying float vM;
+    void main() { vec4 w = uM * vec4(aP, 1.0); vW = w.xyz; vN = mat3(uM) * aN; vC = aC; vT = aT; vS = aS; vO = aP; vM = aM; gl_Position = uVP * w; }`;
+  const f5 = (x) => x.toFixed(5);
+  const FS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
     uniform sampler2D uTex; uniform vec3 uEye; uniform vec3 uL; uniform float uFlat; uniform float uShin; uniform float uA;
-    varying vec3 vW; varying vec3 vN; varying vec4 vC; varying vec2 vT; varying float vS;
+    varying vec3 vW; varying vec3 vN; varying vec4 vC; varying vec2 vT; varying float vS; varying vec3 vO; varying float vM;
+    const float TAU = 6.2831853, SEG = ${f5(SEG)}, RPK = ${f5(R_PK)}, RIN = ${f5(R_IN)}, ZP = ${f5(ZP)}, ZR2 = ${f5(ZR2)}, ZB = ${f5(ZB)}, ZT = ${f5(ZT)};
+    float hash(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float noise(vec3 x) {
+      vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(hash(i), hash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hash(i + vec3(0.0, 1.0, 0.0)), hash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+                 mix(mix(hash(i + vec3(0.0, 0.0, 1.0)), hash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(hash(i + vec3(0.0, 1.0, 1.0)), hash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+    }
+    float fbm(vec3 p) { return 0.62 * noise(p) + 0.38 * noise(p * 2.07 + 3.1); }
+    #ifdef DER
+    float aa(float g) { return 1.0 - smoothstep(0.7, 2.4, fwidth(g)); }
+    #else
+    float aa(float g) { return 0.55; }
+    #endif
+    vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+    vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+    // otoczenie odbijane przez metal i lakier: ciemna sala, zielone sukno w dole, ciepła poświata, lampy nad stołem
+    vec3 env(vec3 r, float rough) {
+      float w = 0.02 + rough * 0.3;
+      vec3 c = mix(vec3(0.014, 0.034, 0.02), vec3(0.07, 0.055, 0.05), smoothstep(-0.3, 0.35, r.z));
+      c += vec3(0.42, 0.24, 0.12) * 0.55 * exp(-abs(r.z - 0.08) * 7.0);
+      vec3 d1 = normalize(vec3(-0.18, -0.42, 0.89));
+      vec3 a1 = normalize(cross(d1, vec3(0.0, 0.0, 1.0))), b1 = cross(a1, d1);
+      float x1 = abs(dot(r, a1)), y1 = abs(dot(r, b1));
+      c += vec3(1.0, 0.94, 0.84) * 3.0 * (1.0 - smoothstep(0.42 - w, 0.42 + w, x1)) * (1.0 - smoothstep(0.17 - w, 0.17 + w, y1)) * step(0.0, dot(r, d1));
+      vec3 d2 = normalize(vec3(-0.42, 0.5, 0.76));
+      c += vec3(1.0, 0.9, 0.78) * 2.4 * smoothstep(0.95 - w * 0.5, 0.975, dot(r, d2));
+      vec3 d3 = normalize(vec3(0.85, 0.12, 0.5));
+      c += vec3(0.62, 0.72, 0.88) * 1.1 * smoothstep(0.93 - w * 0.5, 0.97, dot(r, d3));
+      return c;
+    }
     void main() {
-      vec4 c = vC * texture2D(uTex, vT);
-      if (uFlat > 0.5) { gl_FragColor = vec4(c.rgb, c.a * uA); return; }
+      vec4 tx = texture2D(uTex, vT);
+      if (uFlat > 0.5) { vec4 c0 = vC * tx; gl_FragColor = vec4(c0.rgb, c0.a * uA); return; }
+      float mat = floor(vM + 0.5);
       vec3 n = normalize(vN), V = normalize(uEye - vW);
       if (dot(n, V) < 0.0) n = -n;
-      float d = max(dot(n, uL), 0.0);
-      float s = pow(max(dot(n, normalize(uL + V)), 0.0), uShin) * vS;
-      gl_FragColor = vec4(c.rgb * (0.34 + 0.72 * d) + vec3(s), c.a);
+      vec3 base = lin(vC.rgb * tx.rgb);
+      float metal = 0.0, coat = vS, rough = 0.3, ao = 1.0, shin = uShin;
+      float rr = length(vO.xy);
+      if (mat > 2.5 && mat < 3.5) { metal = 1.0; rough = 0.06; }
+      else if (mat > 4.5 && mat < 5.5) {                       // pola z numerami: lakier + mosiężne listewki
+        metal = clamp((1.0 - tx.a) * 2.0, 0.0, 1.0);
+        base = mix(base, lin(vec3(0.94, 0.76, 0.42)), metal); rough = 0.1; shin = 90.0;
+      } else if (mat > 3.5 && mat < 4.5) { rough = 0.03; coat = 1.0; shin = 180.0; }
+      else if (mat > 0.5 && mat < 1.5) {                       // mahoń misy: słoje wokół osi, pory, lakier
+        float g = rr * 240.0 + vO.z * 150.0 + fbm(vO * vec3(4.0, 4.0, 9.0)) * 7.0;
+        float s = 0.5 + 0.5 * sin(g);
+        base *= mix(1.0, mix(0.74, 1.12, s * s), aa(g)) * (0.93 + 0.14 * hash(floor(vO * 90.0)));
+        if (abs(n.z) < 0.6 && rr < 0.95) ao = mix(0.55, 1.0, smoothstep(ZB, ZT, vO.z));
+        rough = 0.2; shin = 60.0;
+      } else if (mat > 1.5 && mat < 2.5) {                     // stożek: promienisty fornir z 16 klinów
+        float ang = atan(vO.x, -vO.y);
+        float u = (ang / TAU + 0.5) * 16.0, sec = floor(u), e = fract(u);
+        float dir = mod(sec, 2.0) * 2.0 - 1.0;
+        float g = ang * 320.0 + rr * 70.0 * dir + fbm(vec3(vO.xy * 7.0, sec)) * 5.0;
+        float s = 0.5 + 0.5 * sin(g);
+        base *= mix(1.0, mix(0.7, 1.16, s * s), aa(g)) * mix(0.9, 1.08, hash(vec3(sec, 3.0, 7.0)));
+        base *= mix(0.7, 1.0, smoothstep(0.0, 0.004 / (0.3927 * max(rr, 0.05)), min(e, 1.0 - e)));
+        rough = 0.18; shin = 70.0;
+      } else if (mat > 5.5 && mat < 6.5) {                     // kieszenie: lakier, cień w zagłębieniu
+        if (abs(n.z) < 0.6) ao = mix(0.38, 1.0, smoothstep(ZP, ZR2, vO.z));
+        else {
+          float f = fract(atan(vO.x, -vO.y) / SEG + 0.5);
+          float dd = min(min(RPK - rr, rr - RIN), min(f, 1.0 - f) * SEG * rr);
+          ao = mix(0.42, 1.0, smoothstep(0.0, 0.04, dd));
+        }
+        rough = 0.12; shin = 80.0;
+      }
+      vec3 L = uL;
+      float NL = max(dot(n, L), 0.0), NV = max(dot(n, V), 0.0), NH = max(dot(n, normalize(L + V)), 0.0);
+      vec3 Lf = normalize(vec3(0.62, -0.5, 0.6));
+      float NF = max(dot(n, Lf), 0.0);
+      vec3 keyC = vec3(1.0, 0.93, 0.82) * 2.2, fillC = vec3(0.45, 0.55, 0.7) * 0.4;
+      vec3 amb = mix(vec3(0.05, 0.075, 0.055), vec3(0.2, 0.16, 0.13), n.z * 0.5 + 0.5);
+      vec3 E = env(reflect(-V, n), rough);
+      float F = 0.04 + 0.96 * pow(1.0 - NV, 5.0);
+      vec3 diel = base * (amb + keyC * NL + fillC * NF) * ao + (E * F + keyC * pow(NH, shin) * 0.5) * coat * mix(0.3, 1.0, ao);
+      vec3 Fm = base + (1.0 - base) * pow(1.0 - NV, 5.0);
+      vec3 met = Fm * (E * 1.4 + amb * 0.55 + keyC * NL * 0.1) * mix(0.35, 1.0, ao) + keyC * pow(NH, 240.0) * Fm * 1.6;
+      vec3 col = mix(diel, met, metal);
+      gl_FragColor = vec4(pow(aces(col * 1.05), vec3(1.0 / 2.2)), 1.0);
     }`;
 
   /** Renderer WebGL na danym canvasie; null, gdy przeglądarka nie ma WebGL. */
@@ -446,13 +555,16 @@ const Wheel3D = (() => {
     const L = (() => { const v = [-0.42, 0.5, 0.76], l = Math.hypot(...v); return v.map((x) => x / l); })();
 
     function init() {
+      const der = !!gl.getExtension('OES_standard_derivatives');
       const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
       prog = gl.createProgram();
-      gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+      const fsrc = (der ? '#extension GL_OES_standard_derivatives : enable\n#define DER 1\n' : '') + FS;
+      const vs = sh(gl.VERTEX_SHADER, VS), fs = sh(gl.FRAGMENT_SHADER, fsrc);
+      gl.attachShader(prog, vs); gl.attachShader(prog, fs);
       gl.linkProgram(prog);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('Wheel3D:', gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(prog)); return false; }
       loc = {};
-      for (const a of ['aP', 'aN', 'aC', 'aT', 'aS']) loc[a] = gl.getAttribLocation(prog, a);
+      for (const a of ['aP', 'aN', 'aC', 'aT', 'aS', 'aM']) loc[a] = gl.getAttribLocation(prog, a);
       for (const u of ['uVP', 'uM', 'uTex', 'uEye', 'uL', 'uFlat', 'uShin', 'uA']) loc[u] = gl.getUniformLocation(prog, u);
       const meshes = buildMeshes();
       bufs = {};
@@ -463,13 +575,14 @@ const Wheel3D = (() => {
       }
       tex = gl.createTexture();
       upload();
-      if (document.fonts && document.fonts.load) document.fonts.load('700 40px Rubik').then(() => { if (!gl.isContextLost()) upload(); }).catch(() => {});
+      if (document.fonts && document.fonts.load) document.fonts.load('700 40px Outfit').then(() => { if (!gl.isContextLost()) upload(); }).catch(() => {});
       ready = true;
       return true;
     }
     function upload() {
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bandCanvas());
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bandImage());
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -490,12 +603,13 @@ const Wheel3D = (() => {
       gl.uniform1f(loc.uFlat, flat ? 1 : 0);
       gl.uniform1f(loc.uShin, shin);
       gl.bindBuffer(gl.ARRAY_BUFFER, b.vb);
-      const S = 13 * 4;
+      const S = STRIDE * 4;
       gl.vertexAttribPointer(loc.aP, 3, gl.FLOAT, false, S, 0);
       gl.vertexAttribPointer(loc.aN, 3, gl.FLOAT, false, S, 12);
       gl.vertexAttribPointer(loc.aC, 4, gl.FLOAT, false, S, 24);
       gl.vertexAttribPointer(loc.aT, 2, gl.FLOAT, false, S, 40);
       gl.vertexAttribPointer(loc.aS, 1, gl.FLOAT, false, S, 48);
+      gl.vertexAttribPointer(loc.aM, 1, gl.FLOAT, false, S, 52);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.ib);
       gl.drawElements(gl.TRIANGLES, b.n, gl.UNSIGNED_SHORT, 0);
     }
@@ -525,7 +639,7 @@ const Wheel3D = (() => {
         const eye = [T[0] + U[0] * k + B[0] * Dd, T[1] + U[1] * k + B[1] * Dd, T[2] + U[2] * k + B[2] * Dd];
 
         gl.useProgram(prog);
-        for (const a of ['aP', 'aN', 'aC', 'aT', 'aS']) gl.enableVertexAttribArray(loc[a]);
+        for (const a of ['aP', 'aN', 'aC', 'aT', 'aS', 'aM']) if (loc[a] >= 0) gl.enableVertexAttribArray(loc[a]);
         gl.uniformMatrix4fv(loc.uVP, false, VP);
         gl.uniform3fv(loc.uEye, eye); gl.uniform3fv(loc.uL, L);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(loc.uTex, 0);
@@ -536,12 +650,12 @@ const Wheel3D = (() => {
         mesh('felt', I4, true, 1);
         // bryły
         gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
-        mesh('st', I4, false, 24);
+        mesh('st', I4, false, 40);
         const ct = Math.cos(v.theta), st = Math.sin(v.theta);
-        mesh('ro', new Float32Array([ct, st, 0, 0, -st, ct, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), false, 28);
+        mesh('ro', new Float32Array([ct, st, 0, 0, -st, ct, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), false, 40);
         const b = v.ball;
         if (b) {
-          mesh('ball', new Float32Array([RB, 0, 0, 0, 0, RB, 0, 0, 0, 0, RB, 0, b.x, b.y, b.z, 1]), false, 70);
+          mesh('ball', new Float32Array([RB, 0, 0, 0, 0, RB, 0, 0, 0, 0, RB, 0, b.x, b.y, b.z, 1]), false, 180);
           // cień kulki na powierzchni pod nią (przesunięty od światła, zorientowany wg nachylenia)
           const r = Math.hypot(b.x, b.y) || 1e-6, [zs, nr0, nz0] = surfAt(r), nl = Math.hypot(nr0, nz0);
           const nr = nr0 / nl, nz = nz0 / nl, ux = b.x / r, uy = b.y / r;
