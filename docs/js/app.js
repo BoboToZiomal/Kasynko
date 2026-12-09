@@ -1116,6 +1116,12 @@ const App = (() => {
         <div class="hero-dots">${SLIDES.map((_, i) => `<button data-i="${i}" aria-label="Slajd ${i + 1}"></button>`).join('')}</div>
       </section>
 
+      <section class="wins-strip" hidden>
+        <button class="strip-arrow prev" aria-label="Wstecz">${I.left}</button>
+        <div class="wins-viewport"><div class="wins-track" id="wins-track"></div></div>
+        <button class="strip-arrow next" aria-label="Dalej">${I.right}</button>
+      </section>
+
       <section class="section home-games">
         <div class="filters">
           <label class="search">${I.search}<input id="g-search" placeholder="Szukaj gry…" autocomplete="off"></label>
@@ -1133,12 +1139,6 @@ const App = (() => {
 
       <section class="section">
         <div class="cat-cards" id="recent-cards"></div>
-      </section>
-
-      <section class="wins-strip" hidden>
-        <button class="strip-arrow prev" aria-label="Wstecz">${I.left}</button>
-        <div class="wins-viewport"><div class="wins-track" id="wins-track"></div></div>
-        <button class="strip-arrow next" aria-label="Dalej">${I.right}</button>
       </section>
 
       ${u ? `<section class="section">
