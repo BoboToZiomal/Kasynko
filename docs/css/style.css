@@ -462,7 +462,7 @@ svg { display: block; }
   background: var(--panel-2); transition: filter .12s, box-shadow .12s; font-size: 15px;
 }
 .rc:hover { filter: brightness(1.25); }
-.rc.zero { grid-row: 1 / span 3; grid-column: 1; }
+.board > .rc { grid-area: var(--ha); }
 .rc.outside { background: var(--panel); border: 2px solid var(--panel-2); font-size: 13px; }
 .rc.outside.red-bet { background: #e3264f; border-color: #e3264f; }
 .rc.outside.black-bet { background: #2a3b47; border-color: #2a3b47; }
@@ -2409,3 +2409,39 @@ body.nav-open .scrim { animation: fadeIn .4s ease; }
 .guide-tile b { padding: 10px 12px 0; color: #fff; font-size: 15px; }
 .guide-tile small { padding: 2px 12px 12px; color: var(--muted); font-size: 13px; }
 @media (max-width: 560px) { .guide-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; } .guide-tile .g-art { height: 70px; font-size: 28px; } }
+
+/* ───────── ruletka na telefonie: plansza pionowa + pasek z żetonami ───────── */
+.lr-mobbar { display: none; }
+@media (max-width: 600px) {
+  .board-scroll { overflow: visible; padding: 8px 2px 12px; }
+  .board {
+    min-width: 0; max-width: 440px; margin: 0 auto; gap: 4px;
+    grid-template-columns: 40px 40px repeat(3, 1fr);
+    /* rzędy 6 i 10 (początek 2. i 3. tuzina) są wyższe o odstęp oddzielający tuziny */
+    grid-template-rows: 48px repeat(4, 38px) 46px repeat(3, 38px) 46px repeat(3, 38px) 40px;
+  }
+  .board > .rc { grid-area: var(--va); font-size: 16px; }
+  .board .rc.dz { margin-left: 0; margin-top: 8px; }
+  .board .rc.dz::before { left: -3px; right: -3px; top: -8px; bottom: auto; width: auto; height: 3px; background: linear-gradient(90deg, #f6c544, #d1153a); }
+  .board .rc.outside { font-size: 12px; }
+  .board .rc.outside > span:not(.chip-on) { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; letter-spacing: .3px; }
+  .board .rc.dozen-cell { font-size: 13px; }
+  .board .rc.zero { font-size: 18px; }
+
+  .game-shell { overflow: clip; }            /* „hidden” blokowałoby przyklejony pasek */
+  .lr-mobbar {
+    display: block; position: sticky; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 6;
+    margin: 4px 0 0; padding: 8px 10px 10px; border-radius: 14px;
+    background: rgba(15,33,46,.94); backdrop-filter: blur(8px); border: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(0,0,0,.35);
+  }
+  .lr-mtop { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+  .lr-mtop b { color: var(--text); }
+  .lr-mmine { color: var(--text); font-weight: 700; white-space: nowrap; }
+  .lr-mobbar .ls-bar { margin: 6px 0 8px; height: 4px; }
+  .lr-mobbar.spinning .ls-bar i { background: var(--gold); }
+  .lr-mobbar.results .ls-bar i { background: var(--blue); }
+  .lr-mchips { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+  .lr-mchips .chip-btn { width: 100%; max-width: 38px; height: auto; aspect-ratio: 1; padding: 0; justify-self: center; font-size: 10px; border-width: 3px; }
+  .lr-mchips .chip-btn.active { outline-width: 2px; }
+  .lr-boardview .board-hint { margin-top: 10px; }
+}

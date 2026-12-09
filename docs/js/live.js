@@ -411,6 +411,11 @@
           <div class="lr-views" id="lr-views">
             <div class="lr-boardview" id="lr-boardview">
               <div class="board-scroll"><div class="board" id="board">${G.boardHtml()}</div></div>
+              <div class="lr-mobbar" id="lr-mobbar">
+                <div class="lr-mtop"><span class="lr-mstatus" id="lr-mstatus"></span><span class="lr-mmine" id="lr-mmine"></span></div>
+                <div class="ls-bar"><i id="lr-mbar"></i></div>
+                <div class="lr-mchips">${G.CHIPS.map((c) => `<button class="chip-btn" data-v="${c.v}" style="--chip-c:${c.c}">${G.shortAmt(c.v)}</button>`).join('')}</div>
+              </div>
               <p class="board-hint dim"><span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span></p>
               <div class="chip-legend"><span><i class="lg mine"></i>Twoje żetony</span><span><i class="lg other"></i>Żetony innych graczy</span></div>
             </div>
@@ -432,8 +437,8 @@
 
     let chip = G.store.get('chip', 100);
     if (!G.CHIPS.some((c) => c.v === chip)) chip = 100;
-    const drawChipBtns = () => $$('#chips .chip-btn').forEach((b) => b.classList.toggle('active', +b.dataset.v === chip));
-    $$('#chips .chip-btn').forEach((b) => (b.onclick = () => { chip = +b.dataset.v; G.store.set('chip', chip); drawChipBtns(); }));
+    const drawChipBtns = () => $$('.chip-btn[data-v]', view).forEach((b) => b.classList.toggle('active', +b.dataset.v === chip));
+    $$('.chip-btn[data-v]', view).forEach((b) => (b.onclick = () => { chip = +b.dataset.v; G.store.set('chip', chip); drawChipBtns(); }));
     drawChipBtns();
 
     const mineConfirmed = () => (st?.bets || []).filter((b) => b.mine).reduce((a, b) => a + b.amount, 0);
@@ -472,6 +477,8 @@
         if (!fresh) $$('.chip-on', el).forEach((c) => c.classList.add('still'));
       });
       $('#lr-mine').innerHTML = amt(mineConfirmed() + pendingSum());
+      const m = mineConfirmed() + pendingSum();
+      $('#lr-mmine').innerHTML = m ? `Moje: ${amt(m)}` : '';
     }
 
     function drawStatus() {
@@ -493,6 +500,11 @@
       $('#lr-status .ls-text').innerHTML = text;
       $('#lr-bar').style.width = pct + '%';
       $('#lr-status').className = `live-status ${st.phase}`;
+      // krótka wersja na pasek pod planszą (telefon)
+      $('#lr-mstatus').innerHTML = st.phase === 'betting' ? `<b>Obstawiaj</b> · ${secs(bettingLeft())} s`
+        : st.phase === 'spinning' ? '<b>Kręcimy…</b>' : `Wypadło <b>${st.number}</b> · nowa runda za ${secs(st.roundStart + st.cycleMs - now)} s`;
+      $('#lr-mbar').style.width = pct + '%';
+      $('#lr-mobbar').className = `lr-mobbar ${st.phase}`;
     }
     const statusTimer = setInterval(drawStatus, 200);
     onLeave(() => clearInterval(statusTimer));
