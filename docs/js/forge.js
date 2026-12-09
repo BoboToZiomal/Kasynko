@@ -4,7 +4,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, esc, $, $$, route, onLeave, state, setUser, showBalance, requireLogin } = App;
+  const { I, api, toast, coin, fmt, esc, $, $$, route, onLeave, state, setUser, showBalance, requireLogin, ask } = App;
   const G = Games;
 
   // ───────── symbole (viewBox 100×100) ─────────
@@ -364,10 +364,10 @@
       if (pendingBonus) { busy = true; setBtns(); resume().finally(() => { busy = false; if (alive) setBtns(); }); return; }
       if (mode === 'auto') runAuto(); else once(null);
     };
-    $$('.kz-buy', view).forEach((b) => (b.onclick = () => {
+    $$('.kz-buy', view).forEach((b) => (b.onclick = async () => {
       if (!requireLogin() || busy || auto) return;
       const k = b.dataset.buy;
-      if (!confirm(`Kupić bonus ${k === 'zar' ? 'Żar' : 'Inferno'} (10 darmowych spinów) za ${fmt(getBet() * BUY[k])} ŻK?`)) return;
+      if (!(await ask(`Kupić bonus ${k === 'zar' ? 'Żar' : 'Inferno'} (10 darmowych spinów) za ${fmt(getBet() * BUY[k])} ŻK?`, { title: 'Kup bonus', ok: 'Kupuję' })) || busy || auto) return;
       once(k);
     }));
     draw(grid);

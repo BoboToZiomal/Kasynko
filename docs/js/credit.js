@@ -2,7 +2,7 @@
 'use strict';
 
 const Credit = (() => {
-  const { I, api, toast, coin, fmt, amt, esc, dateTime, $, $$, route, onLeave, state, setUser, authModal } = App;
+  const { I, api, toast, coin, fmt, amt, esc, dateTime, $, $$, route, onLeave, state, setUser, authModal, ask } = App;
 
   const STATUS = {
     pending: ['Czeka na decyzję', 'pending'], offered: ['Oferta do przyjęcia', 'online'], active: ['Aktywny', 'online'],
@@ -165,18 +165,18 @@ const Credit = (() => {
         }));
         $('#cr-amount').oninput = sum;
         sum();
-        f.onsubmit = (e) => {
+        f.onsubmit = async (e) => {
           e.preventDefault();
           const a = Number($('#cr-amount').value);
           const i = interest(Math.round(a * 100), c.rate);
-          if (!confirm(`Wziąć kredyt ${fmt(Math.round(a * 100))} ŻK? Do oddania ${fmt(Math.round(a * 100) + i)} ŻK w ciągu ${days} ${days === 1 ? 'dnia' : 'dni'}.`)) return;
+          if (!(await ask(`Wziąć kredyt ${fmt(Math.round(a * 100))} ŻK? Do oddania ${fmt(Math.round(a * 100) + i)} ŻK w ciągu ${days} ${days === 1 ? 'dnia' : 'dni'}.`, { title: 'Kredyt', ok: 'Biorę kredyt' }))) return;
           act('/credit/request', { amount: a, days }, (r) => { Sound.play('bonus'); toast(`Kredyt wzięty – dostałeś ${fmt(r.received)} ŻK`, 'ok'); });
         };
       }
-      $$('[data-cr]', view).forEach((b) => (b.onclick = () => {
+      $$('[data-cr]', view).forEach((b) => (b.onclick = async () => {
         const a = b.dataset.cr;
         if (a === 'cancel') {
-          if (!confirm('Odrzucić ofertę kredytu?')) return;
+          if (!(await ask('Odrzucić ofertę kredytu?', { title: 'Oferta kredytu', ok: 'Odrzuć', danger: true }))) return;
           act('/credit/cancel', {}, () => toast('Oferta odrzucona', 'ok'));
         } else if (a === 'accept') {
           act('/credit/accept', {}, (r) => { Sound.play('bonus'); toast(`Kredyt przyjęty – dostałeś ${fmt(r.received)} ŻK`, 'ok'); });
