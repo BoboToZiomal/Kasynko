@@ -549,7 +549,7 @@
     function landed(roundId, show = true) {
       if (!alive || !st || st.roundId !== roundId) return;
       landedRound = roundId;
-      G.pushRecent(stage, String(st.number), false);
+      G.pushRecent(stage, String(st.number), false, 'n-' + App.colorOf(st.number));
       if (!show) { backToBoard(roundId); return; }
       view3d.reveal(st.number);
       setTimeout(() => { if (alive && st && st.roundId === roundId) backToBoard(roundId); }, 2600);

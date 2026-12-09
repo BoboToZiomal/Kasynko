@@ -91,11 +91,11 @@ const Games = (() => {
   }
   const clearPop = (host) => $$('.result-pop', host).forEach((e) => e.remove());
 
-  function pushRecent(host, text, won) {
+  function pushRecent(host, text, won, cls = '') {
     const box = $('.recent-results', host);
     if (!box) return;
     const s = document.createElement('span');
-    s.className = won ? 'w new' : 'new';
+    s.className = (won ? 'w new' : 'new') + (cls ? ' ' + cls : '');
     s.textContent = text;
     // najnowszy wynik po prawej, starsze przesuwają się w lewo
     box.append(s);
@@ -861,7 +861,7 @@ const Games = (() => {
         note: wins.length && payload.length > 1 ? `łącznie za ${fmt(r.bet)} ŻK` : '',
         lines: wins.slice(0, 4).map(bdRow),
       });
-      pushRecent($('#r-stage'), String(r.number), r.payout > r.bet);
+      pushRecent($('#r-stage'), String(r.number), r.payout > r.bet, 'n-' + r.color);
     };
   });
 
