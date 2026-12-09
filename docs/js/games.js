@@ -689,10 +689,6 @@ const Games = (() => {
               <canvas id="wheel"></canvas>
               <div class="hub-num" id="hub-num">–</div>
             </div>
-            <div class="wheel-side">
-              <div class="label">Ostatnie numery</div>
-              <div class="last-nums" id="r-last"><span class="muted">Brak</span></div>
-            </div>
           </div>
           <div class="board-scroll"><div class="board" id="board">${boardHtml()}</div></div>
           <p class="board-hint dim"><span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span></p>
@@ -823,15 +819,6 @@ const Games = (() => {
       drawBets();
     };
 
-    const drawLast = (nums) => {
-      $('#r-last').innerHTML = nums.length ? nums.slice(0, 15).map(App.numChip).join('') : '<span class="muted">Brak</span>';
-    };
-    let lastNums = [];
-    api('/lobby').then((l) => {
-      lastNums = l.lastNumbers;
-      drawLast(lastNums);
-      if (lastNums.length) wheel.setRest(lastNums[0]);
-    }).catch(() => {});
 
     const spinBtn = $('#r-spin');
     spinBtn.onclick = async () => {
@@ -866,8 +853,6 @@ const Games = (() => {
       hub.textContent = r.number;
       hub.style.color = r.color === 'red' ? '#ff5a78' : r.color === 'green' ? '#2fd08a' : '#fff';
       $(`.rc[data-k="straight:${r.number}"]`, board)?.classList.add('win');
-      lastNums = [r.number, ...lastNums].slice(0, 15);
-      drawLast(lastNums);
       setUser(r.user);
       const won = r.payout > 0;
       const wins = rouletteBreakdown(r.number, payload.map((b) => ({ ...b, amount: Math.round(b.amount * 100) }))).filter((x) => x.won);
