@@ -144,6 +144,50 @@
     onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); });
     const T = (ms) => (fast.checked ? ms * 0.45 : ms);
     const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, T(ms))));
+    // ── GRANICA „wynik z serwera → animacja” ──
+    // Tylko fetchSpin/fetchNext pobierają wyniki (dk_nvp_spin, dk_slot_bonus_next). Wszystko poniżej nich to prezentacja:
+    // pokazuje pola odpowiedzi, niczego nie losuje i nie liczy wypłat. Sekwencer (js/nvp3d/events.js) zamienia
+    // te same odpowiedzi na kolejkę zdarzeń animacji. W trybie DEBUG (tylko localhost + ?debug=1) zamiast serwera
+    // może odpowiedzieć sztuczny scenariusz w identycznym kształcie – saldo się nie zmienia.
+    let seq = null, dbg = null, forced = null, forcedFree = null;
+    if (typeof NvP3D !== 'undefined') {
+      NvP3D.loadSequencer().then((m) => { seq = m; }).catch(() => {});
+      if (NvP3D.debugAllowed()) NvP3D.loadDebug().then((m) => { if (alive) { dbg = m; debugPanel(); } }).catch((e) => console.warn(e));
+    }
+    async function fetchSpin(bet, side, buy) {
+      if (dbg && forced) {
+        const f = dbg.build(forced, { bet, side, user: state.user });
+        forced = null; forcedFree = f.free.length ? f.free : null;
+        return JSON.parse(JSON.stringify(f.first));
+      }
+      return api('/games/nvp/spin', { amount: bet / 100, side, buy });
+    }
+    async function fetchNext() {
+      if (forcedFree) { const n = forcedFree.shift(); if (!forcedFree.length) forcedFree = null; return JSON.parse(JSON.stringify(n)); }
+      return api('/games/bonus/next', { game: 'nvp' });
+    }
+    /** Kolejka zdarzeń sekwencera dla wyniku (etap 0: podgląd w trybie DEBUG; od etapu 2 odtwarza ją scena). */
+    function sequence(list) {
+      if (!dbg) return;
+      const log = $('#nv-dbg-log');
+      if (log) { log.textContent += list.map(dbg.describe).join('\n') + '\n'; log.scrollTop = log.scrollHeight; }
+      window.__nvpEvents = (window.__nvpEvents || []).concat(list);
+    }
+    function debugPanel() {
+      const box = document.createElement('div');
+      box.className = 'nv-debug';
+      box.classList.add('min');   // zwinięty, żeby nie zasłaniał bębnów; klik w nagłówek rozwija
+      box.innerHTML = `<button class="nv-dbg-head" type="button"><b>DEBUG</b> <small class="dim">tylko lokalnie – wyniki sztuczne, saldo bez zmian</small></button>
+        <div class="nv-dbg-btns">${Object.entries(dbg.SCENARIOS).map(([k, v]) => `<button class="btn btn-sm" data-sc="${k}">${esc(v)}</button>`).join('')}</div>
+        <pre id="nv-dbg-log" class="nv-dbg-log"></pre>`;
+      view.appendChild(box);   // pływający panel – nie zmienia układu gry
+      $('.nv-dbg-head', box).onclick = () => box.classList.toggle('min');
+      $$('[data-sc]', box).forEach((b) => (b.onclick = () => {
+        if (!requireLogin() || busy || auto) return;
+        forced = b.dataset.sc; $('#nv-dbg-log').textContent = `▶ ${forced}\n`; window.__nvpEvents = [];
+        once(forced === 'buy');
+      }));
+    }
     const updBuy = () => { $('#nv-buycost').textContent = `· ${fmt(getBet() * 100)} ŻK`; };
     $('#nv-bet').addEventListener('input', updBuy); $$('.ig-btn', view).forEach((b) => b.addEventListener('click', updBuy)); updBuy();
 
@@ -317,7 +361,7 @@
     }
     /** Darmowe spiny: serwer ujawnia i wypłaca je po jednym – wynik bonusu nie jest znany wcześniej. */
     async function nextFree() {
-      try { return await api('/games/bonus/next', { game: 'nvp' }); }
+      try { return await fetchNext(); }
       catch (e) { pendingBonus = true; toast(`${e.message} – kliknij „Kręć”, aby dokończyć bonus`, 'err'); return null; }
     }
     async function resume() {
@@ -350,6 +394,7 @@
         const n = await nextFree();
         if (!n) return null;
         const sp = n.spin;
+        if (seq) sequence(seq.events.fromFree(n, { k, bet: st.bet, sticky }));
         showBalance(n.user.balance - n.added);        // wygrana spinu dopiero po animacji
         setChip('#nv-fs', `${k + 1} / ${k + 1 + sp.left}`);
         await spinReels(sp.grid, heroesOf(sp));
@@ -375,9 +420,10 @@
     async function play(buy) {
       const bet = getBet();
       let r;
-      try { r = await api('/games/nvp/spin', { amount: bet / 100, side: curSide, buy }); }
+      try { r = await fetchSpin(bet, curSide, buy); }
       catch (e) { toast(e.message, 'err'); return null; }
       if (!alive) return null;
+      if (seq) sequence(seq.events.fromBase(r));
       showBalance(r.user.balance - r.payout);
       G.clearPop(stage);
       sticky = null;

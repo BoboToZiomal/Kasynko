@@ -1,0 +1,69 @@
+/* Drezdenko kontra Chybice – SEKWENCER, część 2: odtwarzanie kolejki zdarzeń na jednej osi czasu GSAP.
+   Każdy spin (bazowy albo darmowy) = jedna główna oś czasu (master) z etykietami faz („reels”, „wilds”, „battle”…).
+   Prezenter (2D albo 3D) dostarcza dla typów zdarzeń funkcje, które BUDUJĄ pod-osie czasu; tu tylko je składamy.
+   - turbo: master.timeScale(3) – wszystko ~3× szybciej (prezenter może też podać krótszą wersję, np. walki)
+   - pominięcie (tap/spacja): bieżąca faza skacze na koniec (stan końcowy, bez urwanych efektów),
+     przy wielkiej wygranej – od razu końcowa kwota */
+import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
+
+export const TURBO = 3;
+
+export class Player {
+  /**
+   * handlers: { [typ zdarzenia]: (ev, ctx) => gsap.core.Timeline | null }
+   * ctx: { turbo, reduced, index, events } – prezenter może na tej podstawie skrócić animację
+   */
+  constructor(handlers, { turbo = false, reduced = false, onPhase = null } = {}) {
+    this.handlers = handlers;
+    this.turbo = turbo;
+    this.reduced = reduced;
+    this.onPhase = onPhase;
+    this.master = null;
+    this.labels = [];
+  }
+  setTurbo(on) { this.turbo = !!on; if (this.master) this.master.timeScale(this.turbo ? TURBO : 1); }
+  /** Buduje oś czasu spinu z listy zdarzeń. Zwraca master (jeszcze wstrzymany). */
+  build(events) {
+    const master = gsap.timeline({ paused: true });
+    this.labels = [];
+    events.forEach((ev, i) => {
+      const h = this.handlers[ev.type];
+      const label = `${ev.type}#${i}`;
+      master.addLabel(label);
+      this.labels.push({ label, type: ev.type, time: master.duration() });
+      master.call(() => this.onPhase?.(ev, i));
+      const sub = h ? h(ev, { turbo: this.turbo, reduced: this.reduced, index: i, events }) : null;
+      if (sub) master.add(sub);
+    });
+    master.addLabel('end');
+    master.timeScale(this.turbo ? TURBO : 1);
+    return master;
+  }
+  /** Odtwarza zdarzenia; obietnica kończy się po ostatniej fazie (także po pominięciu). */
+  play(events) {
+    this.stop();
+    const master = (this.master = this.build(events));
+    return new Promise((res) => {
+      master.eventCallback('onComplete', () => { if (this.master === master) this.master = null; res(); });
+      master.play(0);
+    });
+  }
+  /** Nazwa fazy, która właśnie trwa. */
+  current() {
+    if (!this.master) return null;
+    const t = this.master.time();
+    let cur = null;
+    for (const l of this.labels) if (this.master.labels[l.label] <= t + 1e-6) cur = l;
+    return cur;
+  }
+  /** Pominięcie: skok na koniec bieżącej fazy. all = do końca całego spinu. */
+  skip(all = false) {
+    const m = this.master;
+    if (!m) return;
+    if (all) { m.progress(1); return; }
+    const t = m.time();
+    const next = this.labels.map((l) => m.labels[l.label]).find((lt) => lt > t + 1e-6);
+    m.seek(next ?? m.duration(), false);   // false = wywołaj po drodze .call() – stan końcowy fazy jest kompletny
+  }
+  stop() { if (this.master) { this.master.kill(); this.master = null; } }
+}

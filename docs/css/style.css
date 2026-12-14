@@ -2677,3 +2677,13 @@ html { background: var(--bg); }
   .r-dock-chips .chip-btn { width: 42px; height: 42px; font-size: 11px; }
   .r-dock #r-spin { width: 170px; }
 }
+
+/* Drezdenko kontra Chybice – panel trybu DEBUG (pojawia się tylko lokalnie z ?debug=1) */
+.nv-debug { position: fixed; right: 10px; bottom: 10px; z-index: 60; width: min(340px, calc(100vw - 20px)); background: rgba(18,14,14,.94); border: 1px dashed #e0b23a; border-radius: 10px; padding: 8px; display: grid; gap: 6px; font-size: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+.nv-debug.min { width: auto; }
+.nv-debug.min > :not(.nv-dbg-head) { display: none; }
+.nv-dbg-head { all: unset; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+@media (max-width: 960px) { .nv-debug { bottom: calc(70px + env(safe-area-inset-bottom)); } }
+.nv-dbg-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.nv-dbg-btns .btn { font-size: 11px; padding: 4px 7px; min-height: 0; }
+.nv-dbg-log { margin: 0; max-height: 180px; overflow: auto; background: rgba(0,0,0,.35); border-radius: 6px; padding: 6px; font: 11px/1.35 ui-monospace, monospace; white-space: pre-wrap; }
