@@ -2616,3 +2616,64 @@ html { background: var(--bg); }
 .pwa-hint .pwa-x svg { width: 16px; height: 16px; }
 @keyframes pwaIn { from { opacity: 0; transform: translateY(14px); } }
 @media (prefers-reduced-motion: reduce) { .pwa-hint { animation: none; } }
+
+/* ───────── rejestracja: podpowiedź pod hasłem, zgoda 18+ ───────── */
+.field-hint { margin: 6px 0 0; font-size: 12.5px; color: var(--dim); }
+.auth-terms { align-items: flex-start; margin: 2px 0 16px; font-weight: 500; font-size: 14px; color: var(--muted); line-height: 1.4; }
+.auth-terms input { flex: none; margin-top: 1px; accent-color: var(--gold); }
+.auth-terms a { color: var(--gold); text-decoration: underline; }
+/* tekst tylko dla czytników ekranu */
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* ───────── Ruletka: przyklejony pasek (żetony + łączna stawka + Zakręć) ─────────
+   Pasek jest ostatnim elementem widoku gry i ma position: sticky, więc trzyma się dołu ekranu,
+   ale nigdy nie zasłania końca planszy – po dojściu do końca gry wraca na swoje miejsce. */
+.r-shell { overflow: clip; }                      /* „hidden” zablokowałoby przyklejanie */
+.r-dock {
+  grid-column: 1 / -1; order: 3; position: sticky; bottom: 0; z-index: 8;
+  display: flex; align-items: center; gap: 14px; padding: 10px 16px;
+  background: rgba(28,16,21,.96); backdrop-filter: blur(8px);
+  border-top: 1px solid var(--line); box-shadow: 0 -8px 22px rgba(0,0,0,.4);
+}
+.r-dock-chips {
+  flex: 1; min-width: 0; display: flex; gap: 8px; padding: 6px 4px; overflow-x: auto;
+  scrollbar-width: none; scroll-snap-type: x proximity; overscroll-behavior-x: contain;
+}
+.r-dock-chips::-webkit-scrollbar { display: none; }
+.r-dock-chips .chip-btn { flex: none; scroll-snap-align: center; }
+.r-dock-total { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-weight: 800; font-size: 17px; white-space: nowrap; }
+.r-dock-total .muted { font-size: 12px; font-weight: 600; }
+.r-dock #r-spin { flex: none; width: 210px; margin: 0; }
+@media (max-width: 960px) {
+  /* nad dolnym menu telefonu/tabletu */
+  .r-dock { bottom: calc(60px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 600px) {
+  .r-dock {
+    display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; padding: 6px 10px 10px;
+    margin: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
+  }
+  .r-dock-chips { grid-column: 1 / -1; gap: 6px; padding: 6px 2px; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 18px), transparent); }
+  .r-dock-chips .chip-btn { width: 42px; height: 42px; font-size: 11px; border-width: 3px; }
+  .r-dock-chips .chip-btn.active { outline-width: 2px; }
+  .r-dock-total { align-items: flex-start; font-size: 15px; }
+  .r-dock #r-spin { width: auto; height: 48px; }
+}
+/* bez poziomego przewijania planszy: kolumny mogą się zwężać, a panel ruletki przechodzi pod scenę,
+   zanim zabraknie miejsca na stół (dwie kolumny dopiero od 1301 px) */
+.r-shell > * { min-width: 0; }
+@media (min-width: 601px) {
+  .board { min-width: 0; grid-template-columns: 54px repeat(12, minmax(32px, 1fr)) 54px; }
+  .r-shell .board-scroll { overflow-x: visible; }
+}
+@media (max-width: 1300px) {
+  .r-shell { grid-template-columns: minmax(0, 1fr); }
+  .r-shell .game-side { order: 2; }
+  .r-shell .game-stage { order: 1; }
+}
+@media (min-width: 601px) and (max-width: 1300px) {
+  .r-dock { gap: 10px; }
+  .r-dock-chips { gap: 6px; }
+  .r-dock-chips .chip-btn { width: 42px; height: 42px; font-size: 11px; }
+  .r-dock #r-spin { width: 170px; }
+}

@@ -711,19 +711,14 @@ const Games = (() => {
 
   route('roulette', (view) => {
     view.innerHTML = `
-      <div class="game-shell">
+      <div class="game-shell r-shell">
         <div class="game-side">
-          <div class="field" style="margin:0"><label>Wartość żetonu</label>
-            <div class="chips" id="chips">${CHIPS.map((c) => `<button class="chip-btn" data-v="${c.v}" style="--chip-c:${c.c}">${shortAmt(c.v)}</button>`).join('')}</div>
-          </div>
-          <div class="stat-pill"><span class="muted">Łączna stawka</span><span id="r-total">${amt(0)}</span></div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
             <button class="btn btn-sm" id="r-undo">Cofnij</button>
             <button class="btn btn-sm" id="r-double">2×</button>
             <button class="btn btn-sm" id="r-clear">Wyczyść</button>
           </div>
           <div id="r-presets"></div>
-          <button class="btn btn-green btn-lg btn-block" id="r-spin">${I.roulette}Zakręć</button>
           <div class="dim r-help">
             <b>Jak stawiać żetony:</b>
             <span>środek pola — numer <b>35:1</b></span>
@@ -745,6 +740,12 @@ const Games = (() => {
           </div>
           <div class="board-scroll"><div class="board" id="board">${boardHtml()}</div></div>
           <p class="board-hint dim"><span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span></p>
+        </div>
+        <!-- przyklejony pasek: wartość żetonu, łączna stawka i „Zakręć” zawsze pod ręką (komputer i telefon) -->
+        <div class="r-dock">
+          <div class="r-dock-chips" id="chips" role="group" aria-label="Wartość żetonu">${CHIPS.map((c) => `<button class="chip-btn" data-v="${c.v}" style="--chip-c:${c.c}" aria-label="Żeton ${shortAmt(c.v)} ŻK">${shortAmt(c.v)}</button>`).join('')}</div>
+          <div class="r-dock-total"><span class="muted">Łączna stawka</span><span id="r-total">${amt(0)}</span></div>
+          <button class="btn btn-green btn-lg" id="r-spin">${I.roulette}Zakręć</button>
         </div>
       </div>
       ${gameFooter('Ruletka europejska', 'roulette', ' (łączna stawka)')}`;
@@ -769,10 +770,13 @@ const Games = (() => {
     const historyStack = [];
 
     const drawChips = () => {
-      $$('#chips .chip-btn').forEach((b) => b.classList.toggle('active', +b.dataset.v === chip));
+      $$('#chips .chip-btn').forEach((b) => { const on = +b.dataset.v === chip; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
     };
     $$('#chips .chip-btn').forEach((b) => (b.onclick = () => { chip = +b.dataset.v; store.set('chip', chip); drawChips(); }));
     drawChips();
+    // wybrany żeton widoczny w przewijanym rzędzie (telefon)
+    $('#chips .chip-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    window.scrollTo(0, 0);
 
     const board = $('#board');
     const total = () => [...bets.values()].reduce((a, b) => a + b, 0);
@@ -879,11 +883,23 @@ const Games = (() => {
 
 
     const spinBtn = $('#r-spin');
+    /** Płynne przewinięcie do koła, jeśli nie widać go w całości (między górnym paskiem a paskiem z „Zakręć”). */
+    const showWheel = () => {
+      const st = $('.roulette-stage', view);
+      if (!st) return;
+      const r = st.getBoundingClientRect();
+      const top = ($('.topbar')?.offsetHeight || 0) + 8;
+      const bottom = $('.r-dock', view).getBoundingClientRect().top - 8;
+      if (r.top >= top - 1 && r.bottom <= bottom + 1) return;
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: Math.max(0, scrollY + r.top - top), behavior: reduce ? 'auto' : 'smooth' });
+    };
     spinBtn.onclick = async () => {
       if (spinning || !requireLogin()) return;
       if (!bets.size) return toast('Postaw żetony na stole', 'err');
       spinning = true;
       spinBtn.disabled = true;
+      showWheel();
       wheel.begin?.();
       clearWin();
       clearPop($('#r-stage'));
