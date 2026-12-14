@@ -4,7 +4,7 @@
 'use strict';
 
 const Roulette3D = (() => {
-  const VER = '106';                              // zwiększaj razem z ?v= w index.html
+  const VER = '107';                              // zwiększaj razem z ?v= w index.html
   let mod = null, ok = null, loaded = null;
   // dźwięki koła idą za przełącznikiem dźwięku na stronie (audio.js czyta window.Sound)
   if (typeof Sound !== 'undefined' && !window.Sound) window.Sound = Sound;

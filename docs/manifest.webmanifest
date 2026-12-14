@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Diabełskie Kasyno",
+  "short_name": "Kasyno",
+  "description": "Gry kasynowe na wirtualne żetony ze znajomymi.",
+  "lang": "pl",
+  "start_url": "/#/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1c1015",
+  "theme_color": "#1c1015",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -2585,3 +2585,34 @@ p { text-wrap: pretty; }
   .home-games { margin-top: 14px; }
   #random-game { display: none; }
 }
+
+/* ───────── aplikacja na telefonie (PWA, pełny ekran) ─────────
+   W zainstalowanej aplikacji na iPhonie treść wchodzi pod pasek stanu i wycięcie ekranu,
+   więc odsuwamy górny pasek, menu i wyskakujące okna o bezpieczny margines (w Safari = 0). */
+html { background: var(--bg); }
+.topbar { padding-top: env(safe-area-inset-top); }
+.sidebar { padding-top: calc(12px + env(safe-area-inset-top)); padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+.toasts { top: calc(76px + env(safe-area-inset-top)); }
+.nt-pop { top: calc(62px + env(safe-area-inset-top)); }
+.modal-back { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+@media (max-width: 960px) {
+  .main { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .mobile-nav { padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); }
+}
+.pwa-hint {
+  position: fixed; z-index: 90; left: 12px; right: 12px; bottom: calc(78px + env(safe-area-inset-bottom));
+  max-width: 460px; margin: 0 auto; display: flex; gap: 12px; align-items: flex-start;
+  padding: 12px 10px 12px 12px; border-radius: 16px; background: #24141c; border: 1px solid var(--line);
+  box-shadow: 0 10px 30px rgba(0,0,0,.5); color: var(--muted); font-size: 13px; line-height: 1.45;
+  animation: pwaIn .45s cubic-bezier(.22,1,.36,1);
+}
+.pwa-hint img { width: 44px; height: 44px; border-radius: 10px; flex: none; }
+.pwa-hint .pwa-txt { flex: 1; min-width: 0; }
+.pwa-hint .pwa-txt > b { display: block; color: #fff; font-size: 14px; margin-bottom: 2px; }
+.pwa-hint .pwa-txt b { color: #fff; }
+.pwa-hint .pwa-share { display: inline-block; width: 16px; height: 16px; vertical-align: -3px; color: #4ea1ff; }
+.pwa-hint .pwa-install { margin-top: 8px; }
+.pwa-hint .pwa-x { width: 32px; height: 32px; flex: none; margin: -4px -2px 0 0; }
+.pwa-hint .pwa-x svg { width: 16px; height: 16px; }
+@keyframes pwaIn { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { .pwa-hint { animation: none; } }
