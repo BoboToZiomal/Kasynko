@@ -1,0 +1,299 @@
+/* Drezdenko kontra Chybice – zawodnicy.
+   1) Model .glb (assets/nvp/mietek.glb, rysiek.glb) z klipami: idle, taunt, punch, hit, dodge, ko, victory, cheer.
+   2) Gdy pliku brak: postać zastępcza – chibi z gładkich brył (kapsuły tej samej grubości, bez kulek w stawach)
+      i proste animacje proceduralne o tych samych nazwach.
+   Oba rodzaje mają to samo API: play(nazwa, {fade, then, hold}) → czas klipu [s], update(dt), setDim(k), object.
+   Postać stoi stopami w (0,0,0), patrzy w +z, ma wysokość 1. */
+import * as THREE from '../../vendor/three/three.module.min.js';
+import { mergeGeometries } from '../../vendor/three/addons/BufferGeometryUtils.js';
+
+export const CLIPS = ['idle', 'taunt', 'punch', 'hit', 'dodge', 'ko', 'victory', 'cheer'];
+const LOOP = new Set(['idle']);
+
+// ───────── wygląd zawodników ─────────
+export const LOOKS = {
+  D: { name: 'Mietek', suit: '#2f8a4a', suit2: '#1f5e32', stripe: '#f2f2f2', pants: '#1f5e32', shoe: '#e8e8e8', hat: 'cap', hatCol: '#6b6f78', weapon: '#2f6fd6', stache: false, stubble: true, accent: '#9be27a' },
+  C: { name: 'Rysiek', suit: '#d9731f', suit2: '#8a4410', stripe: null, pants: '#5a3a20', shoe: '#3a2a1a', hat: 'ushanka', hatCol: '#7a5a3a', weapon: '#d4142e', stache: true, stubble: false, accent: '#ffb23d' },
+};
+
+const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0, ...o });
+/** Kapsuła wisząca z punktu obrotu w dół (górny środek zaokrąglenia = pivot). */
+function limb(r, len, mat) {
+  const g = new THREE.CapsuleGeometry(r, len, 6, 14);
+  g.translate(0, -len / 2, 0);
+  return new THREE.Mesh(g, mat);
+}
+function mesh(geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m;
+}
+/** Łączy statyczne dzieci grupy (bez podgrup) w jedną siatkę na materiał – mniej wywołań rysowania. */
+function bake(group) {
+  const kids = group.children.filter((c) => c.isMesh && !c.userData.keep);
+  const byMat = new Map();
+  for (const m of kids) {
+    m.updateMatrix();
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(m.matrix);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    if (!byMat.has(m.material)) byMat.set(m.material, []);
+    byMat.get(m.material).push(g);
+    group.remove(m);
+  }
+  for (const [mat, gs] of byMat) { const mm = new THREE.Mesh(mergeGeometries(gs, false), mat); mm.castShadow = true; group.add(mm); }
+}
+
+/** Buduje postać zastępczą. Zwraca { root, bones, materials }. */
+function buildChibi(look) {
+  const mats = {
+    skin: std('#f1b48c'), suit: std(look.suit), suit2: std(look.suit2), pants: std(look.pants), shoe: std(look.shoe, { roughness: 0.5 }),
+    hat: std(look.hatCol, { roughness: 0.9 }), dark: std('#1a1210', { roughness: 0.4 }), blush: std('#e0707a', { transparent: true, opacity: 0.55 }),
+    mouth: std('#7a2a1a'), weapon: std(look.weapon, { roughness: 0.5 }), white: std(look.stripe || '#f2f2f2'),
+    stache: std('#5a3a1a', { roughness: 0.95 }), stubble: std('#6a5a4a', { transparent: true, opacity: 0.45, roughness: 1 }),
+  };
+  const B = {};
+  const root = new THREE.Group();
+  const body = new THREE.Group(); root.add(body); B.body = body;            // przesunięcia/obroty całej postaci (skok, upadek)
+  const hips = new THREE.Group(); hips.position.y = 0.3; body.add(hips); B.hips = hips;
+  // nogi
+  for (const s of [-1, 1]) {
+    const leg = new THREE.Group(); leg.position.set(s * 0.068, 0, 0); hips.add(leg);
+    leg.add(limb(0.056, 0.1, mats.pants));
+    if (look.stripe) { const st = limb(0.012, 0.1, mats.white); st.position.x = s * 0.05; leg.add(st); }
+    bake(leg);
+    const knee = new THREE.Group(); knee.position.y = -0.12; leg.add(knee);
+    knee.add(limb(0.052, 0.08, mats.pants));
+    if (look.stripe) { const st = limb(0.012, 0.08, mats.white); st.position.x = s * 0.047; knee.add(st); }
+    knee.add(mesh(new THREE.SphereGeometry(1, 16, 10), mats.shoe, 0, -0.14, 0.03, 0.062, 0.04, 0.095));
+    bake(knee);
+    B[s < 0 ? 'legL' : 'legR'] = leg; B[s < 0 ? 'kneeL' : 'kneeR'] = knee;
+  }
+  // tułów (lathe: gruszka), obrót od bioder
+  const spine = new THREE.Group(); hips.add(spine); B.spine = spine;
+  const prof = [[0, -0.07], [0.105, -0.06], [0.135, -0.01], [0.148, 0.07], [0.143, 0.15], [0.125, 0.22], [0.08, 0.255], [0, 0.265]].map(([x, y]) => new THREE.Vector2(x, y));
+  const torso = mesh(new THREE.LatheGeometry(prof, 24), mats.suit, 0, 0, 0, 1, 1, 0.82);
+  spine.add(torso);
+  if (look.stripe) {   // dres: zamek i białe lampasy po bokach
+    spine.add(mesh(new THREE.BoxGeometry(0.012, 0.25, 0.01), mats.white, 0, 0.1, 0.118));
+    for (const s of [-1, 1]) spine.add(mesh(new THREE.BoxGeometry(0.014, 0.2, 0.06), mats.white, s * 0.142, 0.07, 0));
+  } else {             // kurtka: guziki i ciemniejsze kieszenie
+    for (const y of [0.18, 0.11, 0.04]) spine.add(mesh(new THREE.SphereGeometry(0.011, 8, 6), mats.dark, 0, y, 0.118));
+    for (const s of [-1, 1]) spine.add(mesh(new THREE.BoxGeometry(0.06, 0.045, 0.01), mats.suit2, s * 0.065, 0.02, 0.112));
+  }
+  spine.add(mesh(new THREE.CylinderGeometry(0.105, 0.14, 0.05, 20), mats.suit2, 0, -0.055, 0, 1, 1, 0.82));   // pasek / ściągacz
+  bake(spine);
+  // ręce: ramię i przedramię jako kapsuły tej samej grubości (płynne zgięcie, bez kulek)
+  for (const s of [-1, 1]) {
+    const sh = new THREE.Group(); sh.position.set(s * 0.125, 0.2, 0); spine.add(sh);
+    sh.add(limb(0.046, 0.085, mats.suit));
+    if (look.stripe) { const st = limb(0.011, 0.085, mats.white); st.position.x = s * 0.04; sh.add(st); }
+    bake(sh);
+    const el = new THREE.Group(); el.position.y = -0.125; sh.add(el);
+    el.add(limb(0.044, 0.07, mats.suit));
+    el.add(mesh(new THREE.CylinderGeometry(0.047, 0.047, 0.02, 14), mats.suit2, 0, -0.1, 0));     // mankiet
+    el.add(mesh(new THREE.SphereGeometry(1, 14, 10), mats.skin, 0, -0.135, 0.004, 0.05, 0.055, 0.048));
+    bake(el);
+    B[s < 0 ? 'armL' : 'armR'] = sh; B[s < 0 ? 'elbowL' : 'elbowR'] = el;
+  }
+  // klapek w prawej ręce
+  {
+    const sh = new THREE.Shape();
+    sh.moveTo(0, -0.07); sh.bezierCurveTo(0.045, -0.07, 0.05, 0.0, 0.04, 0.045); sh.bezierCurveTo(0.03, 0.08, -0.03, 0.08, -0.04, 0.045); sh.bezierCurveTo(-0.05, 0.0, -0.045, -0.07, 0, -0.07);
+    const sole = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2, curveSegments: 10 }), mats.weapon);
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.006, 6, 14, Math.PI), mats.white); strap.position.set(0, 0.02, 0.016);
+    const w = new THREE.Group(); w.add(sole, strap);
+    w.position.set(0, -0.16, 0.035); w.rotation.set(-0.4, 0, 0.25);
+    B.elbowR.add(w); B.weapon = w;
+  }
+  // głowa
+  const head = new THREE.Group(); head.position.y = 0.255; spine.add(head); B.head = head;
+  head.add(mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.05, 12), mats.skin, 0, 0.01, 0));
+  const hy = 0.165;
+  head.add(mesh(new THREE.SphereGeometry(0.168, 32, 24), mats.skin, 0, hy, 0, 1, 1.02, 0.96));
+  for (const s of [-1, 1]) {
+    head.add(mesh(new THREE.SphereGeometry(1, 12, 8), mats.skin, s * 0.163, hy - 0.005, -0.005, 0.03, 0.045, 0.025));   // uszy
+    head.add(mesh(new THREE.SphereGeometry(1, 12, 8), mats.dark, s * 0.056, hy + 0.012, 0.15, 0.019, 0.024, 0.012));   // oczy
+    const brow = mesh(new THREE.CapsuleGeometry(0.009, 0.042, 4, 8), mats.dark, s * 0.058, hy + 0.06, 0.148);
+    brow.rotation.z = Math.PI / 2 + s * 0.28; head.add(brow);                                                         // brwi „na groźnie”
+  }
+  head.add(mesh(new THREE.SphereGeometry(0.032, 14, 10), std('#e89a76'), 0, hy - 0.025, 0.163));                     // nos
+  const mouth = mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 14, Math.PI), mats.mouth, 0, hy - 0.085, 0.146);
+  mouth.rotation.z = Math.PI; head.add(mouth);                                                                       // nachmurzona mina
+  if (look.stubble) {
+    const st = mesh(new THREE.SphereGeometry(0.171, 24, 12, 0, Math.PI * 2, Math.PI * 0.6, Math.PI * 0.32), mats.stubble, 0, hy, 0.004, 1, 1.02, 0.96);
+    st.rotation.x = -0.35; head.add(st);
+    head.add(mesh(new THREE.CircleGeometry(0.026, 14), mats.blush, 0.1, hy - 0.025, 0.135));
+  }
+  if (look.stache) {
+    for (const s of [-1, 1]) {
+      const m = mesh(new THREE.CapsuleGeometry(0.014, 0.045, 4, 8), mats.stache, s * 0.028, hy - 0.058, 0.158);
+      m.rotation.z = Math.PI / 2 + s * 0.35; head.add(m);
+    }
+  }
+  if (look.hat === 'cap') {          // kaszkiet z daszkiem
+    head.add(mesh(new THREE.SphereGeometry(0.184, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.4), mats.hat, 0, hy + 0.035, -0.012, 1.06, 0.72, 1.1));
+    const brim = mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.016, 20, 1, false, -Math.PI / 2, Math.PI), mats.hat, 0, hy + 0.095, 0.125, 1, 1, 0.8);
+    brim.rotation.x = 0.18; head.add(brim);
+    const seam = mesh(new THREE.TorusGeometry(0.178, 0.007, 6, 32), mats.dark, 0, hy + 0.1, -0.012, 1.05, 1.1, 1);   // szew nad daszkiem
+    seam.rotation.x = Math.PI / 2; head.add(seam);
+  } else {                           // uszanka: korona i nauszniki
+    head.add(mesh(new THREE.SphereGeometry(0.19, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.45), mats.hat, 0, hy + 0.025, 0, 1.03, 0.95, 1.03));
+    const band = mesh(new THREE.TorusGeometry(0.168, 0.035, 10, 28), mats.hat, 0, hy + 0.06, 0, 1.02, 0.98, 1);
+    band.rotation.x = Math.PI / 2; head.add(band);
+    for (const s of [-1, 1]) {
+      const f = mesh(new THREE.CapsuleGeometry(0.05, 0.08, 6, 10), mats.hat, s * 0.17, hy - 0.04, -0.01, 0.6, 1, 1);
+      f.rotation.z = s * 0.12; head.add(f);
+    }
+  }
+  // tors i głowa: łączymy statyczne części (zostają osobne grupy kości)
+  bake(head);
+  root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return { root, B, mats };
+}
+
+// ───────── animacje proceduralne ─────────
+// Poza = kąty i przesunięcia. Wartości dodatnie: do przodu / w górę / na zewnątrz.
+const REST = { y: 0, fx: 0, lean: 0, side: 0, turn: 0, sp: 0.03, spz: 0, spy: 0, hx: 0, hy: 0, hz: 0,
+  lax: 0.05, laz: 0.16, le: 0.3, rax: 0.15, raz: 0.14, re: 0.45, llx: 0, llz: 0.03, lk: 0, rlx: 0, rlz: 0.03, rk: 0 };
+const KEYS = Object.keys(REST);
+const sm = (u) => u * u * (3 - 2 * u);
+const clamp01 = (u) => Math.max(0, Math.min(1, u));
+const W = (t, per) => Math.sin((t / per) * Math.PI * 2);
+function idle(t) {
+  const b = W(t, 3.4), s = W(t, 7.1);
+  return { ...REST, sp: 0.03 + 0.018 * b, y: 0.002 * b, hx: -0.025 * b, hy: 0.06 * W(t, 9.3), side: 0.012 * s,
+    laz: 0.16 + 0.025 * b, raz: 0.14 + 0.025 * b, le: 0.3 + 0.04 * b, re: 0.45 + 0.04 * b };
+}
+/** Klip z klatek kluczowych; brakujące wartości biorą się z idle (płynne wejście i zejście). */
+function keyed(dur, keys) {
+  return (t) => {
+    const base = idle(t);
+    let i = 0; while (i < keys.length - 2 && t > keys[i + 1][0]) i++;
+    const [t0, a] = keys[i], [t1, b] = keys[Math.min(i + 1, keys.length - 1)];
+    const u = t1 > t0 ? sm(clamp01((t - t0) / (t1 - t0))) : 1;
+    const out = {};
+    for (const k of KEYS) { const va = a[k] ?? base[k], vb = b[k] ?? base[k]; out[k] = va + (vb - va) * u; }
+    return out;
+  };
+}
+const GUARD = { laz: 0.25, lax: 0.9, le: 1.9, raz: 0.2, rax: 0.9, re: 1.9 };
+const CLIP_FN = {
+  idle: { dur: 3.4, fn: idle },
+  taunt: { dur: 1.9, fn: (t) => {
+    const k = sm(clamp01(t / 0.3)) * sm(clamp01((1.9 - t) / 0.35)), base = idle(t);
+    const p = { ...base, sp: -0.12, hz: 0.22, hx: -0.12, rax: 1.25, raz: 0.35, re: 1.1 + 0.55 * Math.max(0, Math.sin(t * 11)), laz: 0.75, lax: -0.2, le: 1.7, side: 0.05 };
+    const out = {}; for (const kk of KEYS) out[kk] = base[kk] + (p[kk] - base[kk]) * k; return out;
+  } },
+  punch: { dur: 0.8, fn: keyed(0.8, [[0, {}], [0.22, { ...GUARD, spy: -0.45, rax: 0.2, re: 2.0, fx: -0.03, sp: 0.05 }], [0.34, { ...GUARD, spy: 0.45, rax: 1.55, raz: 0.05, re: 0.05, fx: 0.2, sp: 0.28, llx: 0.35, rk: 0.25 }],
+    [0.48, { ...GUARD, spy: 0.4, rax: 1.5, raz: 0.05, re: 0.1, fx: 0.18, sp: 0.25, llx: 0.3, rk: 0.2 }], [0.8, {}]]) },
+  hit: { dur: 0.65, fn: keyed(0.65, [[0, {}], [0.08, { fx: -0.14, sp: -0.38, hx: -0.55, hz: 0.25, laz: 0.7, raz: 0.7, le: 0.5, re: 0.5, side: 0.1 }], [0.28, { fx: -0.16, sp: -0.2, hx: -0.25, laz: 0.4, raz: 0.4 }], [0.65, {}]]) },
+  dodge: { dur: 0.7, fn: keyed(0.7, [[0, {}], [0.16, { ...GUARD, side: -0.28, spz: 0.32, y: -0.07, lk: 0.7, rk: 0.7, llx: 0.35, rlx: 0.35, fx: -0.1, sp: 0.15 }], [0.42, { ...GUARD, side: -0.26, spz: 0.3, y: -0.07, lk: 0.7, rk: 0.7, llx: 0.35, rlx: 0.35, fx: -0.1, sp: 0.15 }], [0.7, {}]]) },
+  ko: { dur: 1.7, hold: true, fn: keyed(1.7, [[0, {}], [0.1, { fx: -0.12, sp: -0.4, hx: -0.6, laz: 0.8, raz: 0.8 }], [0.45, { fx: -0.14, lean: -0.3, sp: -0.25, hx: -0.4, laz: 1.4, raz: 1.3, le: 0.3, re: 0.3, lk: 0.3 }],
+    [0.95, { fx: -0.12, lean: -1.52, y: 0.12, sp: 0, hx: -0.15, hy: 0.4, laz: 2.3, raz: 2.1, le: 0.2, re: 0.25, llx: -0.05, rlx: 0.12, llz: 0.15, rlz: 0.1, lk: 0.1, rk: 0.25 }],
+    [1.1, { fx: -0.12, lean: -1.46, y: 0.135, hx: -0.2, hy: 0.4, laz: 2.25, raz: 2.05, le: 0.2, re: 0.25, llx: 0, rlx: 0.15, llz: 0.15, rlz: 0.1, lk: 0.1, rk: 0.3 }],
+    [1.7, { fx: -0.12, lean: -1.5, y: 0.125, hx: -0.15, hy: 0.45, laz: 2.3, raz: 2.1, le: 0.25, re: 0.3, llx: -0.05, rlx: 0.12, llz: 0.15, rlz: 0.1, lk: 0.1, rk: 0.25 }]]) },
+  victory: { dur: 1.9, fn: keyed(1.9, [[0, {}], [0.25, { y: -0.05, lk: 0.55, rk: 0.55, llx: 0.28, rlx: 0.28, sp: 0.22, laz: 0.5, raz: 0.5 }],
+    [0.45, { y: 0.26, laz: 2.6, raz: 2.6, le: 0.15, re: 0.15, sp: -0.15, hx: -0.28, lk: 0.2, rk: 0.4 }], [0.68, { y: 0, laz: 2.7, raz: 2.7, le: 0.2, re: 0.2, sp: -0.1, hx: -0.2 }],
+    [0.95, { laz: 2.5, raz: 2.75, le: 0.3, re: 1.2, sp: -0.08, hx: -0.15 }], [1.2, { laz: 2.6, raz: 2.7, le: 0.2, re: 0.2, sp: -0.1, hx: -0.2 }], [1.5, { laz: 2.6, raz: 2.6, le: 0.3, re: 0.3, hx: -0.15 }], [1.9, {}]]) },
+  cheer: { dur: 2.4, fn: (t) => {
+    const k = sm(clamp01(t / 0.25)) * sm(clamp01((2.4 - t) / 0.35)), base = idle(t);
+    const hop = Math.abs(Math.sin(t * Math.PI / 0.4));
+    const p = { ...base, y: 0.07 * hop, lk: 0.35 * (1 - hop), rk: 0.35 * (1 - hop), sp: -0.08, hx: -0.18,
+      laz: 2.35 + 0.35 * Math.sin(t * 7.8), raz: 2.35 + 0.35 * Math.sin(t * 7.8 + Math.PI), le: 0.5 + 0.3 * Math.sin(t * 7.8), re: 0.5 - 0.3 * Math.sin(t * 7.8) };
+    const out = {}; for (const kk of KEYS) out[kk] = base[kk] + (p[kk] - base[kk]) * k; return out;
+  } },
+};
+
+function applyPose(B, p) {
+  B.body.position.set(0, p.y, p.fx);
+  B.body.rotation.set(p.lean, p.turn, p.side);
+  B.spine.rotation.set(p.sp, p.spy, p.spz);
+  B.head.rotation.set(p.hx, p.hy, p.hz);
+  B.armL.rotation.set(-p.lax, 0, -p.laz); B.elbowL.rotation.set(-p.le, 0, 0);
+  B.armR.rotation.set(-p.rax, 0, p.raz); B.elbowR.rotation.set(-p.re, 0, 0);
+  B.legL.rotation.set(-p.llx, 0, -p.llz); B.kneeL.rotation.set(p.lk, 0, 0);
+  B.legR.rotation.set(-p.rlx, 0, p.rlz); B.kneeR.rotation.set(p.rk, 0, 0);
+}
+
+/** Wspólna część: przyciemnianie (zawodnik, za którym nie stoisz). */
+function dimmer(materials) {
+  const base = materials.map((m) => m.color.clone());
+  let cur = 1;
+  return (k) => { if (Math.abs(k - cur) < 1e-3) return; cur = k; materials.forEach((m, i) => m.color.copy(base[i]).multiplyScalar(k)); };
+}
+
+/** Postać zastępcza z animacjami proceduralnymi. */
+export function proceduralFighter(who) {
+  const { root, B, mats } = buildChibi(LOOKS[who]);
+  const object = new THREE.Group(); object.add(root);
+  let cur = { name: 'idle', t: 0, then: 'idle', hold: false }, from = null, fadeT = 0, fadeDur = 0, pose = idle(0);
+  const self = {
+    kind: 'proc', object, who,
+    has: (n) => !!CLIP_FN[n],
+    play(name, { fade = 0.18, then = 'idle', hold = false } = {}) {
+      const c = CLIP_FN[name] ? name : 'idle';
+      from = { ...pose }; fadeT = 0; fadeDur = fade;
+      cur = { name: c, t: 0, then, hold: hold || !!CLIP_FN[c].hold };
+      return CLIP_FN[c].dur;
+    },
+    get clip() { return cur.name; },
+    update(dt) {
+      const c = CLIP_FN[cur.name];
+      cur.t += dt;
+      if (!LOOP.has(cur.name) && cur.t >= c.dur && !cur.hold) { self.play(cur.then, { fade: 0.3 }); return self.update(0); }
+      const t = LOOP.has(cur.name) ? cur.t % c.dur : Math.min(cur.t, c.dur);
+      const target = c.fn(t);
+      if (from && fadeT < fadeDur) {
+        fadeT += dt; const u = sm(clamp01(fadeT / fadeDur));
+        for (const k of KEYS) pose[k] = from[k] + (target[k] - from[k]) * u;
+      } else { from = null; Object.assign(pose, target); }
+      applyPose(B, pose);
+    },
+    setDim: dimmer(Object.values(mats)),
+    dispose() { object.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); Object.values(mats).forEach((m) => m.dispose()); },
+  };
+  self.update(0);
+  return self;
+}
+
+/** Postać z pliku .glb. Rzuca błąd, gdy pliku nie ma albo nie ma w nim klipu idle. */
+export async function gltfFighter(who, url, onProgress) {
+  const { GLTFLoader } = await import('../../vendor/three/addons/GLTFLoader.js');
+  const gltf = await new GLTFLoader().loadAsync(url, (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); });
+  const model = gltf.scene;
+  const box = new THREE.Box3().setFromObject(model), h = box.max.y - box.min.y || 1;
+  model.scale.setScalar(1 / h);
+  model.position.set(-(box.min.x + box.max.x) / 2 / h, -box.min.y / h, -(box.min.z + box.max.z) / 2 / h);
+  const object = new THREE.Group(); object.add(model);
+  const mats = new Set();
+  model.traverse((o) => { if (o.isMesh) { o.castShadow = true; (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.color && mats.add(m)); } });
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = {};
+  for (const clip of gltf.animations) {
+    const n = clip.name.toLowerCase().split('|').pop().trim();
+    if (CLIPS.includes(n) && !actions[n]) actions[n] = mixer.clipAction(clip);
+  }
+  if (!actions.idle) throw new Error(`${url}: brak klipu „idle”`);
+  let cur = null, curName = 'idle', state = { then: 'idle', hold: false };
+  mixer.addEventListener('finished', (e) => { if (e.action === cur && !state.hold) self.play(state.then, { fade: 0.3 }); });
+  const self = {
+    kind: 'glb', object, who,
+    has: (n) => !!actions[n],
+    play(name, { fade = 0.18, then = 'idle', hold = false } = {}) {
+      const a = actions[name] || actions.idle, n = actions[name] ? name : 'idle';
+      const loop = LOOP.has(n);
+      a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); a.clampWhenFinished = !loop;
+      a.enabled = true; a.setEffectiveWeight(1);
+      if (cur && cur !== a) a.crossFadeFrom(cur, fade, false); else a.fadeIn(fade);
+      a.play();
+      cur = a; curName = n; state = { then, hold: hold || n === 'ko' };
+      return a.getClip().duration;
+    },
+    get clip() { return curName; },
+    update(dt) { mixer.update(dt); },
+    setDim: dimmer([...mats]),
+    dispose() { mixer.stopAllAction(); model.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); mats.forEach((m) => m.dispose()); },
+  };
+  self.play('idle', { fade: 0 });
+  return self;
+}

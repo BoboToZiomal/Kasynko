@@ -15,3 +15,34 @@ Matematyka gry jest wyłącznie w bazie (`kasyno.nv_spin`, `dk_nvp_spin`, `dk_sl
 - `docs/js/nvp3d/debug.js` – tryb DEBUG: sztuczne wyniki w kształcie odpowiedzi serwera (dziki bęben, walka, każdy próg wygranej, bonus, retrigger, max win). Działa tylko na `localhost`/`127.0.0.1` z `?debug=1`, np. `http://127.0.0.1:3400/?debug=1#/nvp`; na domenie produkcyjnej plik nie jest nawet pobierany.
 
 Testy: `node tests/nvp-sequencer.test.mjs`.
+
+### Scena 3D i własne modele postaci (.glb)
+
+Scena (`docs/js/nvp3d/scene.js`, `town.js`, `fighter.js`) działa bez żadnych plików – rysuje miasteczko i postacie zastępcze.
+Żeby podmienić postacie na własne modele:
+
+1. Wrzuć pliki do `docs/assets/nvp/`:
+   - `mietek.glb` – Mietek z Drezdenka (stoi z lewej),
+   - `rysiek.glb` – Rysiek z Chybic (stoi z prawej).
+2. W `docs/assets/nvp/models.json` ustaw `true` przy pliku, który dodajesz, np. `{ "mietek": true, "rysiek": true }`
+   (dzięki temu strona nie pyta o nieistniejące pliki i konsola zostaje czysta).
+
+Wymagania dla pliku `.glb` (glTF 2.0, binarny):
+
+| Klip (nazwa animacji) | Kiedy grany | Pętla |
+|---|---|---|
+| `idle` | spoczynek (wymagany) | tak |
+| `taunt` | wybór strony, wejście w bonus | nie |
+| `punch` | cios / rzut klapkiem | nie |
+| `hit` | oberwanie | nie |
+| `dodge` | unik | nie |
+| `ko` | nokaut – postać zostaje na ziemi, aż gra każe wstać | nie (ostatnia klatka trzymana) |
+| `victory` | wygrana walka, duża wygrana | nie |
+| `cheer` | kibicowanie przy wygranej | nie |
+
+- Nazwy klipów małymi literami; przedrostek eksportera typu `Armature|idle` jest w porządku.
+- Postać stoi stopami w punkcie (0, 0, 0), oś Y w górę, przodem do +Z (domyślne ustawienia eksportu glTF z Blendera).
+- Skala dowolna – wysokość jest dopasowywana automatycznie.
+- Model z kośćmi (skinning) i wypalonymi animacjami; tekstury osadzone w `.glb`; bez kompresji Draco/Meshopt.
+- Zalecane: do ~15 tys. trójkątów i ~2 MB na postać (telefony).
+- Brakujący klip (oprócz `idle`) zastępowany jest przez `idle`. Plik bez `idle` jest pomijany i zostaje postać zastępcza.

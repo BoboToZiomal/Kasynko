@@ -1,0 +1,267 @@
+/* Drezdenko kontra Chybice – scena 3D: miasteczko nocą, Mietek (Drezdenko) z lewej, Rysiek (Chybice) z prawej.
+   Postacie ustawiane są w miejscu ich „okienek” w układzie strony (anchors), więc scena pasuje do każdego ekranu:
+   na komputerze stoją po bokach bębnów, na telefonie w pasku nad bębnami.
+   Jedna pętla (gsap.ticker), pauza gdy karta ukryta albo scena poza ekranem, automatyczna jakość wg FPS. */
+import * as THREE from '../../vendor/three/three.module.min.js';
+import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
+import { buildTown } from './town.js';
+import { proceduralFighter, gltfFighter, LOOKS } from './fighter.js';
+import { QualityGovernor, LEVELS } from './quality.js';
+import * as TX from './textures.js';
+
+const WHO = { drezdenko: 'D', chybice: 'C' };
+const FOV = 30, NEAR_Z = 0.38;          // wybrany zawodnik stoi o NEAR_Z bliżej kamery
+const DIM = 0.72;                       // jasność zawodnika, za którym nie stoisz
+
+/**
+ * container – element, w którym leży płótno (arena gry); anchors() → { band, D, C, center } w pikselach względem containera:
+ *   band – prostokąt płótna, D/C – „okienka” zawodników (stopy na dolnej krawędzi), center – czy środek sceny jest odsłonięty.
+ */
+export async function createScene(container, { side = 'drezdenko', anchors, reduced = false, onProgress = () => {}, models = 'assets/nvp/' } = {}) {
+  onProgress(0.5, 'Budowanie sceny');
+  await TX.fontsReady();
+  const mobile = matchMedia('(pointer: coarse)').matches || innerWidth < 900;
+  const canvas = document.createElement('canvas');
+  canvas.className = 'nv3d-canvas';
+  canvas.setAttribute('aria-hidden', 'true');
+  container.prepend(canvas);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = TX.sky();
+  scene.fog = new THREE.FogExp2('#0d1130', 0.032);
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120);
+
+  // światła: niebo/ziemia, księżyc (cienie postaci), reflektor na wybranego zawodnika
+  scene.add(new THREE.HemisphereLight('#7b88d8', '#3a2418', 1.15));
+  const moon = new THREE.DirectionalLight('#a9bcff', 1.1);
+  moon.position.set(-3, 7, 5); moon.castShadow = true;
+  moon.shadow.mapSize.set(1024, 1024); moon.shadow.bias = -0.0015; moon.shadow.normalBias = 0.02;
+  const sc = moon.shadow.camera; sc.near = 1; sc.far = 20;
+  scene.add(moon, moon.target);
+  const fill = new THREE.DirectionalLight('#ffe6d0', 0.9);      // miękkie światło od strony widza – czytelne twarze
+  scene.add(fill, fill.target);
+  const spot = new THREE.SpotLight('#ffe2b8', 14, 7, 0.42, 0.65, 1.2);
+  scene.add(spot, spot.target);
+
+  const town = buildTown();
+  scene.add(town.root);
+
+  // zawodnicy: uchwyt (pozycja, obrót) + postać; pod spodem cień i podświetlenie wybranego
+  const glowT = TX.glow([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,.4)'], [1, 'rgba(255,255,255,0)']]);
+  const shadowT = TX.glow([[0, 'rgba(0,0,0,.75)'], [0.6, 'rgba(0,0,0,.3)'], [1, 'rgba(0,0,0,0)']]);
+  const F = {};
+  for (const who of ['D', 'C']) {
+    const holder = new THREE.Group();
+    const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.42), new THREE.MeshBasicMaterial({ map: shadowT, transparent: true, depthWrite: false }));
+    blob.rotation.x = -Math.PI / 2; blob.position.y = 0.004;
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.62), new THREE.MeshBasicMaterial({ map: glowT, color: LOOKS[who].accent, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.006;
+    holder.add(blob, ring);
+    const fighter = proceduralFighter(who);
+    holder.add(fighter.object);
+    scene.add(holder);
+    F[who] = { holder, ring, fighter, k: 0, X: 0 };
+  }
+
+  // ── jakość ──
+  let shadowsOn = null;
+  function applyQuality(s) {
+    renderer.setPixelRatio(s.pixelRatio);
+    if (shadowsOn !== s.shadows) {
+      shadowsOn = s.shadows;
+      renderer.shadowMap.enabled = s.shadows;
+      scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); });
+    }
+    if (W) renderer.setSize(W, H, false);
+  }
+  const gov = new QualityGovernor({ target: mobile ? 45 : 60, start: mobile ? 1 : 0, devicePixelRatio: Math.min(devicePixelRatio || 1, 2), onChange: applyQuality });
+
+  // ── układ: kamera i postacie dopasowane do okienek na stronie ──
+  let W = 0, H = 0;
+  const lay = { d: 6, cy: 0.8, tanH: Math.tan(THREE.MathUtils.degToRad(FOV / 2)) };
+  function layout() {
+    const a = anchors();
+    if (!a || a.band.w < 10 || a.band.h < 10) return;
+    const b = a.band;
+    Object.assign(canvas.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+    W = Math.round(b.w); H = Math.round(b.h);
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H;
+    const hpx = ((a.D.h + a.C.h) / 2) * 0.93;
+    lay.d = (H / hpx) / (2 * lay.tanH);                       // wysokość postaci (1) = wysokość okienka
+    const ndc = (r) => [((r.x + r.w / 2 - b.x) / W) * 2 - 1, 1 - ((r.y + r.h - b.y) / H) * 2];
+    const [xd, yd] = ndc(a.D), [xc, yc] = ndc(a.C);
+    lay.cy = -((yd + yc) / 2) * lay.d * lay.tanH;              // stopy na dolnej krawędzi okienek
+    const span = lay.d * lay.tanH * camera.aspect;
+    F.D.X = xd * span; F.C.X = xc * span;
+    lay.center = !!a.center;
+    const scr = (x, z) => x * (lay.d - z) / lay.d;             // ten sam punkt na ekranie na innej głębokości
+    town.layout({ L: F.D.X, R: F.C.X, scr, center: lay.center });
+    // cienie księżyca obejmują tylko okolice zawodników (ostrzejsze)
+    const cx = (F.D.X + F.C.X) / 2, hw = Math.abs(F.C.X - F.D.X) / 2 + 1.2;
+    moon.target.position.set(cx, 0, 0); moon.position.set(cx - 3, 7, 5);
+    Object.assign(sc, { left: -hw, right: hw, top: 2.2, bottom: -1.5 }); sc.updateProjectionMatrix();
+    placeFighters();
+    placeCamera(0);
+    if (!ticking) render();
+  }
+  function placeFighters() {
+    for (const who of ['D', 'C']) {
+      const f = F[who], z = NEAR_Z * f.k;
+      f.holder.position.set(f.X * (lay.d - z) / lay.d, 0, z);
+      f.holder.rotation.y = (who === 'D' ? 1 : -1) * 0.42;
+      f.ring.material.opacity = 0.5 * f.k;
+      f.fighter.setDim(DIM + (1 - DIM) * f.k);
+    }
+    const c = F[WHO[cur]].holder.position;
+    spot.position.set(c.x * 0.6, 2.6, c.z + 2.2); spot.target.position.set(c.x, 0.5, c.z);
+  }
+  // spokojny ruch kamery w spoczynku + delikatna paralaksa za kursorem (komputer)
+  const sway = { px: 0, py: 0, tx: 0, ty: 0 };
+  function placeCamera(t) {
+    let x = 0, y = 0;
+    if (!reduced) {
+      x = (Math.sin(t * 0.37) * 0.6 + Math.sin(t * 0.23 + 1) * 0.4) * 0.011 * lay.d;
+      y = Math.sin(t * 0.29 + 2) * 0.005 * lay.d;
+      sway.px += (sway.tx - sway.px) * 0.04; sway.py += (sway.ty - sway.py) * 0.04;
+      x += sway.px * 0.02 * lay.d; y += sway.py * 0.01 * lay.d;
+    }
+    camera.position.set(x, lay.cy + y, lay.d);
+    fill.position.set(x, lay.cy + 1.5, lay.d); fill.target.position.set(0, 0.5, 0);
+    camera.lookAt(x * 0.25, lay.cy + y * 0.25, 0);
+    camera.updateProjectionMatrix();
+  }
+  const onPointer = (e) => {
+    const r = container.getBoundingClientRect();
+    sway.tx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
+    sway.ty = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
+  };
+  if (!mobile && !reduced) container.addEventListener('pointermove', onPointer);
+
+  // ── strona: wybrany zawodnik wychodzi do przodu i jest podświetlony ──
+  let cur = side;
+  F[WHO[cur]].k = 1;
+  function setSide(s, animate = true) {
+    if (!WHO[s]) return;
+    cur = s;
+    for (const who of ['D', 'C']) {
+      const k = WHO[s] === who ? 1 : 0;
+      gsap.killTweensOf(F[who]);
+      if (animate && !reduced) gsap.to(F[who], { k, duration: 0.7, ease: 'power2.inOut', onUpdate: placeFighters });
+      else { F[who].k = k; placeFighters(); }
+    }
+    if (animate) act(s, 'taunt');
+    if (!ticking) render();
+  }
+
+  // ── animacje postaci ──
+  const timers = new Set();
+  const later = (s, fn) => { const id = setTimeout(() => { timers.delete(id); fn(); }, s * 1000); timers.add(id); };
+  function act(s, clip, opts) { const f = F[WHO[s] || s]; return f ? f.fighter.play(clip, opts) : 0; }
+  function react(kind, data = {}) {
+    const mine = cur, other = cur === 'drezdenko' ? 'chybice' : 'drezdenko';
+    if (kind === 'win') act(mine, 'cheer');
+    else if (kind === 'bigwin') act(mine, 'victory', { then: 'cheer' });
+    else if (kind === 'bonus') { act(mine, 'taunt'); later(0.25, () => act(other, 'taunt')); }
+    else if (kind === 'battle') {
+      const w = data.winner === 'D' ? 'drezdenko' : 'chybice', l = w === 'drezdenko' ? 'chybice' : 'drezdenko';
+      act(w, 'victory'); act(l, 'ko'); later(2.4, () => act(l, 'idle', { fade: 0.6 }));
+    }
+  }
+
+  // ── pętla ──
+  let disposed = false, ticking = false, visible = document.visibilityState !== 'hidden', onScreen = true, last = 0, clock = 0;
+  const fps = { frames: 0, acc: 0, value: 0, min: Infinity };
+  function render() { renderer.render(scene, camera); }
+  function tick() {
+    if (disposed) return;
+    const now = performance.now();
+    const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60;
+    last = now; clock += dt;
+    gov.tick(dt);
+    fps.frames++; fps.acc += dt;
+    if (fps.acc >= 1) { fps.value = fps.frames / fps.acc; fps.min = Math.min(fps.min, fps.value); fps.frames = 0; fps.acc = 0; }
+    F.D.fighter.update(dt); F.C.fighter.update(dt);
+    placeCamera(clock);
+    render();
+  }
+  function schedule() {
+    const on = visible && onScreen && !disposed;
+    if (on && !ticking) { ticking = true; last = 0; gsap.ticker.add(tick); }
+    if (!on && ticking) { ticking = false; gsap.ticker.remove(tick); }
+  }
+  const onVis = () => { visible = document.visibilityState !== 'hidden'; schedule(); };
+  document.addEventListener('visibilitychange', onVis);
+  const io = new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; schedule(); }, { threshold: 0.01 });
+  io.observe(container);
+  const ro = new ResizeObserver(() => layout());
+  ro.observe(container);
+  (anchors.observe || []).forEach((el) => el && ro.observe(el));
+
+  applyQuality(gov.settings);
+  layout();
+  setSide(side, false);
+  F.D.fighter.update(0); F.C.fighter.update(0);
+  render();
+  requestAnimationFrame(() => canvas.classList.add('on'));
+  schedule();
+  onProgress(0.8, 'Zawodnicy');
+
+  // ── modele .glb (opcjonalne): lista w assets/nvp/models.json, np. {"mietek": true, "rysiek": true} ──
+  const loaded = (async () => {
+    let list = {};
+    try {
+      const res = await fetch(new URL(`${models}models.json`, document.baseURI), { cache: 'no-cache' });
+      if (res.ok) list = await res.json();
+    } catch { /* brak listy = postacie zastępcze */ }
+    const files = { D: list.mietek && 'mietek.glb', C: list.rysiek && 'rysiek.glb' };
+    const todo = Object.entries(files).filter(([, f]) => f);
+    let done = 0;
+    await Promise.all(todo.map(async ([who, file]) => {
+      try {
+        const g = await gltfFighter(who, new URL(models + file, document.baseURI).href, (p) => onProgress(0.8 + 0.2 * ((done + p) / todo.length), 'Modele postaci'));
+        if (disposed) { g.dispose(); return; }
+        const f = F[who];
+        f.holder.remove(f.fighter.object); f.fighter.dispose();
+        f.fighter = g; f.holder.add(g.object);
+        placeFighters();
+      } catch (e) { console.warn('nvp3d: model', file, e.message); }
+      done++;
+    }));
+    onProgress(1, 'Gotowe');
+  })();
+
+  return {
+    canvas, loaded,
+    setSide, act, react, relayout: layout,
+    get side() { return cur; },
+    /** Do testów i pomiarów. */
+    stats() {
+      const i = renderer.info.render;
+      return { fps: Math.round(fps.value), minFps: fps.min === Infinity ? null : Math.round(fps.min), quality: LEVELS[gov.level].id, pixelRatio: renderer.getPixelRatio(), calls: i.calls, triangles: i.triangles,
+        fighters: { D: F.D.fighter.kind, C: F.C.fighter.kind }, clips: { D: F.D.fighter.clip, C: F.C.fighter.clip }, ticking };
+    },
+    _debug: { THREE, scene, camera, renderer, F, gov, town, lay },
+    dispose() {
+      disposed = true; schedule();
+      timers.forEach(clearTimeout);
+      gsap.killTweensOf([F.D, F.C]);
+      io.disconnect(); ro.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
+      container.removeEventListener('pointermove', onPointer);
+      F.D.fighter.dispose(); F.C.fighter.dispose();
+      scene.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+        for (const m of ms) { for (const k in m) if (m[k] && m[k].isTexture) m[k].dispose(); m.dispose(); }
+      });
+      scene.background?.dispose?.();
+      renderer.dispose(); renderer.forceContextLoss();
+      canvas.remove();
+    },
+  };
+}

@@ -191,8 +191,50 @@
     const updBuy = () => { $('#nv-buycost').textContent = `· ${fmt(getBet() * 100)} ŻK`; };
     $('#nv-bet').addEventListener('input', updBuy); $$('.ig-btn', view).forEach((b) => b.addEventListener('click', updBuy)); updBuy();
 
+    // ── scena 3D (three.js): miasteczko i zawodnicy. Bez WebGL2 albo przy błędzie zostaje wersja 2D. ──
+    let s3d = null;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    /** Okienka zawodników na stronie (scena stawia w nich postacie 3D): od góry okienka do napisu z imieniem. */
+    function anchors() {
+      const a = arena.getBoundingClientRect();
+      const hero = (s) => {
+        const r = $(`#nv-h-${s}`).getBoundingClientRect(), n = $(`#nv-h-${s} .nv-name`).getBoundingClientRect();
+        return { x: r.left - a.left, y: r.top - a.top, w: r.width, h: Math.max(20, n.top - r.top) };
+      };
+      const D = hero('drezdenko'), C = hero('chybice');
+      const narrow = matchMedia('(max-width: 900px)').matches;   // telefon: scena w pasku nad bębnami
+      const band = narrow ? { x: 0, y: 0, w: a.width, h: Math.min(a.height, Math.max(D.y + D.h, C.y + C.h) + 34) } : { x: 0, y: 0, w: a.width, h: a.height };
+      return { band, D, C, center: narrow };
+    }
+    anchors.observe = [$('#nv-h-drezdenko'), $('#nv-h-chybice')];
+    function mount3d() {
+      if (typeof NvP3D === 'undefined' || !NvP3D.supported()) return;
+      stage.classList.add('s3d');
+      const bar = document.createElement('div');
+      bar.className = 'nv3d-load';
+      bar.innerHTML = '<span>Ładowanie sceny</span><i><b></b></i>';
+      arena.appendChild(bar);
+      const prog = (p, label) => {
+        $('b', bar).style.width = `${Math.round(p * 100)}%`;
+        if (label) $('span', bar).textContent = label;
+        if (p >= 1) { bar.classList.add('done'); setTimeout(() => bar.remove(), 600); }
+      };
+      prog(0.1, 'Ładowanie sceny');
+      NvP3D.loadScene()
+        .then((m) => { if (!alive) return null; prog(0.4); return m.createScene(arena, { side: curSide, anchors, reduced: reducedMotion, onProgress: prog }); })
+        .then((sc) => {
+          if (!sc) return;
+          if (!alive) { sc.dispose(); return; }
+          s3d = sc; stage.classList.add('s3d-on');
+          if (NvP3D.debugAllowed()) window.__nvp3d = sc;
+          onLeave(() => { sc.dispose(); if (window.__nvp3d === sc) window.__nvp3d = null; });
+        })
+        .catch((e) => { console.warn('nvp3d:', e); stage.classList.remove('s3d', 's3d-on'); bar.remove(); });
+    }
+
     function setSide(s) {
       curSide = s; G.store.set('nvp.side', s);
+      s3d?.setSide(s);
       $$('.nv-side', view).forEach((b) => b.classList.toggle('active', b.dataset.s === s));
       $('#nv-h-drezdenko').classList.toggle('dim', s !== 'drezdenko'); $('#nv-h-chybice').classList.toggle('dim', s !== 'chybice');
       stage.dataset.side = s;
@@ -249,6 +291,7 @@
     /** Rzut klapkiem od zawodnika strony `from` w element `target` (domyślnie w przeciwnika). */
     async function throwAt(from, target) {
       const h = $(`#nv-h-${from}`), o = target || $(`#nv-h-${OTHER[from]}`);
+      s3d?.act(from, 'punch');
       h.classList.remove('strike'); void h.offsetWidth; h.classList.add('strike');
       const a = arena.getBoundingClientRect(), hr = h.getBoundingClientRect(), orr = o.getBoundingClientRect();
       const shot = document.createElement('div');
@@ -266,6 +309,7 @@
       Sound.play('click');
       await wait(470);
       shot.outerHTML = '';
+      if (!target) s3d?.act(OTHER[from], 'hit');
       o.classList.remove('hit'); void o.offsetWidth; o.classList.add('hit');
     }
     /** WALKA MNOŻNIKÓW: zwycięzca zabiera mnożniki przegranych bębnów. */
@@ -307,6 +351,7 @@
         await wait(380);
       }
       wEl.classList.add('champ');
+      s3d?.react('battle', { winner: b.winner });
       banner.innerHTML = `${win === 'drezdenko' ? 'Mietek' : 'Rysiek'} wygrywa – <b>×${b.total}</b>!`;
       Sound.play(win === curSide ? 'win' : 'push');
       await wait(1200);
@@ -348,6 +393,7 @@
       setUser(r.user);
       const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 100× stawki)
       const title = bigTitle(paidX);
+      if (r.payout > r.cost) s3d?.react(title ? 'bigwin' : 'win');
       if (title) {
         Sound.play('bigwin');
         overlay(`<div class="zl-ov-t">${title}</div><div class="zl-ov-amt">${coin()}${fmt(r.payout)} ŻK</div><small>${String(Math.round(paidX * 100) / 100).replace('.', ',')}× ${r.buy ? 'ceny bonusu' : 'stawki'}${r.capped ? ' – maksymalna wygrana!' : ''}</small>`, 'big');
@@ -377,6 +423,7 @@
     /** st: bet, buy, fsStart, step, last; strona z bieżącego wyboru (przy wznowieniu z serwera). */
     async function playFree(st, resumed) {
       if (st.side && st.side !== curSide) setSide(st.side);
+      s3d?.react('bonus');
       Sound.play('bigwin');
       overlay(resumed
         ? '<div class="zl-ov-t">BITKA TRWA</div><div>Wracamy do przerwanego bonusu</div>'
@@ -490,6 +537,7 @@
     };
     setSide(curSide);
     setBtns();
+    mount3d();
     // przerwany bonus (odświeżenie strony, inne urządzenie) – wracamy do niego
     if (state.user) {
       busy = true; setBtns();

@@ -5,7 +5,7 @@
 'use strict';
 
 const NvP3D = (() => {
-  const VER = '109';                              // zwiększaj razem z ?v= w index.html
+  const VER = '110';                              // zwiększaj razem z ?v= w index.html
   let seq = null, dbg = null;
   const url = (f) => new URL(`js/nvp3d/${f}?v=${VER}`, document.baseURI).href;
   const once = (get, set, f) => get() || set(import(url(f)).catch((e) => { set(null); throw e; }));
@@ -15,9 +15,24 @@ const NvP3D = (() => {
     const q = new URLSearchParams(location.search || (location.hash.split('?')[1] || ''));
     return q.get('debug') === '1';
   }
+  let ok = null, scn = null;
+  /** Czy przeglądarka udźwignie scenę 3D (WebGL2). Sprawdzane raz; bez tego gra zostaje przy wersji 2D. */
+  function supported() {
+    if (ok !== null) return ok;
+    ok = false;
+    try {
+      if (typeof IntersectionObserver === 'undefined' || typeof ResizeObserver === 'undefined') return ok;
+      const gl = document.createElement('canvas').getContext('webgl2');
+      if (gl) { ok = true; gl.getExtension('WEBGL_lose_context')?.loseContext(); }
+    } catch { ok = false; }
+    return ok;
+  }
   return {
     VER,
+    supported,
     debugAllowed,
+    /** Scena 3D (three.js): { createScene } */
+    loadScene: () => once(() => scn, (v) => (scn = v), 'scene.js'),
     /** Sekwencer: { events, player, quality } */
     loadSequencer: () => once(() => seq, (v) => (seq = v), 'main.js'),
     /** Moduł trybu DEBUG – odmawia poza localhost. */

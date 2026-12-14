@@ -2687,3 +2687,24 @@ html { background: var(--bg); }
 .nv-dbg-btns { display: flex; flex-wrap: wrap; gap: 4px; }
 .nv-dbg-btns .btn { font-size: 11px; padding: 4px 7px; min-height: 0; }
 .nv-dbg-log { margin: 0; max-height: 180px; overflow: auto; background: rgba(0,0,0,.35); border-radius: 6px; padding: 6px; font: 11px/1.35 ui-monospace, monospace; white-space: pre-wrap; }
+
+/* Drezdenko kontra Chybice – scena 3D (płótno pod bębnami; postacie w okienkach .nv-hero) */
+.nv-stage.s3d { background: #0b0d1e; }
+.nv3d-canvas { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .6s ease;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.nv3d-canvas.on { opacity: 1; }
+.s3d .nv-board, .s3d .nv-hero { position: relative; z-index: 1; }
+.s3d-on .nv-hero .nv-hsvg { visibility: hidden; }
+.s3d-on .nv-hero.dim { opacity: 1; filter: none; }
+.s3d-on .nv-hero.dim .nv-name { opacity: .55; }
+.s3d-on .nv-hero.strike, .s3d-on .nv-hero.hit { animation: none; }
+.s3d .nv-name { text-shadow: 0 2px 6px rgba(0,0,0,.8); }
+.nv3d-load { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 2; width: min(220px, 60%); display: grid; gap: 4px; text-align: center;
+  font-size: 11px; color: var(--muted); pointer-events: none; transition: opacity .4s; }
+.nv3d-load i { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+.nv3d-load b { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #9be27a, #ffb23d); transition: width .3s; }
+.nv3d-load.done { opacity: 0; }
+@media (max-width: 900px) {
+  .s3d .nv-hero { flex-direction: column; justify-content: flex-end; height: clamp(170px, 46vw, 240px); }
+  .s3d-on .nv-hero .nv-hsvg { display: none; }
+}
