@@ -132,6 +132,7 @@ const App = (() => {
     [/^\/me$/, () => ['dk_me', {}]],
     [/^\/me\/password$/, (m, b) => ['dk_change_password', { p_old: b.oldPassword, p_new: b.newPassword }]],
     [/^\/bonus\/(hourly|daily|weekly|monthly)$/, (m) => ['dk_claim_bonus', { p_kind: m[1] }]],
+    [/^\/rakeback$/, (m, b) => (b === undefined ? ['dk_rakeback', {}] : ['dk_rakeback_claim', {}])],
     [/^\/codes\/redeem$/, (m, b) => ['dk_redeem_code', { p_code: b.code }]],
     [/^\/admin\/codes$/, (m, b) => (b === undefined ? ['dk_admin_codes', {}] : ['dk_admin_code_save', {
       p_code: b.code, p_amount: b.amount, p_max_uses: b.maxUses ?? null, p_expires_at: b.expiresAt ?? null, p_active: b.active ?? true, p_note: b.note ?? null, p_hidden_spot: b.hiddenSpot ?? null }])],
@@ -256,7 +257,7 @@ const App = (() => {
   // Odczyty można bezpiecznie powtórzyć po chwilowym błędzie sieci lub serwera.
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
-  const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_bac_state', 'dk_bac_shoe', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
+  const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_rakeback', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_bac_state', 'dk_bac_shoe', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
     'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_spin_state', 'dk_rpreset_list', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_nick_marks', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1332,6 +1333,50 @@ const App = (() => {
       </div></div>`;
   }
 
+  // ───────────────────────── rakeback (co tydzień) ─────────────────────────
+  const pctTxt = (p) => String(Number(p)).replace('.', ',');
+  const dayMonth = (ts) => new Date(ts).toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' });
+  /** Karta rakebacku: zwrot procentu obrotu z zeszłego tygodnia (serwer liczy kwotę i pilnuje jednego odbioru). */
+  async function rakebackCard(host, rb = null) {
+    if (!host) return;
+    const c = state.config, u = state.user, pct = pctTxt(c.rakebackPct);
+    const icon = coin().replace(/^<svg[^>]*>/, '').replace(/<[/]svg>$/, '');
+    const shell = (body) => `<div class="promo-card" style="background:radial-gradient(circle at 85% 30%, rgba(255,122,61,.3), transparent 45%), linear-gradient(120deg, #4a1408, #170a0b)">
+        <div style="flex:1;min-width:220px"><div class="tag">#RAKEBACK CO TYDZIEŃ</div>${body}</div>
+        <svg class="big-coin" viewBox="0 0 24 24">${icon}</svg></div>`;
+    const about = `Co tydzień oddajemy ${pct}% Twojego obrotu (suma stawek we wszystkich grach) z poprzedniego tygodnia – bez względu na to, czy wygrywasz, czy przegrywasz. Tydzień liczymy od poniedziałku do niedzieli, a rakeback odbierasz przez cały następny tydzień.`;
+    if (!u) {
+      host.innerHTML = shell(`<h3>${pct}% obrotu z powrotem</h3><p class="muted" style="margin:0 0 16px">${about}</p>
+        <button class="btn btn-white" data-login style="border-radius:999px">Zaloguj się, aby odebrać</button>`);
+      $('[data-login]', host).onclick = () => authModal('login');
+      return;
+    }
+    try { rb ||= await api('/rakeback'); } catch { host.innerHTML = ''; return; }
+    if (!host.isConnected) return;
+    const L = rb.last, C = rb.current;
+    const can = !L.claimedAt && L.amount >= 100 && u.approved !== false;
+    const head = L.claimedAt ? `Odebrano ${fmt(L.amount)} ŻK` : L.amount >= 100 ? `${fmt(L.amount)} ŻK do odebrania` : `${pct}% obrotu z powrotem`;
+    const lastLine = L.claimedAt ? `Rakeback za tydzień od ${dayMonth(L.weekStart)} odebrany. Kolejny w poniedziałek ${dayMonth(C.endsAt)}.`
+      : L.amount >= 100 ? `Za tydzień od ${dayMonth(L.weekStart)}: obrót ${fmt(L.wagered)} ŻK × ${pctTxt(L.pct)}%. Odbierz do niedzieli – potem przepada.`
+      : `W zeszłym tygodniu obrót ${fmt(L.wagered)} ŻK – za mało na rakeback (min. 1 ŻK).`;
+    host.innerHTML = shell(`<h3>${head}</h3>
+      <p class="muted" style="margin:0 0 8px">${lastLine}</p>
+      <p class="muted" style="margin:0 0 16px">W tym tygodniu: obrót <b>${fmt(C.wagered)} ŻK</b> → rakeback <b>${fmt(C.amount)} ŻK</b> (do odebrania od poniedziałku ${dayMonth(C.endsAt)}).</p>
+      <button class="btn btn-green btn-lg" data-rb ${can ? '' : 'disabled'}>${I.gift}${can ? 'Odbierz rakeback' : L.claimedAt ? 'Odebrano' : 'Brak rakebacku'}</button>
+      <details class="dim" style="font-size:13px;margin-top:12px"><summary>Jak to działa?</summary>${about} Procent jest zawsze mniejszy niż przewaga kasyna w każdej grze, więc rakeback zmniejsza straty, ale nie da się na nim zarobić.</details>`);
+    const btn = $('[data-rb]', host);
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        const r = await api('/rakeback', {});
+        setUser(r.user);
+        Sound.play('bonus');
+        toast(`Rakeback: +${fmt(r.amount)} ŻK`, 'ok');
+        rakebackCard(host, r.rakeback);
+      } catch (ex) { toast(ex.message, 'err'); btn.disabled = false; }
+    };
+  }
+
   // ───────────────────────── promocje / VIP ─────────────────────────
   function promotionsView(view) {
     const u = state.user;
@@ -1360,6 +1405,7 @@ const App = (() => {
         ${card('hourly', '#BONUS GODZINNY', 'Co godzinę darmowe żetony – ta sama kwota dla każdego gracza.', 'background:radial-gradient(circle at 85% 30%, rgba(255,122,61,.32), transparent 45%), linear-gradient(120deg, #5a1a10, #1c0b0c)')}
         ${card('daily', '#BONUS DZIENNY', 'Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.', '')}
         ${card('weekly', '#BONUS TYGODNIOWY', 'Raz w tygodniu większa porcja żetonów.', 'background:radial-gradient(circle at 85% 30%, rgba(224,38,63,.35), transparent 45%), linear-gradient(120deg, #5a0f22, #1a0810)')}
+        ${Number(c.rakebackPct || 0) > 0 ? '<div id="rb-card"></div>' : ''}
         ${card('monthly', '#BONUS MIESIĘCZNY', 'Największy bonus – raz w miesiącu.', 'background:radial-gradient(circle at 85% 30%, rgba(246,197,68,.35), transparent 45%), linear-gradient(120deg, #6b1530, #1e0a20)')}
         ${window.Ads?.promoCard() || ''}
       </div>
@@ -1370,6 +1416,7 @@ const App = (() => {
       </div>`;
     $$('[data-login]', view).forEach((b) => b.addEventListener('click', () => authModal('login')));
     $$('[data-bonus]', view).forEach((b) => b.addEventListener('click', () => claimBonus(b.dataset.bonus)));
+    rakebackCard($('#rb-card', view));
     wireCodeForm(view, 'p-code');
     window.Ads?.bindReward(view, () => { if (location.hash === '#/promotions') promotionsView(view); });
     window.Ads?.fill(view);
