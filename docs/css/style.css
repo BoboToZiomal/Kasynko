@@ -2324,6 +2324,10 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .w3-reveal.on .w3-lbl { animation: w3Lbl .5s ease .3s both; }
 @keyframes w3Pop { from { transform: scale(.2) rotate(-200deg); opacity: 0; } }
 @keyframes w3Lbl { from { transform: translateY(10px); opacity: 0; } }
+/* GSAP przejmuje: wskok znaczka, puls pola, wejście historii (docs/js/r3d-loader.js, ANIM_CONFIG) */
+.board.gs .rc.win { animation: none; }
+.w3-reveal.gs .w3-num, .w3-reveal.gs .w3-lbl { animation: none; }
+#r-spin { transform-origin: 50% 50%; }
 @media (max-width: 640px) {
   .lr-wheelview { height: 250px; margin: 4px 0 8px; }
   .w3-num { width: 72px; height: 72px; font-size: 38px; }
@@ -2566,6 +2570,7 @@ body { background: radial-gradient(1200px 500px at 60% -120px, rgba(184,22,47,.1
 p { text-wrap: pretty; }
 .tile-meta:empty { display: none; }
 .recent-results:empty { display: none; }
+.recent-results.keep:empty { display: flex; }   /* ruletka: miejsce na historię od początku – pierwszy wynik nie przesuwa koła */
 #cr-recent span.w { background: rgba(242,182,50,.16); color: #ffd257; }
 .guest-note .gn-short { display: none; }
 @media (max-width: 480px) {

@@ -16,13 +16,18 @@
    3. Od tej chwili obraz i fizyka zgadzają się co do milimetra, a pod kulką ląduje numer celu. */
 import * as THREE from '../../vendor/three/three.module.min.js';
 import * as F from './physics.js';
-import { CONFIG, WHEEL, colorOf } from './config.js';
+import { CONFIG, ANIM_CONFIG as A, WHEEL, colorOf } from './config.js';
+import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
 import { buildScene, W, numAt, indexOf } from './scene.js';
 import { createAudio } from './audio.js';
 
 const { TAU, P, SEG, OMEGA, clamp, smooth, mod } = F;
 const LIFT = 0.65;                                  // [s] kulka unosi się z kieszeni na tor przed rzutem
 const wrapPi = (a) => mod(a + Math.PI, TAU) - Math.PI;
+// każda nowa animacja tej samej wartości płynnie przejmuje ją od bieżącego stanu (np. szybkie ponowne losowanie)
+gsap.defaults({ overwrite: 'auto' });
+/** GSAP i czasy animacji – dla UI gry (ta sama instancja, ta sama oś czasu losowania). */
+export { gsap, A as ANIM_CONFIG };
 
 /** Bezstronne losowanie 0..36 z crypto (odrzucanie wartości z niepełnego „ogona” – bez przewagi małych liczb). */
 export function fairNumber() {
@@ -82,7 +87,7 @@ export async function createRoulette(container, options = {}) {
   container.appendChild(live);
 
   const audio = createAudio();
-  const listeners = { result: new Set(), spin: new Set() };
+  const listeners = { result: new Set(), spin: new Set(), phase: new Set() };
   const emit = (ev, v) => listeners[ev]?.forEach((cb) => { try { cb(v); } catch (e) { console.error(e); } });
 
   // opcjonalna dekoracja .glb (błąd ładowania nie psuje sceny)
@@ -103,8 +108,14 @@ export async function createRoulette(container, options = {}) {
   const restIn = (i) => { const a = i * SEG, r = F.R_PK - F.RB - 0.004; return [Math.sin(a) * r, -Math.cos(a) * r, F.ZP + F.RB]; };
   let restRel = restIn(indexOf(options.rest ?? WHEEL[Math.floor(Math.random() * P)]));
   let run = null;                            // trwające losowanie
-  let camFocus = 0, camTarget = new THREE.Vector3(), lastResult = null;
-  let disposed = false, visible = true, onScreen = true, raf = 0, last = 0, clock = 0;
+  let lastResult = null;
+  let disposed = false, visible = true, onScreen = true, ticking = false, last = 0, clock = 0;
+  // wartości animowane przez GSAP (pętla tylko je odczytuje): kamera, efekty, pętle bezczynności, śmiech diabełka
+  const cam = { zoom: 1, elev: 0, azim: 0, follow: 0, kick: 0 };
+  const fx = { fire: 1, eyes: CONFIG.devil.eyeIdle, glow: 0 };
+  const idle = { k: 1, breath: 0, blink: 1 };
+  const laugh = { y: 0, tilt: 0 };
+  let capeT = 0;
   const ballPrev = new THREE.Vector3();
 
   /** Położenie kulki w świecie z punktu fizyki obróconego o kąt wirnika (dla kulki w kieszeni). */
@@ -131,9 +142,10 @@ export async function createRoulette(container, options = {}) {
     const T = (reduced ? Math.min(CONFIG.reducedSpinMs, full) : full) / 1000 - LIFT;
     // rzut z miejsca, w którym kulka teraz jest (trochę dalej w kierunku jej lotu – kulka leci zgodnie z zegarem)
     const a0 = mod(Math.atan2(S.ball.position.x, S.ball.position.z) - 0.5, TAU);
-    lastResultAt = null;
-    const R = { phase: 'lift', t: 0, target, a0, sim: null, ev: 0 };
+    const R = { phase: 'lift', t: 0, target, a0, sim: null, ev: 0, marks: {}, lastKick: -1 };
     run = R;
+    if (!begun) buildSpinTimeline();                 // gra nie wołała begin() – START razem z rzutem
+    begun = false;
     emit('spin', target);
     schedule();
     return new Promise((resolve, reject) => {
@@ -172,6 +184,7 @@ export async function createRoulette(container, options = {}) {
           R.delta = mod((R.sim.k - indexOf(R.target)) * SEG - R.theta0, TAU);
           if (R.delta < 1.2) R.delta += TAU;                                     // zawsze wyraźne „podkręcenie” wirnika
           R.v0 = omega - OMEGA;                                                  // ciągłość prędkości z obrotem spoczynkowym
+          phase('spin');
         } else {
           // kulka wychodzi z kieszeni po łuku na tor (w tym czasie liczy się plan rzutu)
           if (!R.sim && R.t > LIFT) R.t = LIFT;
@@ -188,7 +201,14 @@ export async function createRoulette(container, options = {}) {
           const p = frameAt(sim, s);
           S.ball.position.copy(W(p[0], p[1], p[2]));
           onRotor = Math.hypot(p[0], p[1]) < F.R_RING;
-          while (R.ev < sim.events.length && sim.events[R.ev].t <= s) { const e = sim.events[R.ev++]; if (visible) audio.click(e.v, onRotor); }
+          // fazy z przebiegu symulacji (nie na sztywno w sekundach): zwalnianie przed zejściem z toru, zejście z toru
+          if (!R.marks.slowdown && s >= sim.tLeave - A.slowdown.lead) { R.marks.slowdown = 1; phase('slowdown'); }
+          if (!R.marks.drop && s >= sim.tLeave) { R.marks.drop = 1; phase('drop'); }
+          while (R.ev < sim.events.length && sim.events[R.ev].t <= s) {
+            const e = sim.events[R.ev++];
+            if (visible) audio.click(e.v, onRotor);
+            if (R.marks.drop) bounce(R, e);
+          }
         } else {
           // kulka spoczęła: od teraz jedzie z wirnikiem; wirnik łagodnie zwalnia do obrotu spoczynkowego
           restRel = rotXY(sim.rel, -(R.theta0 + R.delta));
@@ -218,103 +238,207 @@ export async function createRoulette(container, options = {}) {
     audio.rolling(rolling && visible ? clamp(speed / 7, 0, 1) : 0, onRotor);
     if (rolling) S.ball.rotation.x += (speed * dt) / F.RB;
 
-    // ── kamera: zbliżenie, gdy kulka zjeżdża z toru; powrót po wyniku ──
-    let focus = 0;
-    if (run && run.phase === 'roll') focus = smooth(run.sim.tLeave - 0.6, run.sim.tLeave + 1.2, run.t - run.s0);
-    else if (!run && lastResultAt !== null) focus = 1 - smooth(CONFIG.cameraBackMs / 1000, CONFIG.cameraBackMs / 1000 + 1.8, clock - lastResultAt);
-    if (reduced) focus = 0;
-    const k = 1 - Math.exp(-CONFIG.camDamp * dt);
-    camFocus += (focus - camFocus) * k;
-    tmpV.set(bp.x, 0, bp.z).multiplyScalar(CONFIG.close.follow * camFocus * portraitK());
-    camTarget.lerp(tmpV, k);
-    placeCamera();
+    // ── diabełek: głowa goni kulkę (gsap.quickTo – płynnie, z opóźnieniem); oczy, oddech, mrugnięcie i śmiech z tweenów ──
+    const D = S.devil;
+    const want = clamp(D.head.rotation.y + wrapPi(Math.atan2(bp.x, bp.z) - D.group.rotation.y - D.head.rotation.y), -CONFIG.devil.headMax, CONFIG.devil.headMax);
+    headY(want);
+    headX(Math.atan2(D.group.position.y + 0.09 - bp.y, Math.hypot(bp.x, bp.z)) * 0.6);
+    D.head.rotation.z = laugh.tilt;
+    const br = idle.breath * A.idle.breathe.amp * idle.k;
+    D.torso.scale.set(torsoBase.x * (1 + br), torsoBase.y * (1 + br * 0.7), torsoBase.z * (1 + br));
+    D.head.position.y = headBaseY * (1 + br * 0.7) + laugh.y;
+    D.group.position.y = devilBaseY + laugh.y * CONFIG.devil.scale * 0.6;
+    const em = D.eyes[0].material;
+    em.emissiveIntensity = fx.eyes;
+    for (const e of D.eyes) { e.scale.y = e.userData.sy * idle.blink; e.userData.glow.material.opacity = clamp(0.25 + fx.eyes * 0.12, 0, 1) * (0.3 + 0.7 * idle.blink); }
 
-    // ── diabełek: oczy jaśnieją w trakcie losowania, głowa śledzi kulkę ──
-    const D = S.devil, em = D.eyes[0].material;
-    em.emissiveIntensity += ((run ? CONFIG.devil.eyeSpin : CONFIG.devil.eyeIdle) - em.emissiveIntensity) * (1 - Math.exp(-3 * dt));
-    for (const e of D.eyes) e.userData.glow.material.opacity = clamp(0.25 + em.emissiveIntensity * 0.12, 0, 1);
-    const kt = 1 - Math.exp(-CONFIG.devil.headTurn * dt);
-    const want = clamp(wrapPi(Math.atan2(bp.x, bp.z) - D.group.rotation.y), -CONFIG.devil.headMax, CONFIG.devil.headMax);
-    D.head.rotation.y += wrapPi(want - D.head.rotation.y) * kt;
-    const tilt = Math.atan2(D.group.position.y + 0.09 - bp.y, Math.hypot(bp.x, bp.z)) * 0.6;
-    D.head.rotation.x += (tilt - D.head.rotation.x) * kt;
-
-    // ── ogień i iskry ──
-    const fl = reduced ? 0 : CONFIG.fire.flicker;
+    // ── ogień (jasność z tweenów, migotanie gaśnie razem z pętlami idle) i iskry ──
+    const fl = reduced ? 0 : A.idle.flicker * idle.k;
     S.fires.forEach((l, i) => {
       const n = Math.sin(clock * 7.1 + i * 2.3) * 0.5 + Math.sin(clock * 13.7 + i) * 0.3 + Math.sin(clock * 23.3 + i * 5) * 0.2;
-      l.intensity = l.userData.base * (1 + fl * n);
+      l.intensity = l.userData.base * fx.fire * (1 + fl * n);
     });
-    if (!reduced) S.sparks.update(dt, clock);
-    if (!reduced) S.devil.updateCape(clock);                       // peleryna faluje (przy ograniczonym ruchu stoi)
+    S.pocketGlow.material.opacity = fx.glow; S.pocketGlow.visible = fx.glow > 0.002;
+    if (!reduced) { S.sparks.update(dt, clock); S.burst.update(dt); }
+    if (!reduced) { capeT += dt * idle.k; S.devil.updateCape(capeT); }      // peleryna faluje w spoczynku (przy ograniczonym ruchu stoi)
+    // cel kamery podąża za kulką przez wolny filtr: krążąca kulka nie kołysze kadrem, kamera dryfuje płynnie w jej stronę
+    const kf = 1 - Math.exp(-dt / A.camera.followLag);
+    focus.x += (bp.x - focus.x) * kf; focus.z += (bp.z - focus.z) * kf;
+    placeCamera();
   }
-  let slowT = null, lastResultAt = null;
+  let slowT = null;
   function finish(R) {
-    lastResult = R.target; lastResultAt = clock;
+    lastResult = R.target;
     live.textContent = `Wypadło ${R.target}, ${({ red: 'czerwone', black: 'czarne', green: 'zero' })[colorOf(R.target)]}`;
     omega = OMEGA; slowT = 0; run = null;
+    phase('result', { target: R.target });
     emit('result', R.target);
     R.resolve(R.target);
   }
-  const tmpV = new THREE.Vector3();
+
+  // ═════════ animacje GSAP ═════════
+  const D0 = S.devil, torsoBase = D0.torso.scale.clone(), headBaseY = D0.head.position.y, devilBaseY = D0.group.position.y;
+  const headY = gsap.quickTo(D0.head.rotation, 'y', { duration: A.head.dur, ease: A.head.ease });
+  const headX = gsap.quickTo(D0.head.rotation, 'x', { duration: A.head.dur, ease: A.head.ease });
+  const narrow = () => camera.aspect < 1.15 || boxW < 640;           // telefon: całe koło w kadrze w każdej fazie
+
+  // pętle bezczynności: oddech i mruganie (wstrzymywane w czasie losowania – idle.k → 0 – i w ukrytej karcie)
+  const idleTweens = [];
+  if (!reduced) {
+    idleTweens.push(gsap.fromTo(idle, { breath: -1 }, { breath: 1, duration: A.idle.breathe.dur, ease: A.idle.breathe.ease, yoyo: true, repeat: -1, overwrite: false }));
+    const B = A.idle.blink;
+    const blink = () => {
+      if (idle.k > 0.6) gsap.timeline().to(idle, { blink: 0.08, duration: B.dur, ease: B.ease }).to(idle, { blink: 1, duration: B.dur * 1.8, ease: 'power2.out' });
+      idleTweens[1] = gsap.delayedCall(gsap.utils.random(B.min, B.max), blink);
+    };
+    idleTweens[1] = gsap.delayedCall(gsap.utils.random(B.min, B.max), blink);
+  }
+  const idlePause = (on) => idleTweens.forEach((t) => t && (on ? t.pause() : t.resume()));
+
+  /**
+   * Główna oś czasu losowania: etykieta „start” teraz, kolejne fazy (spin, slowdown, drop, result) są dopisywane
+   * w chwili, w której zgłasza je logika kulki – oś jest zawsze zgodna z tym, co robi kulka.
+   * Gra dokłada do tej samej osi swoje animacje UI (zdarzenie 'phase': { name, tl, at }).
+   */
+  let tl = null, hold = null, begun = false;
+  function buildSpinTimeline() {
+    tl?.kill();                                   // poprzednie animacje zostają w bieżącym stanie, nowe przejmują od niego
+    tl = gsap.timeline();
+    hold = tl.to({}, { duration: 600 }, 0);       // oś żyje do wyniku (fazy dopisujemy w trakcie)
+    tl.addLabel('start', 0);
+    tl.to(idle, { k: 0, duration: A.start.idleOff.dur, ease: A.start.idleOff.ease }, 'start');
+    // resztki poprzedniego wyniku (przerwane w połowie) płynnie gasną
+    tl.to(fx, { glow: 0, duration: 0.3, ease: 'power1.out' }, 'start').to(laugh, { y: 0, tilt: 0, duration: 0.3, ease: 'power1.out' }, 'start');
+    emit('phase', { name: 'start', tl, at: 0 });
+    return tl;
+  }
+  const SCENE = {
+    spin(at) {
+      const P = A.spin;
+      if (!reduced) tl.to(cam, { zoom: P.cam.zoom, elev: P.cam.elev, azim: 0, follow: narrow() ? 0 : A.camera.follow, duration: P.cam.dur, ease: P.cam.ease }, at);
+      tl.to(fx, { eyes: P.eyes.to, duration: P.eyes.dur, ease: P.eyes.ease }, at);
+      tl.to(fx, { fire: P.fire.to, duration: P.fire.dur, ease: P.fire.ease }, at);
+    },
+    slowdown(at) {
+      if (!reduced) tl.to(cam, { azim: A.slowdown.arc.deg, duration: A.slowdown.arc.dur, ease: A.slowdown.arc.ease }, at);
+    },
+    drop() {},
+    result(at, { target }) {
+      const R = A.result;
+      if (!reduced) tl.to(cam, { zoom: 1, elev: 0, azim: 0, follow: 0, duration: R.cam.dur, ease: R.cam.ease }, at + R.cam.delay);
+      tl.to(fx, { eyes: CONFIG.devil.eyeIdle, duration: R.eyes.dur, ease: R.eyes.ease }, at);
+      tl.to(fx, { fire: 1, duration: R.fire.dur, ease: R.fire.ease }, at);
+      // złota poświata kieszeni z kulką
+      S.pocketGlow.rotation.y = indexOf(target) * SEG;
+      tl.fromTo(fx, { glow: 0 }, { glow: R.glow.opacity, duration: R.glow.in, ease: R.glow.ease }, at)
+        .to(fx, { glow: 0, duration: R.glow.out, ease: R.glow.ease }, at + R.glow.in + R.glow.hold);
+      if (target === 0 && !reduced) {
+        // zero: diabełek się śmieje (dwa podskoki, przechylona głowa), ogień buchnie
+        const Z = R.zero;
+        tl.to(laugh, { y: Z.jump, duration: Z.dur, ease: 'power2.out', yoyo: true, repeat: 3 }, at + 0.1)
+          .to(laugh, { tilt: Z.tilt, duration: Z.dur * 1.5, ease: 'sine.inOut', yoyo: true, repeat: 1 }, at + 0.1)
+          .to(fx, { fire: Z.fire, duration: Z.fireDur, ease: 'power2.out' }, at)
+          .to(fx, { fire: 1, duration: R.fire.dur, ease: R.fire.ease }, at + Z.fireDur);
+      }
+      tl.to(idle, { k: 1, duration: R.idleOn.dur, ease: R.idleOn.ease }, at + R.idleOn.delay);
+    },
+  };
+  function phase(name, info = {}) {
+    if (!tl) buildSpinTimeline();
+    const at = tl.time();
+    tl.addLabel(name, at);
+    SCENE[name](at, info);
+    emit('phase', { name, tl, at, ...info });
+    if (name === 'result' && hold) { tl.remove(hold); hold = null; }      // po wyniku oś kończy się razem z ostatnią animacją
+  }
+  /** Odbicie kulki po zejściu z toru: krótki „kick” kamery (1–2 px na ekranie) i iskry w miejscu odbicia. */
+  let kickDir = 1;
+  function bounce(R, e) {
+    if (reduced || e.v < A.drop.kick.minSpeed || R.t - R.lastKick < A.drop.kick.minGap) return;
+    R.lastKick = R.t;
+    const k = clamp(e.v / 2.5, 0.35, 1);
+    kickDir = -kickDir;
+    tl?.fromTo(cam, { kick: A.drop.kick.px * k * kickDir }, { kick: 0, duration: A.drop.kick.dur, ease: A.drop.kick.ease }, tl.time());
+    S.burst.emit(S.ball.position, Math.round(A.drop.sparks * k), k);
+  }
   function placeRest() { const p = rotXY(restRel, rotorAngle); S.ball.position.copy(W(p[0], p[1], p[2])); }
 
   // ── kadr: całe koło (z diabełkiem) zawsze mieści się w kontenerze, także na wąskim ekranie w pionie ──
-  const fitDist = { d: CONFIG.idle.dist }, fitAim = new THREE.Vector3();
+  // dopasowanie liczone dla zakresu wysokości kamery (tabela), bo w czasie losowania kamera się obniża
+  let fitTab = [];
   const bounds = [];
   for (let k = 0; k < 48; k++) for (const y of [F.ZTAB, F.ZT + 0.035]) bounds.push(new THREE.Vector3(Math.sin((k * TAU) / 48), y, Math.cos((k * TAU) / 48)));
   bounds.push(new THREE.Vector3(0, F.ZC + 0.112 + 0.24 * CONFIG.devil.scale, 0));                    // czubek trójzęba
-  const camRight = new THREE.Vector3(), camUp = new THREE.Vector3(), pv = new THREE.Vector3(), aimNow = new THREE.Vector3();
-  function setCam(elevDeg, d, aim) {
-    const elev = THREE.MathUtils.degToRad(elevDeg), az = THREE.MathUtils.degToRad(CONFIG.idle.azim);
+  const camRight = new THREE.Vector3(), camUp = new THREE.Vector3(), pv = new THREE.Vector3(), aimNow = new THREE.Vector3(), focus = new THREE.Vector3();
+  function setCam(elevDeg, d, aim, azDeg = 0) {
+    const elev = THREE.MathUtils.degToRad(elevDeg), az = THREE.MathUtils.degToRad(azDeg);
     camera.position.set(aim.x + Math.sin(az) * Math.cos(elev) * d, aim.y + Math.sin(elev) * d, aim.z + Math.cos(az) * Math.cos(elev) * d);
     camera.lookAt(aim); camera.updateMatrixWorld();
   }
-  /** Dobiera odległość i środek kadru tak, żeby obrys koła zajął CONFIG.framePad ekranu (kilka przybliżeń). */
-  function fitFrame() {
+  /** Odległość i środek kadru, przy których obrys koła wypełnia ekran (pad = 1), dla wysokości elevDeg. Koło jest
+      symetryczne wokół osi, więc wynik dla obrotu 0° wystarczy obrócić o bieżący kąt kamery. */
+  function fitAt(elevDeg) {
     let d = CONFIG.idle.dist; const aim = new THREE.Vector3(0, 0.02, 0), th = Math.tan(THREE.MathUtils.degToRad(CONFIG.fov / 2));
     for (let it = 0; it < 8; it++) {
-      setCam(idleElev(), d, aim);
+      setCam(elevDeg, d, aim);
       let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
       for (const b of bounds) { pv.copy(b).project(camera); x0 = Math.min(x0, pv.x); x1 = Math.max(x1, pv.x); y0 = Math.min(y0, pv.y); y1 = Math.max(y1, pv.y); }
       camRight.setFromMatrixColumn(camera.matrixWorld, 0); camUp.setFromMatrixColumn(camera.matrixWorld, 1);
       aim.addScaledVector(camRight, ((x0 + x1) / 2) * th * camera.aspect * d).addScaledVector(camUp, ((y0 + y1) / 2) * th * d);
-      d *= Math.max((x1 - x0) / 2, (y1 - y0) / 2) / (camera.aspect < 1 ? CONFIG.framePadPortrait : CONFIG.framePad);
+      d *= Math.max((x1 - x0) / 2, (y1 - y0) / 2);
     }
-    fitDist.d = d; fitAim.copy(aim);
-    // mgła liczona od kamery – przy dalszej kamerze (telefon w pionie) nie przyciemnia koła
-    S.scene.fog.near = d + 1.2; S.scene.fog.far = d + 6;
+    return { e: elevDeg, d, aim };
   }
-  // siła zbliżenia: słabsza na wąskim kontenerze (telefon) i w pionie – koło nie wychodzi mocno poza kadr
-  let boxW = 800;
-  const portraitK = () => Math.min(1, camera.aspect) ** 2 * clamp((boxW - 300) / 700, 0.25, 1);
+  const FIT_E0 = 10, FIT_DE = 2.5, FIT_N = 29;                     // 10°…80°
+  function fitFrame() { fitTab = []; for (let i = 0; i < FIT_N; i++) fitTab.push(fitAt(FIT_E0 + i * FIT_DE)); }
+  const fitNow = { d: 1, aim: new THREE.Vector3() };
+  function fitLookup(elevDeg) {
+    const f = clamp((elevDeg - FIT_E0) / FIT_DE, 0, FIT_N - 1.0001), i = Math.floor(f), u = f - i, a = fitTab[i], b = fitTab[i + 1];
+    fitNow.d = a.d + (b.d - a.d) * u; fitNow.aim.lerpVectors(a.aim, b.aim, u);
+    return fitNow;
+  }
+  let boxW = 800, boxH = 600;
   /** W pionie kamera patrzy bardziej z góry: koło jest wtedy okrąglejsze i wypełnia szerokość ekranu. */
   const idleElev = () => CONFIG.idle.elev + (1 - Math.min(1, camera.aspect)) * CONFIG.portraitElev;
-  function placeCamera() {
-    const I = CONFIG.idle, C = CONFIG.close, f = camFocus;
-    // na wąskim ekranie (telefon w pionie) zbliżenie słabsze, żeby koło nie wychodziło poza kadr
-    const k = portraitK();
-    const d = fitDist.d * (1 + (C.dist / I.dist - 1) * f * k);
-    aimNow.copy(fitAim).add(camTarget);
-    setCam(idleElev() + (C.elev - I.elev) * f, d, aimNow);
-    S.devil.group.rotation.y += wrapPi(THREE.MathUtils.degToRad(I.azim) - S.devil.group.rotation.y);   // diabełek stoi przodem do gracza
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  /** Kamera z wartości animowanych przez GSAP: zbliżenie, wysokość, łuk, podążanie za kulką i „kick”. */
+  function placeCamera(bp = focus) {
+    if (!fitTab.length) return;
+    const elev = idleElev() + cam.elev, az = CONFIG.idle.azim + cam.azim, f = fitLookup(elev);
+    const pad = camera.aspect < 1 ? CONFIG.framePadPortrait : CONFIG.framePad;
+    let d = (f.d / pad) * cam.zoom;
+    if (narrow()) d = Math.max(d, f.d / A.camera.fitPadNarrow);         // telefon: zbliżenie nigdy nie ucina misy
+    aimNow.copy(f.aim).applyAxisAngle(yAxis, THREE.MathUtils.degToRad(az));
+    aimNow.x += bp.x * cam.follow; aimNow.z += bp.z * cam.follow;
+    setCam(elev, d, aimNow, az);
+    if (cam.kick) {                                                      // przesunięcie kadru o cam.kick pikseli w pionie
+      camUp.setFromMatrixColumn(camera.matrixWorld, 1);
+      camera.position.addScaledVector(camUp, (cam.kick * 2 * d * Math.tan(THREE.MathUtils.degToRad(CONFIG.fov / 2))) / boxH);
+      camera.updateMatrixWorld();
+    }
+    // mgła liczona od kamery – przy dalszej kamerze (telefon w pionie) nie przyciemnia koła
+    S.scene.fog.near = d + 1.2; S.scene.fog.far = d + 6;
+    S.devil.group.rotation.y += wrapPi(THREE.MathUtils.degToRad(CONFIG.idle.azim) - S.devil.group.rotation.y);   // diabełek stoi przodem do gracza
   }
 
-  // ── pętla, pauza poza ekranem, zmiana rozmiaru ──
-  function frame(now) {
-    raf = 0;
+  // ── pętla: jedna, napędzana przez gsap.ticker ──
+  // GSAP w każdej klatce najpierw aktualizuje tweeny (kamera, diabełek, UI), potem woła tick(): fizyka (czas rzeczywisty)
+  // i render. Jedno requestAnimationFrame dla wszystkiego, wartości z tweenów trafiają do tej samej klatki.
+  function tick() {
     if (disposed) return;
+    const now = performance.now();
     // czas rzeczywisty (do 0,25 s na klatkę, w krokach ≤ 1/30 s) – przy słabym telefonie kulka nie spóźnia się z wynikiem
     let dt = last ? Math.min(0.25, (now - last) / 1000) : 1 / 60;
     last = now;
     while (dt > 1e-6) { const d = Math.min(1 / 30, dt); step(d); dt -= d; }
     renderer.render(S.scene, camera);
-    schedule();
   }
   function schedule() {
     if (disposed || options.autoplay === false) return;
-    if (visible && onScreen) { if (!raf) raf = requestAnimationFrame(frame); }
-    else if (run && !bgTimer) { bgLast = performance.now(); bgTimer = setTimeout(background, 100); }
+    const on = visible && onScreen;
+    if (on && !ticking) { ticking = true; last = 0; gsap.ticker.add(tick); }
+    if (!on && ticking) { ticking = false; gsap.ticker.remove(tick); }
+    if (!on && run && !bgTimer) { bgLast = performance.now(); bgTimer = setTimeout(background, 100); }
   }
   // Koło niewidoczne (przewinięte albo karta w tle), a losowanie trwa: liczymy je według zegara, bez rysowania,
   // żeby wynik przyszedł o czasie (gra czeka na niego, żeby pokazać wygraną).
@@ -329,26 +453,35 @@ export async function createRoulette(container, options = {}) {
     schedule();
   }
   function pauseState() { if (!(visible && onScreen)) { last = 0; audio.rolling(0); } schedule(); }
-  const onVis = () => { visible = document.visibilityState !== 'hidden'; pauseState(); };
+  const onVis = () => { visible = document.visibilityState !== 'hidden'; idlePause(!visible); pauseState(); };
   document.addEventListener('visibilitychange', onVis);
   const io = new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; pauseState(); }, { threshold: 0.01 });
   io.observe(container);
   function resize() {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
-    renderer.setSize(w, h, false); boxW = w;
+    renderer.setSize(w, h, false); boxW = w; boxH = h;
     camera.aspect = w / h; camera.updateProjectionMatrix();
     fitFrame();
-    if (!raf) { placeCamera(); renderer.render(S.scene, camera); }
+    if (!ticking) { placeCamera(); renderer.render(S.scene, camera); }
   }
   const ro = new ResizeObserver(resize); ro.observe(container);
   resize();
   placeRest(); ballPrev.copy(S.ball.position); S.ball.visible = true;
-  // pierwsze ustawienie kamery bez wygładzania
   placeCamera();
   schedule();
 
   return {
     spin,
+    /** START losowania od razu po kliknięciu (zanim serwer odpowie): oś czasu z etykietą „start”, UI dokłada swoje animacje. */
+    begin() { if (!run) { buildSpinTimeline(); begun = true; } return tl; },
+    /** Losowanie nie doszło do skutku (np. błąd serwera): pętle idle wracają. */
+    cancel() {
+      if (run || !begun) return;
+      begun = false;
+      tl.to(idle, { k: 1, duration: A.result.idleOn.dur, ease: A.result.idleOn.ease }, tl.time());
+      if (hold) { tl.remove(hold); hold = null; }
+    },
+    get timeline() { return tl; },
     on(ev, cb) { (listeners[ev] ||= new Set()).add(cb); return () => listeners[ev].delete(cb); },
     off(ev, cb) { listeners[ev]?.delete(cb); },
     /** Ustaw kulkę w kieszeni (np. ostatni wynik po wejściu na stronę), bez animacji. */
@@ -360,7 +493,7 @@ export async function createRoulette(container, options = {}) {
       if (!R) return;
       restRel = restIn(indexOf(R.target)); placeRest();
       finish(R);
-      if (!raf) renderer.render(S.scene, camera);
+      if (!ticking) renderer.render(S.scene, camera);
     },
     get lastResult() { return lastResult; },
     get muted() { return audio.muted; },
@@ -371,11 +504,13 @@ export async function createRoulette(container, options = {}) {
     _advance(sec, stepDt = 1 / 60, draw = true) { for (let t = 0; t < sec - 1e-9; t += stepDt) step(stepDt); if (draw) renderer.render(S.scene, camera); },
     _ballPos() { const b = S.ball.position; return [b.x, b.y, b.z]; },
     _debug: { S, camera, renderer },
-    _state() { return { phase: run?.phase || 'idle', t: run?.t, s: run?.sim ? run.t - run.s0 : null, tLeave: run?.sim?.tLeave, tS: run?.sim?.tS, camFocus }; },
+    _state() { return { phase: run?.phase || 'idle', t: run?.t, s: run?.sim ? run.t - run.s0 : null, tLeave: run?.sim?.tLeave, tS: run?.sim?.tS, cam: { zoom: cam.zoom, elev: cam.elev, azim: cam.azim, follow: cam.follow, kick: cam.kick }, center: (() => { const v = new THREE.Vector3().project(camera); return { x: v.x * boxW / 2, y: v.y * boxH / 2 }; })(), labels: tl ? { ...tl.labels } : null }; },
     dispose() {
       disposed = true;
-      if (raf) cancelAnimationFrame(raf);
+      if (ticking) gsap.ticker.remove(tick);
       clearTimeout(bgTimer);
+      tl?.kill(); idleTweens.forEach((t) => t?.kill()); headX.tween?.kill(); headY.tween?.kill();
+      gsap.killTweensOf([cam, fx, idle, laugh, S.devil.head.rotation]);
       io.disconnect(); ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       audio.dispose();

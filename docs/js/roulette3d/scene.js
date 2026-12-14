@@ -374,7 +374,8 @@ function buildDevil(M, dot) {
   grin.position.set(0, -0.0105, 0.0292); grin.rotation.set(-0.32, 0, Math.PI * 1.14); capArc(grin, 0.0135, 0.0021, Math.PI * 0.72);
   // kieł: wystaje spod kącika uśmiechu i zachodzi na brodę (widoczny z przodu)
   const fang = add(new THREE.ConeGeometry(0.0026, 0.0092, 24), M.fang, head); fang.position.set(0.0072, -0.026, 0.0277); fang.rotation.x = Math.PI + 0.3;
-  return { group: g, head, eyes, updateCape };
+  for (const e of eyes) e.userData.sy = e.scale.y;                   // do mrugania
+  return { group: g, head, eyes, torso, updateCape };
 }
 
 // ───────────────────────── iskry ─────────────────────────
@@ -407,6 +408,56 @@ function buildSparks(count, dot) {
       geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true;
     },
   };
+}
+
+// ───────────────────────── iskry przy odbiciu kulki ─────────────────────────
+function buildBurst(count, dot) {
+  const pos = new Float32Array(count * 3), vel = new Float32Array(count * 3), life = new Float32Array(count), col = new Float32Array(count * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.022, map: dot, vertexColors: true, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+  pts.frustumCulled = false;
+  let next = 0, alive = 0;
+  return {
+    points: pts,
+    /** n iskier z punktu p (świat), siła k (0–1) – wyskakują w górę i opadają. */
+    emit(p, n, k = 1) {
+      for (let j = 0; j < n; j++) {
+        const i = next; next = (next + 1) % count;
+        const a = Math.random() * TAU, h = (0.25 + Math.random() * 0.45) * (0.5 + 0.5 * k);
+        pos[i * 3] = p.x; pos[i * 3 + 1] = p.y + 0.01; pos[i * 3 + 2] = p.z;
+        vel[i * 3] = Math.sin(a) * h * 0.6; vel[i * 3 + 1] = 0.35 + Math.random() * 0.5 * k; vel[i * 3 + 2] = Math.cos(a) * h * 0.6;
+        life[i] = 0.35 + Math.random() * 0.3;
+      }
+      alive = 1;
+    },
+    update(dt) {
+      if (!alive) return;
+      let any = 0;
+      for (let i = 0; i < count; i++) {
+        if (life[i] <= 0) { col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 0; continue; }
+        any = 1;
+        life[i] -= dt;
+        vel[i * 3 + 1] -= 2.6 * dt;
+        pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+        const k = Math.max(0, Math.min(1, life[i] / 0.3));
+        col[i * 3] = k; col[i * 3 + 1] = 0.72 * k; col[i * 3 + 2] = 0.3 * k;
+      }
+      alive = any;
+      geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true;
+    },
+  };
+}
+
+/** Złota poświata jednej kieszeni (dno + ścianki), część wirnika; rotation.y = indeks kieszeni · SEG. */
+function buildPocketGlow() {
+  const { ZR2, ZP, R_PK, R_IN } = F;
+  const mat = new THREE.MeshBasicMaterial({ color: '#ffc75a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const m = new THREE.Mesh(lathe([[R_PK - 0.0015, ZR2 - 0.002], [R_PK - 0.0015, ZP + 0.0012], [R_IN + 0.005, ZP + 0.0012], [R_IN + 0.0015, ZP + 0.004]], 8, -SEG / 2 + 0.004, SEG - 0.008), mat);
+  m.renderOrder = 2; m.visible = false;
+  return m;
 }
 
 // ───────────────────────── całość ─────────────────────────
@@ -468,5 +519,10 @@ export function buildScene(renderer, { mobile = false, reduced = false } = {}) {
   const sparks = buildSparks(reduced ? 20 : mobile ? CONFIG.sparks.mobile : CONFIG.sparks.desktop, dot);
   scene.add(sparks.points);
 
-  return { scene, rotor, bowl, ball, devil, fires, sparks, materials: M };
+  const burst = buildBurst(reduced ? 8 : 64, dot);
+  scene.add(burst.points);
+  const pocketGlow = buildPocketGlow();
+  rotor.add(pocketGlow);
+
+  return { scene, rotor, bowl, ball, devil, fires, sparks, burst, pocketGlow, materials: M };
 }

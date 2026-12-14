@@ -360,12 +360,14 @@
     const vw = $('#lr-wheelview', root), boardView = $('#lr-boardview', root), scene = $('.w3-scene', root);
     const reveal = $('#w3-reveal', root), caption = $('#w3-caption', root);
     vw.classList.add('r3-three');
-    let impl = null, old = null, dead = false, rest = null, on = false;
+    let impl = null, old = null, dead = false, rest = null, on = false, ui3 = null;
     const ready = Roulette3D.mount(scene, { label: 'Koło ruletki na żywo' })
       .then((r) => {
         if (dead) { r.dispose(); return null; }
         impl = r;
         if (rest !== null) r.setRest(rest);
+        // znaczek wyniku i puls pola na osi czasu losowania (GSAP); wynik tylko, gdy widok koła jest „włączony”
+        ui3 = Roulette3D.attachUi(r, { reveal, board: $('#board', root), show: () => on });
         return r;
       })
       .catch((e) => {
@@ -393,11 +395,13 @@
         const left = ms - (performance.now() - t0);
         if (!r) return old ? old.wheel.spin(n, left) : undefined;
         if (r.spinning) r.settle();                          // poprzedni rzut nie skończył się (karta była w tle)
-        if (left < 2200) { r.setRest(n); return; }
+        if (!on) r.begin();                                  // START bez zamknięcia zakładów na ekranie (np. wejście w trakcie)
+        if (left < 2200) { r.cancel(); r.setRest(n); return; }   // za późno na rzut: pętle idle wracają, kulka od razu w kieszeni
         // zapas na policzenie rzutu (kulka ma leżeć w kieszeni, zanim serwer ogłosi wynik)
-        try { await r.spin(n, left - 500); } catch (e) { console.warn('Ruletka 3D:', e); r.setRest(n); }
+        try { await r.spin(n, left - 500); } catch (e) { console.warn('Ruletka 3D:', e); r.cancel(); r.setRest(n); }
       },
       destroy() { dead = true; impl?.dispose(); old?.wheel.destroy(); },
+      get animated() { return !!impl; },
     };
     const view = {
       /** Zamknięcie zakładów: baner i podpis; kamera sama zbliża się do kulki, gdy ta schodzi z toru. */
@@ -407,7 +411,7 @@
         on = true;
         boardView.classList.add('closed');
         vw.classList.remove('banner'); void vw.offsetWidth; vw.classList.add('banner');
-        clearReveal();
+        if (impl && !impl.spinning) impl.begin(); else clearReveal();    // START: poprzedni wynik gaśnie (GSAP)
         caption.classList.add('on');
         Sound.play('whoosh');
       },
@@ -415,6 +419,7 @@
         if (old) return old.view.reveal(n);
         if (!on) return;
         caption.classList.remove('on');
+        if (ui3) { if (!ui3.shown(n)) ui3.showResult(n); return; }      // zwykle już pokazany na osi czasu w fazie „result”
         reveal.innerHTML = Roulette3D.revealHtml(n);
         reveal.className = 'w3-reveal on';
       },
@@ -425,7 +430,7 @@
         on = false;
         vw.classList.remove('banner');
         caption.classList.remove('on');
-        clearReveal();
+        if (ui3) ui3.clear(); else clearReveal();
       },
       destroy() { old?.view.destroy(); },
     };
@@ -599,8 +604,12 @@
       if (key !== histKey) {
         const fresh = histKey !== '';
         histKey = key;
-        $('#r-last').innerHTML = st.history.length ? st.history.map(App.numChip).join('') : '<span class="muted">Brak</span>';
-        if (fresh) $('#r-last').firstElementChild?.classList.add('lr-new');
+        const box = $('#r-last'), gs = fresh && wheel.animated && Roulette3D.ready;
+        // GSAP: nowe kółko wsuwa się z lewej, reszta przesuwa się o jedno miejsce (położenia sprzed zmiany → indeks + 1)
+        const before = gs ? [undefined, ...[...box.children].map((e) => e.getBoundingClientRect().left)] : [];
+        box.innerHTML = st.history.length ? st.history.map(App.numChip).join('') : '<span class="muted">Brak</span>';
+        if (gs) Roulette3D.slideHistory([...box.children], before, box.firstElementChild);
+        else if (fresh) box.firstElementChild?.classList.add('lr-new');
       }
       $('#lr-players').textContent = st.players ? `Graczy w tej rundzie: ${st.players}` : 'W tej rundzie nikt jeszcze nie obstawił.';
     }
@@ -631,7 +640,7 @@
     function landed(roundId, show = true) {
       if (!alive || !st || st.roundId !== roundId) return;
       landedRound = roundId;
-      G.pushRecent(stage, String(st.number), false, 'n-' + App.colorOf(st.number));
+      G.pushRecent(stage, String(st.number), false, 'n-' + App.colorOf(st.number), wheel.animated);
       if (!show) { backToBoard(roundId); return; }
       view3d.reveal(st.number);
       setTimeout(() => { if (alive && st && st.roundId === roundId) backToBoard(roundId); }, 2600);
