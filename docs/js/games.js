@@ -91,15 +91,21 @@ const Games = (() => {
   }
   const clearPop = (host) => $$('.result-pop', host).forEach((e) => e.remove());
 
-  function pushRecent(host, text, won, cls = '') {
+  function pushRecent(host, text, won, cls = '', animated = false) {
     const box = $('.recent-results', host);
     if (!box) return;
     const s = document.createElement('span');
-    s.className = (won ? 'w new' : 'new') + (cls ? ' ' + cls : '');
+    const gs = animated && typeof Roulette3D !== 'undefined' && Roulette3D.ready;   // ruletka 3D: wsuwanie przez GSAP
+    s.className = (won ? 'w' : '') + (gs ? '' : ' new') + (cls ? ' ' + cls : '');
     s.textContent = text;
     // najnowszy wynik po prawej, starsze przesuwają się w lewo
+    const old = gs ? [...box.children] : [], before = old.map((e) => e.getBoundingClientRect().left);
     box.append(s);
     while (box.children.length > 12) box.firstElementChild.remove();
+    if (gs) {
+      const keep = old.filter((e) => e.isConnected);
+      Roulette3D.slideHistory([...keep, s], before.slice(old.length - keep.length), s);
+    }
   }
 
   const loginGate = () => `<div class="card" style="text-align:center;padding:40px">
@@ -471,19 +477,21 @@ const Games = (() => {
    * Koło ruletki three.js (js/roulette3d/) – ładowane w tle. To samo API co pozostałe koła (setRest, spin, destroy).
    * Bez WebGL2 zwraca null; gdy moduł się nie załaduje, w jego miejsce wchodzi fallback() (stare koło 3D albo 2D).
    */
-  function createWheelThree(stage, fallback) {
+  function createWheelThree(stage, fallback, ui = {}) {
     if (typeof Roulette3D === 'undefined' || !Roulette3D.supported()) return null;
     const box = document.createElement('div');
     box.className = 'r3-view r3-three';
     box.innerHTML = '<div class="w3-reveal"></div>';
     const reveal = box.querySelector('.w3-reveal');
     stage.prepend(box);
-    let impl = null, old = null, dead = false, rest = null, backTimer = 0;
+    let impl = null, old = null, dead = false, rest = null, ui3 = null;
     const ready = Roulette3D.mount(box, { label: 'Koło ruletki' })
       .then((r) => {
         if (dead) { r.dispose(); return null; }
         impl = r;
         if (rest !== null) r.setRest(rest);
+        // animacje UI (przycisk, znaczek wyniku, puls pola) na osi czasu losowania – GSAP
+        ui3 = Roulette3D.attachUi(r, { button: ui.button, board: ui.board, reveal });
         return r;
       })
       .catch((e) => {
@@ -496,19 +504,19 @@ const Games = (() => {
       });
     return {
       setRest(n) { rest = n; if (impl) impl.setRest(n); else if (old) old.setRest(n); },
+      /** Klik „Zakręć”: START od razu, zanim serwer odpowie (przycisk, wygaszenie poprzedniego wyniku). */
+      begin() { impl?.begin(); },
+      /** Serwer odrzucił losowanie: wracają animacje spoczynku. */
+      cancel() { impl?.cancel(); },
+      /** Czy UI animuje GSAP (koło three.js działa) – np. historia wyników. */
+      get animated() { return !!impl; },
       async spin(n) {
-        clearTimeout(backTimer);
-        reveal.className = 'w3-reveal'; reveal.innerHTML = '';
         const r = await ready;
         if (dead) return;
         if (!r) return old ? old.spin(n) : undefined;
-        try { await r.spin(n); } catch (e) { console.warn('Ruletka 3D:', e); r.setRest(n); }
-        if (dead) return;
-        reveal.innerHTML = Roulette3D.revealHtml(n);
-        reveal.className = 'w3-reveal on';
-        backTimer = setTimeout(() => { reveal.className = 'w3-reveal'; reveal.innerHTML = ''; }, 6000);
+        try { await r.spin(n); } catch (e) { console.warn('Ruletka 3D:', e); r.cancel(); r.setRest(n); if (!ui3.shown(n)) ui3.showResult(n); }
       },
-      destroy() { dead = true; clearTimeout(backTimer); impl?.dispose(); old?.destroy(); },
+      destroy() { dead = true; impl?.dispose(); old?.destroy(); },
     };
   }
 
@@ -728,7 +736,7 @@ const Games = (() => {
           </div>
         </div>
         <div class="game-stage" id="r-stage">
-          <div class="recent-results"></div>
+          <div class="recent-results keep"></div>
           <div class="roulette-stage">
             <div class="wheel-wrap" id="wheel-wrap">
               <canvas id="wheel"></canvas>
@@ -747,7 +755,7 @@ const Games = (() => {
       $('#wheel-wrap').classList.toggle('w3-disc', !!w3);
       return w3 || createWheel($('#wheel'), $('#wheel-wrap'));
     };
-    const three = createWheelThree($('.roulette-stage', view), oldWheel);
+    const three = createWheelThree($('.roulette-stage', view), oldWheel, { button: $('#r-spin'), board: $('#board') });
     if (three) $('#wheel-wrap').classList.add('w3-disc');
     const wheel = three || oldWheel();
     let alive = true;
@@ -876,6 +884,7 @@ const Games = (() => {
       if (!bets.size) return toast('Postaw żetony na stole', 'err');
       spinning = true;
       spinBtn.disabled = true;
+      wheel.begin?.();
       clearWin();
       clearPop($('#r-stage'));
       const payload = [...bets].map(([k, v]) => {
@@ -890,6 +899,7 @@ const Games = (() => {
       } catch (e) {
         toast(e.message, 'err');
         spinning = false; spinBtn.disabled = false;
+        wheel.cancel?.();
         return;
       }
       showBalance(r.user.balance - r.payout);
@@ -911,7 +921,7 @@ const Games = (() => {
         note: wins.length && payload.length > 1 ? `łącznie za ${fmt(r.bet)} ŻK` : '',
         lines: wins.slice(0, 4).map(bdRow),
       });
-      pushRecent($('#r-stage'), String(r.number), r.payout > r.bet, 'n-' + r.color);
+      pushRecent($('#r-stage'), String(r.number), r.payout > r.bet, 'n-' + r.color, wheel.animated);
     };
   });
 

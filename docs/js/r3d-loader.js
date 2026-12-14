@@ -4,8 +4,8 @@
 'use strict';
 
 const Roulette3D = (() => {
-  const VER = '103';                              // zwiększaj razem z ?v= w index.html
-  let mod = null, ok = null;
+  const VER = '104';                              // zwiększaj razem z ?v= w index.html
+  let mod = null, ok = null, loaded = null;
   // dźwięki koła idą za przełącznikiem dźwięku na stronie (audio.js czyta window.Sound)
   if (typeof Sound !== 'undefined' && !window.Sound) window.Sound = Sound;
 
@@ -20,7 +20,9 @@ const Roulette3D = (() => {
     } catch { ok = false; }
     return ok;
   }
-  const load = () => (mod ||= import(new URL(`js/roulette3d/roulette.js?v=${VER}`, document.baseURI).href).catch((e) => { mod = null; throw e; }));
+  const load = () => (mod ||= import(new URL(`js/roulette3d/roulette.js?v=${VER}`, document.baseURI).href)
+    .then((m) => { loaded = m; return m; })
+    .catch((e) => { mod = null; throw e; }));
   /** Tworzy koło w elemencie el; zwraca obiekt z createRoulette (spin, setRest, settle, dispose…). */
   async function mount(el, opts) {
     const m = await load();
@@ -32,5 +34,62 @@ const Roulette3D = (() => {
     const col = n === 0 ? 'green' : App.colorOf(n);
     return `<div class="w3-num ${col}"><b>${n}</b></div><div class="w3-lbl">${colorLabel(n)}</div>`;
   }
-  return { supported, load, mount, revealHtml };
+  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /**
+   * Animacje UI gry dopisywane do osi czasu losowania (zdarzenie 'phase' koła):
+   *   start  – przycisk się wciska, poprzedni wynik gaśnie w dół,
+   *   result – znaczek wyniku wskakuje, pole wyniku na planszy pulsuje raz.
+   * ui: { button?, reveal, board?, show?() → czy pokazać wynik (Live: tylko gdy widok koła jest „włączony”) }
+   */
+  function attachUi(r, ui) {
+    const g = loaded.gsap, A = loaded.ANIM_CONFIG;
+    ui.board?.classList.add('gs');                // CSS-owe pulsowanie pól wyłączone – robi to GSAP
+    const clear = () => { ui.reveal.innerHTML = ''; ui.reveal.className = 'w3-reveal'; g.set(ui.reveal, { clearProps: 'opacity,transform' }); };
+    function showResult(tl, at, n) {
+      const red = reducedMotion(), R = A.result, el = ui.reveal;
+      g.killTweensOf(el);
+      el.innerHTML = revealHtml(n); el.className = 'w3-reveal on gs';
+      g.set(el, { opacity: 1, y: 0 });
+      const num = el.querySelector('.w3-num'), lbl = el.querySelector('.w3-lbl');
+      const T = tl || g.timeline(), t0 = tl ? at : 0;
+      if (red) T.fromTo(el, { opacity: 0 }, { opacity: 1, duration: A.reduced.fade, ease: 'none' }, t0);
+      else {
+        T.fromTo(num, { scale: 0 }, { scale: 1, duration: R.pop.dur, ease: R.pop.ease }, t0)
+          .fromTo(lbl, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' }, t0 + 0.18);
+      }
+      const cell = ui.board?.querySelector(`.rc[data-k="straight:${n}"]`);
+      if (cell) T.fromTo(cell, { filter: 'brightness(1)' }, { filter: `brightness(${R.pulse.brightness})`, duration: R.pulse.dur, ease: R.pulse.ease, yoyo: true, repeat: 1, clearProps: 'filter' }, t0);
+    }
+    r.on('phase', ({ name, tl, at, target }) => {
+      if (name === 'start') {
+        const P = A.start.press, F = A.start.fadeOut;
+        if (ui.button && !reducedMotion()) {
+          tl.to(ui.button, { scale: P.scale, duration: P.down, ease: 'power2.out' }, 'start').to(ui.button, { scale: 1, duration: P.up, ease: P.ease }, P.down);
+        }
+        if (ui.reveal.innerHTML) tl.to(ui.reveal, { opacity: 0, y: reducedMotion() ? 0 : F.y, duration: F.dur, ease: F.ease }, 'start').call(clear, null, F.dur);
+      }
+      if (name === 'result' && (!ui.show || ui.show())) showResult(tl, at, target);
+    });
+    return { showResult: (n) => showResult(null, 0, n), clear, shown: (n) => ui.reveal.querySelector('.w3-num b')?.textContent === String(n) };
+  }
+
+  /** Historia: nowe kółko wsuwa się z lewej, pozostałe przesuwają się płynnie (FLIP). items – kolejne elementy po zmianie;
+      before – położenia (left) elementów sprzed zmiany, przypisane do nowych indeksów; fresh – nowy element. */
+  function slideHistory(items, before, fresh) {
+    if (!loaded || reducedMotion()) return;
+    const g = loaded.gsap, H = loaded.ANIM_CONFIG.result.history;
+    items.forEach((el, i) => {
+      if (el === fresh || before[i] === undefined) return;
+      const dx = before[i] - el.getBoundingClientRect().left;
+      if (Math.abs(dx) > 0.5) g.fromTo(el, { x: dx }, { x: 0, duration: H.dur, ease: H.ease, clearProps: 'transform' });
+    });
+    if (fresh) g.fromTo(fresh, { x: H.from, opacity: 0 }, { x: 0, opacity: 1, duration: H.dur, ease: H.ease, clearProps: 'transform,opacity' });
+  }
+
+  return {
+    supported, load, mount, revealHtml, attachUi, slideHistory,
+    /** Czy animacje GSAP są dostępne (moduł koła załadowany). */
+    get ready() { return !!loaded; },
+  };
 })();
