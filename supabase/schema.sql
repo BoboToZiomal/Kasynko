@@ -1019,7 +1019,7 @@ end $$;
 create or replace function kasyno.check_password(p text) returns text
 language plpgsql immutable set search_path = '' as $$
 begin
-  if p is null or length(p) < 6 then perform kasyno.fail('Hasło musi mieć co najmniej 6 znaków'); end if;
+  if p is null or length(p) < 8 then perform kasyno.fail('Hasło musi mieć co najmniej 8 znaków'); end if;
   if length(p) > 200 then perform kasyno.fail('Hasło jest za długie'); end if;
   return p;
 end $$;

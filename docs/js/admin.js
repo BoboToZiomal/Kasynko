@@ -410,7 +410,7 @@
           <button class="btn btn-sm btn-ghost" data-a="delete" ${self || u.is_admin ? 'disabled title="Nie można usunąć administratora"' : ''} style="margin-left:auto;color:#ff8aa2">Usuń konto</button>
         </div>
         <form id="m-pass" class="hidden" style="display:flex;gap:8px;margin-bottom:16px">
-          <input class="input" name="p" type="text" minlength="6" placeholder="Nowe hasło (min. 6 znaków)" required>
+          <input class="input" name="p" type="text" minlength="8" placeholder="Nowe hasło (min. 8 znaków)" required>
           <button class="btn btn-blue" type="submit">Zapisz</button>
         </form>
         <div class="label" style="margin-bottom:8px">Żetony specjalne <span class="dim" style="text-transform:none;font-weight:600">– działają tylko w wybranej grze, wygrane idą na zwykłe saldo</span></div>
@@ -511,7 +511,7 @@
       title: 'Dodaj gracza', icon: I.plus,
       body: `<form id="nu"><div class="form-error hidden"></div>
         <div class="field"><label>Nazwa użytkownika</label><input class="input" name="u" required minlength="3" maxlength="20"></div>
-        <div class="field"><label>Hasło <span class="dim">min. 6 znaków</span></label><input class="input" name="p" type="text" required minlength="6"></div>
+        <div class="field"><label>Hasło <span class="dim">min. 8 znaków</span></label><input class="input" name="p" type="text" required minlength="8"></div>
         <label class="check" style="margin-bottom:14px"><input type="checkbox" name="a"> Administrator</label>
         <button class="btn btn-blue btn-block" type="submit">Utwórz konto</button></form>`,
       onMount(modal, close) {

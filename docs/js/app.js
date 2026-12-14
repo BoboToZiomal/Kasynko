@@ -393,7 +393,10 @@ const App = (() => {
           <div class="field"><label for="a-user">Nazwa użytkownika</label>
             <input class="input" id="a-user" name="username" autocomplete="username" required minlength="3" maxlength="20"></div>
           <div class="field"><label for="a-pass">Hasło</label>
-            <input class="input" id="a-pass" name="password" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="${mode === 'login' ? 1 : 6}"></div>
+            <input class="input" id="a-pass" name="password" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="${mode === 'login' ? 1 : 8}"${mode === 'login' ? '' : ' aria-describedby="a-pass-hint"'}>
+            ${mode === 'login' ? '' : '<p class="field-hint" id="a-pass-hint">Co najmniej 8 znaków. Najlepiej kilka słów albo litery z cyframi.</p>'}</div>
+          ${mode === 'login' ? '' : `<label class="check auth-terms"><input type="checkbox" name="terms" required>
+            <span>Mam ukończone 18 lat i akceptuję <a href="regulamin.html" target="_blank" rel="noopener">Regulamin</a></span></label>`}
           <button class="btn btn-blue btn-block btn-lg" type="submit">${mode === 'login' ? 'Zaloguj się' : 'Załóż konto'}</button>
           <p class="form-note">${mode === 'login'
             ? 'Nie pamiętasz hasła? Administrator może je zresetować.'
@@ -401,10 +404,18 @@ const App = (() => {
         </form>`,
       onMount(modal, close) {
         $$('.seg button', modal).forEach((b) => (b.onclick = () => { close(); authModal(b.dataset.m); }));
+        // komunikaty walidacji po polsku (przeglądarka pokazuje je w języku systemu)
+        const pass = $('#a-pass', modal), terms = $('input[name=terms]', modal);
+        const polish = () => {
+          pass.setCustomValidity(mode === 'register' && pass.value && pass.value.length < 8 ? 'Hasło musi mieć co najmniej 8 znaków' : '');
+          terms?.setCustomValidity(terms.checked ? '' : 'Zaznacz, że masz ukończone 18 lat i akceptujesz Regulamin');
+        };
+        pass.addEventListener('input', polish); terms?.addEventListener('change', polish); polish();
         $('#auth-form', modal).onsubmit = async (e) => {
           e.preventDefault();
           const f = new FormData(e.target);
           const err = $('.form-error', modal);
+          if (mode === 'register' && !f.get('terms')) { err.textContent = 'Potwierdź, że masz 18 lat i akceptujesz Regulamin'; err.classList.remove('hidden'); return; }
           try {
             const { user } = await api(`/auth/${mode}`, { username: f.get('username'), password: f.get('password') });
             setUser(user);
@@ -422,7 +433,7 @@ const App = (() => {
     });
   }
 
-  /** Dla gości: to kasyno bez pieniędzy. Pokazywane raz na wizytę (sesję przeglądarki). */
+  /** Dla gości: to kasyno bez pieniędzy. Pokazywane, dopóki gość go nie zamknie (zapamiętane w przeglądarce). */
   function welcomeModal() {
     openModal({
       title: 'Witaj w Diabełskim Kasynie', hero: true,
@@ -446,6 +457,8 @@ const App = (() => {
           if (b.dataset.w !== 'close') authModal(b.dataset.w);
         }));
       },
+      // zamknięcie (krzyżyk, tło, Esc, przyciski) zapamiętujemy – okno nie wraca przy kolejnych wizytach
+      onClose() { try { localStorage.setItem('dk.welcome', '1'); } catch { /* brak dostępu – pokaże się znowu */ } },
     });
   }
   /**
@@ -500,10 +513,7 @@ const App = (() => {
 
   function maybeWelcome() {
     if (state.user) return;
-    try {
-      if (sessionStorage.getItem('dk.welcome')) return;
-      sessionStorage.setItem('dk.welcome', '1');
-    } catch { /* prywatne okno – pokaż i tak */ }
+    try { if (localStorage.getItem('dk.welcome')) return; } catch { /* brak dostępu – pokaż */ }
     welcomeModal();
   }
 
@@ -632,7 +642,7 @@ const App = (() => {
       title: 'Zmień hasło', icon: I.key,
       body: `<form id="pw-form"><div class="form-error hidden"></div>
         <div class="field"><label>Obecne hasło</label><input class="input" type="password" name="old" autocomplete="current-password" required></div>
-        <div class="field"><label>Nowe hasło</label><input class="input" type="password" name="new" autocomplete="new-password" minlength="6" required placeholder="min. 6 znaków"></div>
+        <div class="field"><label>Nowe hasło</label><input class="input" type="password" name="new" autocomplete="new-password" minlength="8" required placeholder="min. 8 znaków"></div>
         <button class="btn btn-blue btn-block" type="submit">Zapisz</button></form>`,
       onMount(modal, close) {
         $('#pw-form', modal).onsubmit = async (e) => {
@@ -910,7 +920,7 @@ const App = (() => {
   /** Linijka pod kafelkiem: liczba graczy tylko gdy ktoś grał; w grach na żywo – ostatni wynik. */
   function tileMeta(g) {
     const L = state.lobby, players = L?.perGame?.[g.id]?.players ?? 0;
-    if (players > 0) return `<i class="dot"></i><b>${players}</b> ${players === 1 ? 'gracz' : 'graczy'} dziś`;
+    if (players >= 3) return `<i class="dot"></i><b>${players}</b> graczy dziś`;   // przy 1–2 graczach licznik bardziej zniechęca niż zachęca
     if (g.id === 'crash' && L?.lastCrashes?.length) return `Ostatnio <b>×${Number(L.lastCrashes[0]).toFixed(2).replace('.', ',')}</b>`;
     if (g.id === 'roulette' && L?.lastNumbers?.length) return `Ostatni numer ${numChip(L.lastNumbers[0])}`;
     return '';
@@ -1146,6 +1156,9 @@ const App = (() => {
     window.scrollTo(0, 0);
     view.classList.remove('view-in'); void view.offsetWidth; view.classList.add('view-in');   // płynne wejście podstrony
     (routes[state.route])(view);
+    // strona gry: nagłówek h1 dla czytników ekranu i wyszukiwarek (widać go tylko dla nich)
+    const game = GAMES.find((g) => g.id === state.route);
+    if (game && !$('h1', view)) view.insertAdjacentHTML('afterbegin', `<h1 class="sr-only">${esc(game.name)} – ${BRAND}</h1>`);
     mobileActions(view);
     if (gameOff(state.route)) {
       view.insertAdjacentHTML('afterbegin', `<div class="notice game-off-note">${I.shield}<div><b>Ta gra jest chwilowo wyłączona przez administratora.</b>
