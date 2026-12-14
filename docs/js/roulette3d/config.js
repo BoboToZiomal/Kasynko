@@ -1,0 +1,63 @@
+/* Diabełskie Kasyno – ruletka 3D: wszystkie parametry w jednym miejscu.
+   Wymiary koła (promienie, wysokości) są w physics.js, bo fizyka kulki liczy zderzenia z tą samą bryłą. */
+
+/** Europejskie koło: kolejność numerów zgodnie z ruchem wskazówek zegara (patrząc z góry). */
+export const WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
+export const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+export const colorOf = (n) => (n === 0 ? 'green' : RED.has(n) ? 'red' : 'black');
+
+export const CONFIG = {
+  // ── czasy ──
+  spinMs: 7200,              // domyślna długość losowania (od rzutu do zatrzymania kulki)
+  reducedSpinMs: 2600,       // przy prefers-reduced-motion: krótsza animacja
+  cameraBackMs: 2600,        // po wyniku: ile kamera trzyma zbliżenie, zanim wróci do widoku całego koła
+  idleOmega: 0.5,            // obrót wirnika w spoczynku [rad/s] (w trakcie losowania – physics.OMEGA)
+
+  // ── kamera ──
+  fov: 30,
+  idle: { elev: 50, azim: -12, dist: 3.55 },        // widok całego koła: wysokość [°], obrót [°], odległość [promienie koła]
+  close: { elev: 58, dist: 2.5, follow: 0.42 },    // zbliżenie w trakcie losowania; follow – jak mocno kadr idzie za kulką
+  camDamp: 2.4,              // szybkość wygładzania ruchu kamery (większa = szybciej)
+
+  // ── jakość ──
+  maxPixelRatio: 2,
+  shadowMap: { desktop: 2048, mobile: 1024 },
+  sparks: { desktop: 160, mobile: 70 },
+
+  // ── kolory i materiały ──
+  colors: {
+    wood: '#4a1509',          // lakierowany mahoń misy
+    woodDark: '#240805',
+    track: '#5e1d0c',         // tor kulki
+    apron: '#2a0b06',         // pochyłość z diamentami
+    cone: '#5a1a0b',          // kopuła wirnika (fornir)
+    gold: '#e7b65a',
+    pocket: { red: '#a8132e', black: '#121214', green: '#0c7a3f' },
+    band: { red: '#b5142f', black: '#141416', green: '#0e8a47' },
+    numeral: '#f6eedb',
+    ball: '#f3ead6',          // kość słoniowa
+    devil: '#b3121f',
+    devilEyes: '#ffb21a',
+    table: '#0e0303',
+  },
+  gold: { roughness: 0.2, metalness: 1 },
+  wood: { roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.06 },
+
+  // ── piekielny ogień ──
+  fire: {
+    lights: [                                        // światła wokół stołu: kolor, kąt [°], wysokość, odległość, moc
+      { color: '#ff4a12', angle: -40, h: 0.35, d: 1.55, power: 2.2 },
+      { color: '#ff7a1a', angle: 150, h: 0.25, d: 1.6, power: 1.8 },
+      { color: '#d1101e', angle: 60, h: 0.45, d: 1.7, power: 1.5 },
+    ],
+    flicker: 0.35,           // siła migotania (0 = stałe światło)
+    glow: 0.55,              // jasność żaru na stole pod kołem
+  },
+  devil: { eyeIdle: 1.2, eyeSpin: 5, headTurn: 7 },  // jasność oczu w spoczynku i w trakcie losowania, szybkość obrotu głowy
+
+  // ── dźwięk ──
+  audio: { volume: 0.55, rollMin: 140, rollMax: 900 },  // głośność, wysokość toczenia [Hz] przy małej i dużej prędkości
+
+  /** Opcjonalna dekoracja .glb (np. posąg diabła obok stołu). Brak pliku = scena działa bez niej. */
+  decoration: null,          // np. { url: 'models/diabel.glb', position: [1.6, -0.13, -0.6], scale: 0.6, rotationY: -0.6 }
+};
