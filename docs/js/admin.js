@@ -767,7 +767,7 @@
         ${num('weeklyBonus', 'Bonus tygodniowy (podstawa)', 'ŻK · 0 = wyłączony')}
         ${num('monthlyBonus', 'Bonus miesięczny (podstawa)', 'ŻK · 0 = wyłączony')}
         <p class="muted" style="font-size:13px;margin:-4px 0 14px">Przy bonusie dziennym, tygodniowym i miesięcznym gracz dostaje podstawę × mnożnik swojego poziomu VIP (od ×1 do ×12). Bonus godzinny jest taki sam dla wszystkich.</p>
-        ${num('rakebackPct', 'Rakeback co tydzień', '% obrotu z zeszłego tygodnia · 0 = wyłączony · maks. 0,4 (poniżej przewagi kasyna w blackjacku ≈ 0,5%)', '0.01')}
+        ${num('rakebackPct', 'Rakeback co tydzień', '% obrotu z zeszłego tygodnia · 0 = wyłączony · maks. 2 · w każdej grze najwyżej połowa jej przewagi kasyna (blackjack 0,25%, gry z 1% przewagi 0,5%)', '0.01')}
         ${num('minBet', 'Minimalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('maxBet', 'Maksymalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('prestigeCost', 'Koszt prestiżu', 'ŻK · gracz płaci tyle, by wyzerować statystyki i dostać odznakę (wymaga VIP Władca Piekieł)')}

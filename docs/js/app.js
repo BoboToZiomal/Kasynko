@@ -1394,9 +1394,15 @@ const App = (() => {
     const shell = (body) => `<div class="promo-card" style="background:radial-gradient(circle at 85% 30%, rgba(255,122,61,.3), transparent 45%), linear-gradient(120deg, #4a1408, #170a0b)">
         <div style="flex:1;min-width:220px"><div class="tag">#RAKEBACK CO TYDZIEŃ</div>${body}</div>
         <svg class="big-coin" viewBox="0 0 24 24">${icon}</svg></div>`;
-    const about = `Co tydzień oddajemy ${pct}% Twojego obrotu (suma stawek we wszystkich grach) z poprzedniego tygodnia – bez względu na to, czy wygrywasz, czy przegrywasz. Tydzień liczymy od poniedziałku do niedzieli, a rakeback odbierasz przez cały następny tydzień.`;
+    // stawki w grach: najwyżej połowa przewagi kasyna danej gry – grupujemy gry o tej samej stawce
+    const groups = {};
+    for (const [g, r] of Object.entries(c.rakebackRates || {})) (groups[r] ||= []).push(gameName(g));
+    const rates = Object.keys(groups).sort((a, b) => b - a)
+      .map((r) => `<li><b>${pctTxt(r)}%</b> – ${groups[r].sort((a, b) => a.localeCompare(b, 'pl')).join(', ')}</li>`).join('');
+    const about = `Co tydzień oddajemy do ${pct}% Twojego obrotu (suma stawek) z poprzedniego tygodnia – bez względu na to, czy wygrywasz, czy przegrywasz. Tydzień liczymy od poniedziałku do niedzieli, a rakeback odbierasz przez cały następny tydzień.`;
+    const fine = `${rates ? `<ul style="margin:8px 0;padding-left:18px">${rates}</ul>` : ''}W każdej grze oddajemy najwyżej połowę przewagi kasyna tej gry, więc rakeback zmniejsza straty, ale nie da się na nim zarobić.`;
     if (!u) {
-      host.innerHTML = shell(`<h3>${pct}% obrotu z powrotem</h3><p class="muted" style="margin:0 0 16px">${about}</p>
+      host.innerHTML = shell(`<h3>Do ${pct}% obrotu z powrotem</h3><p class="muted" style="margin:0 0 16px">${about}</p>
         <button class="btn btn-white" data-login style="border-radius:999px">Zaloguj się, aby odebrać</button>`);
       $('[data-login]', host).onclick = () => authModal('login');
       return;
@@ -1405,15 +1411,15 @@ const App = (() => {
     if (!host.isConnected) return;
     const L = rb.last, C = rb.current;
     const can = !L.claimedAt && L.amount >= 100 && u.approved !== false;
-    const head = L.claimedAt ? `Odebrano ${fmt(L.amount)} ŻK` : L.amount >= 100 ? `${fmt(L.amount)} ŻK do odebrania` : `${pct}% obrotu z powrotem`;
+    const head = L.claimedAt ? `Odebrano ${fmt(L.amount)} ŻK` : L.amount >= 100 ? `${fmt(L.amount)} ŻK do odebrania` : `Do ${pct}% obrotu z powrotem`;
     const lastLine = L.claimedAt ? `Rakeback za tydzień od ${dayMonth(L.weekStart)} odebrany. Kolejny w poniedziałek ${dayMonth(C.endsAt)}.`
-      : L.amount >= 100 ? `Za tydzień od ${dayMonth(L.weekStart)}: obrót ${fmt(L.wagered)} ŻK × ${pctTxt(L.pct)}%. Odbierz do niedzieli – potem przepada.`
+      : L.amount >= 100 ? `Za tydzień od ${dayMonth(L.weekStart)}: obrót ${fmt(L.wagered)} ŻK → ${fmt(L.amount)} ŻK. Odbierz do niedzieli – potem przepada.`
       : `W zeszłym tygodniu obrót ${fmt(L.wagered)} ŻK – za mało na rakeback (min. 1 ŻK).`;
     host.innerHTML = shell(`<h3>${head}</h3>
       <p class="muted" style="margin:0 0 8px">${lastLine}</p>
       <p class="muted" style="margin:0 0 16px">W tym tygodniu: obrót <b>${fmt(C.wagered)} ŻK</b> → rakeback <b>${fmt(C.amount)} ŻK</b> (do odebrania od poniedziałku ${dayMonth(C.endsAt)}).</p>
       <button class="btn btn-green btn-lg" data-rb ${can ? '' : 'disabled'}>${I.gift}${can ? 'Odbierz rakeback' : L.claimedAt ? 'Odebrano' : 'Brak rakebacku'}</button>
-      <details class="dim" style="font-size:13px;margin-top:12px"><summary>Jak to działa?</summary>${about} Procent jest zawsze mniejszy niż przewaga kasyna w każdej grze, więc rakeback zmniejsza straty, ale nie da się na nim zarobić.</details>`);
+      <details class="dim" style="font-size:13px;margin-top:12px"><summary>Jak to działa?</summary>${about} ${fine}</details>`);
     const btn = $('[data-rb]', host);
     btn.onclick = async () => {
       btn.disabled = true;
