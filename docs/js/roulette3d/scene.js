@@ -109,8 +109,9 @@ function materials(maxTex) {
   wood.map.repeat.set(6, 1);
   const track = wood.clone(); track.map = woodTexture(C.track, C.woodDark); track.map.repeat.set(8, 1); track.clearcoatRoughness = 0.12;
   const apron = new THREE.MeshPhysicalMaterial({ color: C.apron, roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.2, side: THREE.DoubleSide });
-  const cone = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: woodTexture(C.cone, C.woodDark, true), roughness: 0.5,
-    clearcoat: 0.85, clearcoatRoughness: CONFIG.wood.clearcoatRoughness + 0.06, side: THREE.DoubleSide });
+  // środkowa tarcza: najmocniej widoczna z kamery – bardziej matowy lakier i słabszy połysk niż reszta drewna
+  const cone = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: woodTexture(C.cone, C.woodDark, true), roughness: 0.6,
+    clearcoat: 0.6, clearcoatRoughness: CONFIG.wood.discClearcoatRoughness, specularIntensity: 0.45, side: THREE.DoubleSide });
   cone.map.repeat.set(12, 1);
   const gold = new THREE.MeshStandardMaterial({ color: C.gold, metalness: CONFIG.gold.metalness, roughness: CONFIG.gold.roughness });
   const goldSoft = gold.clone(); goldSoft.roughness = 0.32;
@@ -121,11 +122,14 @@ function materials(maxTex) {
   const devil = new THREE.MeshPhysicalMaterial({ color: C.devil, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
   const horn = new THREE.MeshPhysicalMaterial({ color: '#2a0e08', roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.15 });
   const eye = new THREE.MeshStandardMaterial({ color: '#2a1400', emissive: C.devilEyes, emissiveIntensity: CONFIG.devil.eyeIdle });
-  const cape = new THREE.MeshPhysicalMaterial({ color: C.devilCape, roughness: 0.55, sheen: 1, sheenColor: '#7a0d1a', sheenRoughness: 0.4, side: THREE.DoubleSide });
+  // peleryna: zewnątrz prawie czarna, w środku ciemnoczerwona; stójka obustronna
+  const cape = new THREE.MeshPhysicalMaterial({ color: C.devilCape, roughness: 0.55, sheen: 1, sheenColor: '#7a0d1a', sheenRoughness: 0.4, side: THREE.FrontSide });
+  const capeInner = new THREE.MeshPhysicalMaterial({ color: C.devilCapeInner, roughness: 0.6, sheen: 1, sheenColor: '#d0203a', sheenRoughness: 0.5, side: THREE.BackSide });
+  const capeCollar = new THREE.MeshPhysicalMaterial({ color: C.devilCape, roughness: 0.55, sheen: 1, sheenColor: '#7a0d1a', sheenRoughness: 0.4, side: THREE.DoubleSide });
   const fang = new THREE.MeshStandardMaterial({ color: '#f4ecd8', roughness: 0.3 });
   // romby: polerowane złoto jak reszta, odrobinę jaśniejsze odbicie, żeby było je widać na ciemnej pochyłości
   const diamond = gold.clone(); diamond.envMapIntensity = 1.6;
-  return { wood, track, apron, cone, gold, goldSoft, pocket, band, ball, devil, horn, eye, cape, fang, diamond };
+  return { wood, track, apron, cone, gold, goldSoft, pocket, band, ball, devil, horn, eye, cape, capeInner, capeCollar, fang, diamond };
 }
 
 // ───────────────────────── misa (część nieruchoma) ─────────────────────────
@@ -142,16 +146,18 @@ function buildBowl(M) {
   add(lathe([[R_TR, ZB2], [R_RING, ZR]]), M.apron);                                                        // pochyłość
   add(lathe([[R_TR + 0.002, ZB2 + 0.001], [R_TR - 0.002, ZB2 - 0.001]], 160), M.goldSoft);               // złota linia na krawędzi toru
   add(lathe([[1.0, ZTAB], [0.6, ZTAB]], 96), M.wood);                                                      // spód
-  // 8 rombów leżących na pochyłości: wydłużony romb (długa oś wzdłuż promienia) ze ściętym grzbietem,
-  // podstawa dokładnie na powierzchni. Fizyka: kapsuły DIAS (physics.js) w tym samym miejscu.
+  // 8 rombów leżących płasko na pochyłości (równolegle do niej), dłuższą osią wzdłuż obwodu.
+  // Ta sama oś i długość co kapsuły DIAS w physics.js, więc kulka odbija się od tego, co widać.
   const nr = -(ZB2 - ZR), nz = F.R_TR - F.R_RING, nl = Math.hypot(nr, nz);
-  const { DIA_RM } = F, L = 0.032, w = 0.02, hgt = 0.0085, ridge = 0.013;
+  const { DIA_RM } = F, L = F.DIA_L + F.DIA_R, w = 0.0135, hgt = F.DIA_R - 0.002, ridge = F.DIA_L * 0.55;
   for (const D of F.DIAS) {
     const a = D.a;
     const up = W((Math.sin(a) * nr) / nl, (-Math.cos(a) * nr) / nl, nz / nl);                       // normalna pochyłości
-    const c = (r, side = 0, lift = 0) => W(Math.sin(a + side / r) * r, -Math.cos(a + side / r) * r, F.apronZ(r)).addScaledVector(up, lift);
-    // 0–3: obwód rombu na powierzchni, 4–5: grzbiet (krótki odcinek wzdłuż długiej osi)
-    const pts = [c(DIA_RM - L, 0, 0.001), c(DIA_RM, w, 0.001), c(DIA_RM + L, 0, 0.001), c(DIA_RM, -w, 0.001), c(DIA_RM - ridge, 0, hgt), c(DIA_RM + ridge, 0, hgt)];
+    // punkt na pochyłości: dr – przesunięcie wzdłuż spadku (w płaszczyźnie r–z), along – wzdłuż obwodu, lift – nad powierzchnię
+    const sr = (F.R_TR - F.R_RING) / Math.hypot(F.R_TR - F.R_RING, ZB2 - ZR);
+    const c = (dr, along = 0, lift = 0) => { const r = DIA_RM + dr * sr; return W(Math.sin(a + along / r) * r, -Math.cos(a + along / r) * r, F.apronZ(r)).addScaledVector(up, lift); };
+    // 0–3: obwód rombu (końce wzdłuż obwodu, boki w dół i w górę pochyłości), 4–5: niski grzbiet
+    const pts = [c(0, -L, 0.0008), c(w, 0, 0.0008), c(0, L, 0.0008), c(-w, 0, 0.0008), c(0, -ridge, hgt), c(0, ridge, hgt)];
     const tris = [[4, 0, 1], [4, 1, 5], [5, 1, 2], [5, 2, 3], [5, 3, 4], [4, 3, 0], [0, 3, 2], [0, 2, 1]];
     const mid = pts.reduce((m, p) => m.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length);
     const pos = [], e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3(), cen = new THREE.Vector3();
@@ -240,86 +246,124 @@ function taperTube(curve, r0, r1, seg = 20, rad = 10) {
 }
 
 // ───────────────────────── diabełek na wieżyczce ─────────────────────────
-/** Własna, stylizowana postać: smukły diabeł stojący na szczycie wieżyczki, z trójzębem w prawej ręce,
-    lewą ręką wspartą na biodrze i krótką peleryną ze stójką. Głowa w kształcie odwróconego jajka z ostrą
-    bródką, spiczaste uszy, zakrzywione rogi, skośne świecące oczy i złośliwy uśmiech. Ogon to jedna ciągła rura
-    (TubeGeometry po CatmullRomCurve3) wychodząca z bioder i zakończona grotem.
-    Zwraca grupę, głowę (obraca się za kulką) i oczy (jaśnieją w trakcie losowania). Wymiary w jednostkach koła. */
+/** Własna, stylizowana postać stojąca na szczycie wieżyczki: gładki tułów (szersza klatka, wcięta talia),
+    krótka gruba szyja, kończyny z dwóch stożkowych segmentów (łokcie i kolana), dłonie i kopytka jako osobne bryły.
+    Prawa dłoń zaciśnięta na drzewcu trójzębu (trójząb z boku i z przodu – nie zahacza o rogi przy obrocie głowy),
+    lewa wsparta na biodrze. Miękka peleryna z wielu segmentów faluje (update co klatkę), od środka ciemnoczerwona.
+    Ogon: jedna ciągła rura (TubeGeometry po CatmullRomCurve3) wychodzi z bioder POD dolnym brzegiem peleryny
+    i kończy się grotem. Głowa: odwrócone jajko z ostrą bródką, spiczaste uszy, zakrzywione rogi, skośne
+    świecące oczy, złośliwy uśmiech. Wymiary w jednostkach koła (przed CONFIG.devil.scale). */
 function buildDevil(M, dot) {
   const g = new THREE.Group();
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const add = (geo, mat, parent = g) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; parent.add(m); return m; };
-  const limb = (pts, r0, r1, mat, parent = g) => add(taperTube(new THREE.CatmullRomCurve3(pts), r0, r1, 20, 10), mat, parent);
-  const joint = (p, r, mat, parent = g) => { const m = add(new THREE.SphereGeometry(r, 14, 10), mat, parent); m.position.copy(p); return m; };
+  const ball = (p, r, mat, parent = g, sx = 1, sy = 1, sz = 1) => { const m = add(new THREE.SphereGeometry(r, 32, 24), mat, parent); m.position.copy(p); m.scale.set(sx, sy, sz); return m; };
+  /** Stożkowy segment kończyny od a do b (promienie r0 → r1), z kulą w stawie a. */
+  const bone = (a, b, r0, r1, mat, parent = g) => {
+    const d = new THREE.Vector3().subVectors(b, a), geo = new THREE.CylinderGeometry(r1, r0, d.length(), 28, 1, true);
+    const m = add(geo, mat, parent);
+    m.position.copy(a).addScaledVector(d, 0.5);
+    m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
+    ball(a, r0, mat, parent);
+    return m;
+  };
+  /** Gładka bryła toczona z kilku punktów profilu (wygładzone krzywą, wiele segmentów – bez widocznych ścianek). */
+  const smoothLathe = (prof, n = 48, seg = 64) => {
+    const pts = new THREE.SplineCurve(prof.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(n).map((p) => new THREE.Vector2(Math.max(p.x, 1e-4), p.y));
+    return new THREE.LatheGeometry(pts, seg);
+  };
 
-  // tułów: toczony profil – szeroka klatka, wąska talia (spłaszczony z przodu na tył)
-  const torso = add(lathe([[0.0001, 0.05], [0.011, 0.052], [0.013, 0.06], [0.0102, 0.073], [0.014, 0.088], [0.018, 0.1], [0.016, 0.108], [0.008, 0.115], [0.0055, 0.122], [0.0001, 0.124]], 28), M.devil);
-  torso.scale.z = 0.72;
+  // tułów: jedna gładka bryła – biodra, wcięta talia, szeroka klatka, zaokrąglone barki, gruba nasada szyi
+  const torso = add(smoothLathe([[0.0001, 0.049], [0.0095, 0.051], [0.0128, 0.058], [0.0112, 0.068], [0.0102, 0.075], [0.0142, 0.088],
+    [0.0182, 0.099], [0.0178, 0.107], [0.0125, 0.113], [0.009, 0.117], [0.0001, 0.119]]), M.devil);
+  torso.scale.z = 0.74;
+  // krótka, gruba szyja
+  const neck = add(new THREE.CylinderGeometry(0.0078, 0.0092, 0.016, 32, 1, true), M.devil); neck.position.y = 0.121;
 
-  // nogi z lekko ugiętymi kolanami i kopytkami
+  // nogi: udo + łydka, kopytka
   for (const s of [-1, 1]) {
-    const hip = V(0.007 * s, 0.056, 0), knee = V(0.011 * s, 0.03, 0.006), ankle = V(0.012 * s, 0.008, -0.001);
-    limb([hip, V(0.009 * s, 0.043, 0.004), knee, V(0.0118 * s, 0.018, 0.002), ankle], 0.0062, 0.0036, M.devil);
-    const hoof = add(new THREE.CylinderGeometry(0.0035, 0.0052, 0.008, 10), M.horn); hoof.position.set(0.012 * s, 0.004, 0.001);
+    const hip = V(0.0075 * s, 0.056, 0), knee = V(0.0105 * s, 0.032, 0.0065), ankle = V(0.0115 * s, 0.0085, -0.001);
+    bone(hip, knee, 0.0074, 0.0058, M.devil); bone(knee, ankle, 0.0058, 0.0042, M.devil); ball(ankle, 0.0042, M.devil);
+    ball(V(0.0115 * s, 0.0045, 0.0035), 0.0056, M.horn, g, 0.95, 0.62, 1.45);                       // kopytko
   }
-  // ręce: lewa na biodrze, prawa trzyma trójząb
-  limb([V(-0.016, 0.104, 0), V(-0.027, 0.094, -0.003), V(-0.032, 0.082, -0.004), V(-0.022, 0.072, 0.002), V(-0.013, 0.068, 0.004)], 0.0045, 0.003, M.devil);
-  joint(V(-0.013, 0.068, 0.004), 0.0042, M.devil);
-  const hand = V(0.037, 0.088, 0.014);
-  limb([V(0.016, 0.104, 0), V(0.026, 0.096, 0.002), V(0.031, 0.086, 0.006), hand], 0.0045, 0.003, M.devil);
-  joint(hand, 0.0045, M.devil);
-  // trójząb (złoty): drzewce, poprzeczka, trzy zęby z grotami
-  const shaft = add(new THREE.CylinderGeometry(0.0022, 0.0022, 0.19, 10), M.gold); shaft.position.set(hand.x, 0.095, hand.z);
-  const top = 0.19, bar = add(new THREE.CylinderGeometry(0.0022, 0.0022, 0.026, 8), M.gold); bar.rotation.z = Math.PI / 2; bar.position.set(hand.x, top, hand.z);
+  // lewa ręka: łokieć w bok i do tyłu, dłoń wsparta na biodrze
+  const lSh = V(-0.0175, 0.104, 0), lEl = V(-0.033, 0.085, -0.005), lHa = V(-0.0145, 0.0705, 0.0035);
+  bone(lSh, lEl, 0.0062, 0.0048, M.devil); bone(lEl, lHa, 0.0048, 0.0037, M.devil);
+  ball(lHa, 0.0052, M.devil, g, 1, 0.85, 1.1);
+  // prawa ręka: przedramię do przodu, pięść zaciśnięta na drzewcu
+  const shaftX = 0.045, shaftZ = 0.024;
+  const rSh = V(0.0175, 0.104, 0), rEl = V(0.031, 0.08, 0.002), rHa = V(shaftX, 0.089, shaftZ);
+  bone(rSh, rEl, 0.0062, 0.0048, M.devil); bone(rEl, rHa, 0.0048, 0.0037, M.devil);
+  ball(rHa, 0.0056, M.devil, g, 1.05, 1.25, 1.05);                                                   // pięść obejmuje drzewce
+  for (const k of [-1, 1]) ball(V(shaftX + 0.0035, 0.089 + k * 0.0032, shaftZ + 0.0033), 0.0024, M.devil);  // kłykcie
+  // trójząb: drzewce przechodzi przez pięść; poprzeczka i zęby w płaszczyźnie przodem do gracza
+  const top = 0.205;
+  const shaft = add(new THREE.CylinderGeometry(0.0022, 0.0022, top - 0.004, 16), M.gold); shaft.position.set(shaftX, 0.004 + (top - 0.004) / 2, shaftZ);
+  ball(V(shaftX, 0.004, shaftZ), 0.0028, M.gold);
+  const bar = add(new THREE.CylinderGeometry(0.002, 0.002, 0.024, 12), M.gold); bar.rotation.z = Math.PI / 2; bar.position.set(shaftX, top, shaftZ);
   for (const s of [-1, 0, 1]) {
-    const x = hand.x + s * 0.012;
-    const prong = s ? limb([V(x, top, hand.z), V(x + s * 0.002, top + 0.012, hand.z), V(x + s * 0.001, top + 0.026, hand.z)], 0.002, 0.0016, M.gold)
-      : add(new THREE.CylinderGeometry(0.002, 0.002, 0.03, 8), M.gold);
-    if (!s) prong.position.set(x, top + 0.015, hand.z);
-    const tip = add(new THREE.ConeGeometry(0.0042, 0.011, 4), M.gold); tip.position.set(x + s * 0.001, top + 0.03 + (s ? -0.002 : 0.002), hand.z);
+    const x = shaftX + s * 0.012;
+    if (s) add(taperTube(new THREE.CatmullRomCurve3([V(x, top, shaftZ), V(x + s * 0.0022, top + 0.011, shaftZ), V(x + s * 0.001, top + 0.024, shaftZ)]), 0.002, 0.0016, 16, 12), M.gold);
+    else { const p = add(new THREE.CylinderGeometry(0.002, 0.002, 0.026, 12), M.gold); p.position.set(x, top + 0.013, shaftZ); }
+    const tip = add(new THREE.ConeGeometry(0.0042, 0.011, 4), M.gold); tip.position.set(x + s * 0.001, top + 0.03 - (s ? 0.004 : 0), shaftZ);
   }
 
-  // peleryna ze stójką (tylko z tyłu, do pasa – spod niej wychodzi ogon)
-  const capeProf = [[0.0175, 0.108], [0.024, 0.098], [0.029, 0.084], [0.033, 0.068]];
-  const capeGeo = lathe(capeProf, 12, Math.PI / 2 + 0.12, Math.PI - 0.24), cp = capeGeo.attributes.position;
-  for (let i = 1; i < 12; i += 2) cp.setY(i * capeProf.length + capeProf.length - 1, capeProf[capeProf.length - 1][1] - 0.014);  // poszarpany brzeg w ząbki
-  capeGeo.computeVertexNormals();
-  const cape = add(capeGeo, M.cape); cape.scale.z = 0.95;
-  const collar = add(lathe([[0.0165, 0.11], [0.02, 0.122], [0.026, 0.138], [0.029, 0.146]], 20, Math.PI / 2 + 0.25, Math.PI - 0.5), M.cape); collar.scale.z = 0.9;
+  // peleryna: siatka 28×14 wygięta wokół pleców; pozycje liczone co klatkę (fala), dwie strony w dwóch materiałach
+  const CU = 28, CV = 14, capeGeo = new THREE.PlaneGeometry(1, 1, CU, CV), cpos = capeGeo.attributes.position;
+  const capeAt = (u, v, t, out) => {
+    const phi = Math.PI / 2 + 0.47 + u * (Math.PI - 0.94);                                          // tylko plecy, z dala od ramion
+    const y = 0.109 - v * 0.05, r = 0.0195 + v * 0.017;                                             // od barków do bioder, rozszerza się
+    // fałdy tkaniny (stałe) + powolna fala w dół peleryny; im niżej, tym luźniej
+    const folds = v * 0.0034 * Math.sin(u * Math.PI * 6);
+    const wave = v * v * 0.0042 * Math.sin(phi * 4 + t * 1.5 - v * 3.2) + v * 0.0016 * Math.sin(t * 0.8 + u * 5);
+    const hem = v * v * 0.006 * Math.max(0, Math.sin(u * Math.PI * 7));                            // lekko poszarpany dół
+    const lift = v * v * 0.003 * (1 + Math.sin(t * 1.1 + u * 3)) * 0.5;                            // dół lekko odstaje przy ruchu
+    return out.set(Math.sin(phi) * (r + folds + wave + lift), y - hem, Math.cos(phi) * (r + folds + wave + lift) * 0.92);
+  };
+  const tmp = new THREE.Vector3();
+  const updateCape = (t) => {
+    for (let j = 0; j <= CV; j++) for (let i = 0; i <= CU; i++) { capeAt(i / CU, j / CV, t, tmp); cpos.setXYZ(j * (CU + 1) + i, tmp.x, tmp.y, tmp.z); }
+    cpos.needsUpdate = true; capeGeo.computeVertexNormals();
+  };
+  updateCape(0);
+  // która strona jest zewnętrzna: normalna w środku siatki vs kierunek od osi postaci
+  const mid = Math.floor(CV / 2) * (CU + 1) + Math.floor(CU / 2), nrm = capeGeo.attributes.normal;
+  const outward = nrm.getX(mid) * cpos.getX(mid) + nrm.getZ(mid) * cpos.getZ(mid) > 0;
+  M.cape.side = outward ? THREE.FrontSide : THREE.BackSide;          // zewnętrzna strona: prawie czarna
+  M.capeInner.side = outward ? THREE.BackSide : THREE.FrontSide;     // wewnętrzna: ciemnoczerwona
+  add(capeGeo, M.cape); add(capeGeo, M.capeInner);
+  // stójka: gładka, za głową
+  const collar = add(new THREE.LatheGeometry([[0.0135, 0.11], [0.0165, 0.119], [0.0205, 0.13], [0.0225, 0.136]].map(([r, y]) => new THREE.Vector2(r, y)), 32, Math.PI / 2 + 0.6, Math.PI - 1.2), M.capeCollar);
+  collar.scale.z = 0.9;
 
-  // ogon: jedna ciągła krzywa od bioder, łukiem w bok i w górę; grot osadzony na końcu wzdłuż stycznej
-  const tailCurve = new THREE.CatmullRomCurve3([V(0, 0.06, -0.003), V(0, 0.05, -0.018), V(0.01, 0.036, -0.036), V(0.03, 0.038, -0.05), V(0.043, 0.06, -0.048), V(0.044, 0.088, -0.038), V(0.036, 0.104, -0.03)]);
-  add(new THREE.TubeGeometry(tailCurve, 64, 0.0032, 10, false), M.devil);
-  joint(tailCurve.getPoint(0), 0.0034, M.devil);
-  const spadeGeo = new THREE.ConeGeometry(0.0085, 0.017, 4); spadeGeo.translate(0, 0.0085, 0); spadeGeo.scale(1, 1, 0.32);
+  // ogon: z bioder w dół i do tyłu – pod brzegiem peleryny – potem łukiem w bok i w górę; grot na końcu wzdłuż stycznej
+  const tailCurve = new THREE.CatmullRomCurve3([V(0, 0.058, -0.004), V(0, 0.047, -0.016), V(0.006, 0.034, -0.032), V(0.024, 0.03, -0.048),
+    V(0.044, 0.045, -0.05), V(0.052, 0.072, -0.042), V(0.048, 0.098, -0.03), V(0.04, 0.11, -0.022)]);
+  add(new THREE.TubeGeometry(tailCurve, 96, 0.0032, 16, false), M.devil);
+  const spadeGeo = new THREE.ConeGeometry(0.0085, 0.017, 4, 1); spadeGeo.translate(0, 0.0085, 0); spadeGeo.scale(1, 1, 0.32);
   const spade = add(spadeGeo, M.devil);
-  spade.position.copy(tailCurve.getPoint(1));
+  spade.position.copy(tailCurve.getPoint(1)).addScaledVector(tailCurve.getTangent(1), -0.001);
   spade.quaternion.setFromUnitVectors(V(0, 1, 0), tailCurve.getTangent(1).normalize());
 
   // ── głowa (obraca się za kulką) ──
-  const head = new THREE.Group(); head.position.y = 0.152; g.add(head);
-  const neck = add(new THREE.CylinderGeometry(0.0055, 0.0065, 0.014, 12), M.devil); neck.position.y = 0.125;
-  const skull = add(lathe([[0.0001, -0.03], [0.006, -0.026], [0.014, -0.016], [0.02, -0.002], [0.021, 0.01], [0.018, 0.022], [0.01, 0.03], [0.0001, 0.033]], 32), M.devil, head);
+  const head = new THREE.Group(); head.position.y = 0.146; g.add(head);
+  const skull = add(smoothLathe([[0.0001, -0.03], [0.006, -0.026], [0.014, -0.016], [0.02, -0.002], [0.021, 0.01], [0.018, 0.022], [0.01, 0.03], [0.0001, 0.033]], 48, 72), M.devil, head);
   skull.scale.z = 0.9;
-  const goatee = add(new THREE.ConeGeometry(0.0052, 0.02, 10), M.horn, head); goatee.position.set(0, -0.036, 0.006); goatee.rotation.x = Math.PI - 0.35;
+  const goatee = add(new THREE.ConeGeometry(0.0052, 0.02, 24), M.horn, head); goatee.position.set(0, -0.036, 0.006); goatee.rotation.x = Math.PI - 0.35;
   const eyes = [];
   for (const s of [-1, 1]) {
-    // spiczaste uszy
-    const ear = add(new THREE.ConeGeometry(0.006, 0.021, 8), M.devil, head); ear.position.set(0.021 * s, 0.003, -0.002); ear.rotation.z = -s * (Math.PI / 2 - 0.45); ear.scale.z = 0.45;
-    // rogi: od czubka głowy na boki, w górę i z powrotem do przodu
-    limb([V(0.009 * s, 0.025, 0), V(0.02 * s, 0.034, -0.002), V(0.03 * s, 0.048, -0.002), V(0.029 * s, 0.062, 0.004), V(0.021 * s, 0.07, 0.011)], 0.0056, 0.0006, M.horn, head);
-    // skośne oczy (wewnętrzny kącik niżej) i brwi
-    const eye = add(new THREE.SphereGeometry(0.0045, 16, 10), M.eye, head); eye.position.set(0.0082 * s, 0.006, 0.0165); eye.scale.set(1.55, 0.62, 0.5); eye.rotation.z = s * 0.4; eye.castShadow = false;
+    const ear = add(new THREE.ConeGeometry(0.006, 0.021, 24), M.devil, head); ear.position.set(0.021 * s, 0.003, -0.002); ear.rotation.z = -s * (Math.PI / 2 - 0.45); ear.scale.z = 0.45;
+    add(taperTube(new THREE.CatmullRomCurve3([V(0.009 * s, 0.024, 0), V(0.02 * s, 0.034, -0.002), V(0.03 * s, 0.048, -0.002), V(0.029 * s, 0.062, 0.004), V(0.021 * s, 0.07, 0.011)]), 0.0056, 0.0006, 40, 20), M.horn, head);
+    const eye = add(new THREE.SphereGeometry(0.0045, 32, 20), M.eye, head); eye.position.set(0.0082 * s, 0.006, 0.0165); eye.scale.set(1.55, 0.62, 0.5); eye.rotation.z = s * 0.4; eye.castShadow = false;
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: CONFIG.colors.devilEyes, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.5 }));
     glow.scale.setScalar(0.022); glow.position.set(0.0082 * s, 0.006, 0.019); head.add(glow);
     eye.userData.glow = glow; eyes.push(eye);
-    const brow = add(new THREE.BoxGeometry(0.012, 0.0022, 0.003), M.horn, head); brow.position.set(0.0085 * s, 0.0128, 0.0172); brow.rotation.z = s * 0.5;
+    const brow = add(new THREE.CapsuleGeometry(0.0012, 0.01, 8, 16), M.horn, head); brow.position.set(0.0085 * s, 0.0128, 0.0174); brow.rotation.z = Math.PI / 2 + s * 0.5;
   }
-  // złośliwy uśmiech z kłem
-  const grin = add(new THREE.TorusGeometry(0.0078, 0.0013, 8, 24, Math.PI * 0.75), M.horn, head);
+  const grin = add(new THREE.TorusGeometry(0.0078, 0.0013, 16, 48, Math.PI * 0.75), M.horn, head);
   grin.position.set(0, -0.008, 0.0152); grin.rotation.set(-0.2, 0, Math.PI * 1.125);
-  const fang = add(new THREE.ConeGeometry(0.0013, 0.0042, 6), M.fang, head); fang.position.set(0.0042, -0.0148, 0.0148); fang.rotation.x = Math.PI;
-  return { group: g, head, eyes };
+  const fang = add(new THREE.ConeGeometry(0.0013, 0.0042, 16), M.fang, head); fang.position.set(0.0042, -0.0148, 0.0148); fang.rotation.x = Math.PI;
+  return { group: g, head, eyes, updateCape };
 }
 
 // ───────────────────────── iskry ─────────────────────────
@@ -373,6 +417,7 @@ export function buildScene(renderer, { mobile = false, reduced = false } = {}) {
   const M = materials(renderer.capabilities.maxTextureSize), dot = dotTexture();
   // drewno dostaje mapę otoczenia wprost (tylko wtedy działa envMapIntensity) – słabsze odbicia = lakier, nie plastik
   for (const m of [M.wood, M.track, M.apron, M.cone]) { m.envMap = scene.environment; m.envMapIntensity = CONFIG.wood.envMapIntensity; }
+  M.cone.envMapIntensity = CONFIG.wood.discEnvMapIntensity;
   M.diamond.envMap = scene.environment;
   const bowl = buildBowl(M), rotor = buildRotor(M);
   scene.add(bowl, rotor);

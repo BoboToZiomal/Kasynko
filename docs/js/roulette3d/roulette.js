@@ -244,6 +244,7 @@ export async function createRoulette(container, options = {}) {
       l.intensity = l.userData.base * (1 + fl * n);
     });
     if (!reduced) S.sparks.update(dt, clock);
+    if (!reduced) S.devil.updateCape(clock);                       // peleryna faluje (przy ograniczonym ruchu stoi)
   }
   let slowT = null, lastResultAt = null;
   const tmpV = new THREE.Vector3();
@@ -269,13 +270,15 @@ export async function createRoulette(container, options = {}) {
       for (const b of bounds) { pv.copy(b).project(camera); x0 = Math.min(x0, pv.x); x1 = Math.max(x1, pv.x); y0 = Math.min(y0, pv.y); y1 = Math.max(y1, pv.y); }
       camRight.setFromMatrixColumn(camera.matrixWorld, 0); camUp.setFromMatrixColumn(camera.matrixWorld, 1);
       aim.addScaledVector(camRight, ((x0 + x1) / 2) * th * camera.aspect * d).addScaledVector(camUp, ((y0 + y1) / 2) * th * d);
-      d *= Math.max((x1 - x0) / 2, (y1 - y0) / 2) / CONFIG.framePad;
+      d *= Math.max((x1 - x0) / 2, (y1 - y0) / 2) / (camera.aspect < 1 ? CONFIG.framePadPortrait : CONFIG.framePad);
     }
     fitDist.d = d; fitAim.copy(aim);
     // mgła liczona od kamery – przy dalszej kamerze (telefon w pionie) nie przyciemnia koła
     S.scene.fog.near = d + 1.2; S.scene.fog.far = d + 6;
   }
-  const portraitK = () => Math.min(1, camera.aspect) ** 2;
+  // siła zbliżenia: słabsza na wąskim kontenerze (telefon) i w pionie – koło nie wychodzi mocno poza kadr
+  let boxW = 800;
+  const portraitK = () => Math.min(1, camera.aspect) ** 2 * clamp((boxW - 300) / 700, 0.25, 1);
   /** W pionie kamera patrzy bardziej z góry: koło jest wtedy okrąglejsze i wypełnia szerokość ekranu. */
   const idleElev = () => CONFIG.idle.elev + (1 - Math.min(1, camera.aspect)) * CONFIG.portraitElev;
   function placeCamera() {
@@ -306,7 +309,7 @@ export async function createRoulette(container, options = {}) {
   io.observe(container);
   function resize() {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
-    renderer.setSize(w, h, false);
+    renderer.setSize(w, h, false); boxW = w;
     camera.aspect = w / h; camera.updateProjectionMatrix();
     fitFrame();
     if (!raf) { placeCamera(); renderer.render(S.scene, camera); }

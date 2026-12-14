@@ -17,8 +17,9 @@ export const CONFIG = {
   fov: 30,
   idle: { elev: 50, azim: -12, dist: 3.55 },        // widok całego koła: wysokość [°], obrót [°]; odległość dobiera framePad
   close: { elev: 58, dist: 2.5, follow: 0.42 },    // zbliżenie: odległość względem idle.dist (2.5/3.55 ≈ 70%); follow – jak mocno kadr idzie za kulką
-  portraitElev: 20,         // o ile stopni wyżej kamera na wąskim ekranie w pionie
+  portraitElev: 30,         // o ile stopni wyżej kamera na wąskim ekranie w pionie (koło okrąglejsze, wypełnia szerokość)
   framePad: 0.94,           // jaką część kontenera zajmuje koło w widoku ogólnym (kamera sama dobiera odległość)
+  framePadPortrait: 0.92,   // to samo na ekranie w pionie (aspect < 1): koło na ~92% szerokości
   camDamp: 2.4,              // szybkość wygładzania ruchu kamery (większa = szybciej)
 
   // ── jakość ──
@@ -42,9 +43,10 @@ export const CONFIG = {
     devilEyes: '#ffb21a',
     felt: '#33070d',          // bordowy filc stołu
     devilCape: '#1c0408',
+    devilCapeInner: '#5c0a14',  // wewnętrzna strona peleryny
   },
   gold: { roughness: 0.2, metalness: 1 },
-  wood: { roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.28, envMapIntensity: 0.4 },  // lakier: im większe clearcoatRoughness, tym bardziej rozmyte odbicia
+  wood: { roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.28, envMapIntensity: 0.4, discEnvMapIntensity: 0.16, discClearcoatRoughness: 0.55 },  // lakier: im większe clearcoatRoughness, tym bardziej rozmyte odbicia
   contactShadow: 0.8,        // siła miękkiego cienia pod kołem (0–1)
 
   // ── piekielny ogień ──

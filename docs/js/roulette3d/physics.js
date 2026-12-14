@@ -9,7 +9,7 @@
   const R_RIM = 0.93, R_TR = 0.84, R_RING = 0.8, R_PK = 0.69, R_IN = 0.56, R_TOP = 0.12, RB = 0.037, FT = 0.01;
   const OMEGA = 1.6;                 // prędkość wirnika [rad/s], zgodnie z ruchem wskazówek zegara
   const GRAV = 24.5;                 // g w promieniach koła na s² (koło o promieniu ~40 cm)
-  const DIA_R = 0.011, DIA_L = 0.01, DIA_RM = (R_RING + R_TR) / 2;
+  const DIA_R = 0.008, DIA_L = 0.022, DIA_RM = (R_RING + R_TR) / 2;   // romb: kapsuła wzdłuż obwodu (promień, pół-długość, położenie)
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const mod = (a, m) => ((a % m) + m) % m;
   const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -27,14 +27,15 @@
   const addSegs = (prof, rot, mat) => prof.slice(0, -1).forEach((a, i) => SEGS.push({ a, b: prof[i + 1], rot, ...mat(i) }));
   addSegs(PROF_STATIC, false, (i) => (i === 0 ? { e: 0.3, mu: 0.02 } : i === 1 ? { e: 0.25, mu: 0.02 } : { e: 0.3, mu: 0.04 }));
   addSegs(PROF_ROTOR, true, (i) => (i === 0 ? { e: 0.4, mu: 0.02 } : i <= 2 ? { e: 0.45, mu: 0.015 } : { e: 0.45, mu: 0.04 }));
-  // romby na zjeździe (kapsuły wzdłuż promienia, lekko wystające nad powierzchnię)
+  // romby na zjeździe: płaskie, leżą na pochyłości dłuższą osią wzdłuż obwodu (kapsuła lekko wystaje nad powierzchnię)
   const DIAS = [];
   {
     const nr = -(ZB2 - ZR), nz = R_TR - R_RING, nl = Math.hypot(nr, nz);   // normalna zjazdu (r, z)
+    const rr = DIA_RM - (nr / nl) * 0.003, zz = apronZ(DIA_RM) - (nz / nl) * 0.003;
+    const end = (a) => [Math.sin(a) * rr, -Math.cos(a) * rr, zz];
     for (let k = 0; k < 8; k++) {
-      const a = (k * TAU) / 8 + TAU / 16;
-      const end = (r) => { const z = apronZ(r); const rr = r - (nr / nl) * 0.003, zz = z - (nz / nl) * 0.003; return [Math.sin(a) * rr, -Math.cos(a) * rr, zz]; };
-      DIAS.push({ a, p: end(DIA_RM - DIA_L), q: end(DIA_RM + DIA_L) });
+      const a = (k * TAU) / 8 + TAU / 16, da = DIA_L / DIA_RM;
+      DIAS.push({ a, p: end(a - da), q: end(a + da) });
     }
   }
   /** Wysokość powierzchni pod kulką (do cienia) i normalna w płaszczyźnie (r, z). */
