@@ -2708,3 +2708,28 @@ html { background: var(--bg); }
   .s3d .nv-hero { flex-direction: column; justify-content: flex-end; height: clamp(170px, 46vw, 240px); }
   .s3d-on .nv-hero .nv-hsvg { display: none; }
 }
+
+/* Drezdenko kontra Chybice – bębny WebGL (etap 2): siatka DOM zostaje jako przezroczysta warstwa (odznaki mnożników, imiona, walka) */
+.glreels .nv-gridwrap { background: none; }
+.glreels .nv-gridwrap::before { content: ''; position: absolute; inset: 0; border-radius: 16px; padding: 8px; pointer-events: none;
+  background: linear-gradient(90deg, #2f8a4a, #8a7a4a 50%, #d9731f);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.glreels .nv-grid { background: transparent; }
+.glreels .nv-cell > svg { visibility: hidden; }
+.glreels .nv-cell.win { animation: none; }
+.glreels .nv-cell.win::before { display: none; }
+.glreels .nv-heroreel { background: transparent; animation: none; }
+.glreels .nv-heroreel.drezdenko, .glreels .nv-heroreel.chybice { box-shadow: none; }
+.glreels .nv-heroreel.sticky { box-shadow: inset 0 0 0 3px #ff6b3d, 0 0 18px #ff3b1f; }
+.glreels .nv-heroreel.champ { box-shadow: inset 0 0 0 4px #ffd23d, 0 0 24px rgba(255,210,61,.8); }
+.glreels .nv-heroreel .nv-hsvg { visibility: hidden; }
+.glreels .nv-heroreel.pre { opacity: 0; }
+.glreels .nv-heroreel.land .nv-hr-badge { animation: nvBadgeIn .7s cubic-bezier(.2,1.5,.4,1) both; }
+.glreels .nv-heroreel.land .nv-hr-name { animation: nvNameIn .4s .15s ease-out both; }
+@keyframes nvBadgeIn { 0% { transform: scale(3.2); opacity: 0; } 35% { opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes nvNameIn { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.nv-lines polyline.gl { animation: none; fill: none; stroke-linecap: round; stroke-linejoin: round; filter: none; }
+.nv-lines polyline.glw { opacity: .45; filter: blur(4px); }
+.nv-amt { position: absolute; left: 0; top: 0; z-index: 7; pointer-events: none; white-space: nowrap; font-family: Anton, Impact, sans-serif; font-size: clamp(15px, 3vw, 24px); line-height: 1;
+  padding: 4px 9px; border-radius: 9px; background: rgba(14,9,6,.88); box-shadow: 0 0 0 2px currentColor, 0 4px 14px rgba(0,0,0,.6); }
+@media (prefers-reduced-motion: reduce) { .glreels .nv-heroreel.land .nv-hr-badge { animation-duration: .2s; } }

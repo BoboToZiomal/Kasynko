@@ -8,16 +8,18 @@ import { buildTown } from './town.js';
 import { proceduralFighter, gltfFighter, LOOKS } from './fighter.js';
 import { QualityGovernor, LEVELS } from './quality.js';
 import * as TX from './textures.js';
+import { createReels } from './reels.js';
 
 const WHO = { drezdenko: 'D', chybice: 'C' };
 const FOV = 30, NEAR_Z = 0.38;          // wybrany zawodnik stoi o NEAR_Z bliżej kamery
 const DIM = 0.72;                       // jasność zawodnika, za którym nie stoisz
 
 /**
- * container – element, w którym leży płótno (arena gry); anchors() → { band, D, C, center } w pikselach względem containera:
- *   band – prostokąt płótna, D/C – „okienka” zawodników (stopy na dolnej krawędzi), center – czy środek sceny jest odsłonięty.
+ * container – element, w którym leży płótno (arena gry); anchors() → { band, D, C, grid, center } w pikselach względem containera:
+ *   band – prostokąt płótna, D/C – „okienka” zawodników (stopy na dolnej krawędzi), grid – siatka bębnów (rysowana
+ *   w drugim przebiegu, gdy podano symbole SYM), center – czy środek sceny jest odsłonięty.
  */
-export async function createScene(container, { side = 'drezdenko', anchors, reduced = false, onProgress = () => {}, models = 'assets/nvp/' } = {}) {
+export async function createScene(container, { side = 'drezdenko', anchors, reduced = false, onProgress = () => {}, models = 'assets/nvp/', SYM = null } = {}) {
   onProgress(0.5, 'Budowanie sceny');
   await TX.fontsReady();
   const mobile = matchMedia('(pointer: coarse)').matches || innerWidth < 900;
@@ -29,6 +31,8 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.autoClear = false;            // dwa przebiegi: scena 3D, potem bębny w prostokącie siatki
+  renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
   scene.background = TX.sky();
@@ -81,7 +85,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   const gov = new QualityGovernor({ target: mobile ? 45 : 60, start: mobile ? 1 : 0, devicePixelRatio: Math.min(devicePixelRatio || 1, 2), onChange: applyQuality });
 
   // ── układ: kamera i postacie dopasowane do okienek na stronie ──
-  let W = 0, H = 0;
+  let W = 0, H = 0, gridR = null, reels = null;
   const lay = { d: 6, cy: 0.8, tanH: Math.tan(THREE.MathUtils.degToRad(FOV / 2)) };
   function layout() {
     const a = anchors();
@@ -89,6 +93,8 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     const b = a.band;
     Object.assign(canvas.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
     W = Math.round(b.w); H = Math.round(b.h);
+    if (a.grid) gridR = { x: a.grid.x - b.x, y: a.grid.y - b.y, w: a.grid.w, h: a.grid.h };
+    if (reels && gridR) reels.layout(gridR.w, gridR.h);
     renderer.setSize(W, H, false);
     camera.aspect = W / H;
     const hpx = ((a.D.h + a.C.h) / 2) * 0.93;
@@ -176,7 +182,19 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   // ── pętla ──
   let disposed = false, ticking = false, visible = document.visibilityState !== 'hidden', onScreen = true, last = 0, clock = 0;
   const fps = { frames: 0, acc: 0, value: 0, min: Infinity };
-  function render() { renderer.render(scene, camera); }
+  function render() {
+    renderer.info.reset();
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+    renderer.clear();
+    renderer.render(scene, camera);
+    if (reels && gridR && gridR.w > 4) {
+      const y = H - (gridR.y + gridR.h);
+      renderer.setViewport(gridR.x, y, gridR.w, gridR.h); renderer.setScissor(gridR.x, y, gridR.w, gridR.h);
+      renderer.setScissorTest(true); renderer.clearDepth();
+      renderer.render(reels.scene, reels.cam);
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+    }
+  }
   function tick() {
     if (disposed) return;
     const now = performance.now();
@@ -186,6 +204,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     fps.frames++; fps.acc += dt;
     if (fps.acc >= 1) { fps.value = fps.frames / fps.acc; fps.min = Math.min(fps.min, fps.value); fps.frames = 0; fps.acc = 0; }
     F.D.fighter.update(dt); F.C.fighter.update(dt);
+    reels?.update(dt);
     placeCamera(clock);
     render();
   }
@@ -203,6 +222,10 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   (anchors.observe || []).forEach((el) => el && ro.observe(el));
 
   applyQuality(gov.settings);
+  if (SYM) {
+    onProgress(0.6, 'Bębny');
+    try { reels = await createReels({ renderer, SYM, reduced }); } catch (e) { console.warn('nvp3d: bębny', e); reels = null; }
+  }
   layout();
   setSide(side, false);
   F.D.fighter.update(0); F.C.fighter.update(0);
@@ -236,7 +259,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   })();
 
   return {
-    canvas, loaded,
+    canvas, loaded, reels,
     setSide, act, react, relayout: layout,
     get side() { return cur; },
     /** Do testów i pomiarów. */
@@ -254,6 +277,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
       document.removeEventListener('visibilitychange', onVis);
       container.removeEventListener('pointermove', onPointer);
       F.D.fighter.dispose(); F.C.fighter.dispose();
+      reels?.dispose();
       scene.traverse((o) => {
         if (o.geometry) o.geometry.dispose();
         const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];

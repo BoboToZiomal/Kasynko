@@ -74,7 +74,7 @@ function spinEvents(sp, { bet, free = null, keep = [] }) {
   if (fresh.length) ev.push({ type: 'wilds', list: fresh });
   const battle = battleOf(sp);
   if (battle) ev.push({ type: 'battle', ...battle });
-  if (sp.wins && sp.wins.length) ev.push({ type: 'lineWins', wins: sp.wins, x: Number(sp.x), amount: Math.floor(bet * Number(sp.x)) });
+  if (sp.wins && sp.wins.length) ev.push({ type: 'lineWins', wins: sp.wins, x: Number(sp.x), bet, amount: Math.floor(bet * Number(sp.x)) });
   return ev;
 }
 
@@ -85,7 +85,7 @@ export function fromBase(r) {
     ev.push(...spinEvents(r.base, { bet: r.bet }));
     const sc = Number(r.base.sc || 0);
     if (Number(r.scatterX) > 0) {
-      ev.push({ type: 'scatter', count: sc, x: Number(r.scatterX), amount: Math.floor(r.bet * Number(r.scatterX)),
+      ev.push({ type: 'scatter', count: sc, x: Number(r.scatterX), bet: r.bet, amount: Math.floor(r.bet * Number(r.scatterX)),
         cells: r.base.grid.map((s, i) => (s === 'S' ? i : -1)).filter((i) => i >= 0) });
     }
     if (!r.base.wins.length && !(Number(r.scatterX) > 0)) ev.push({ type: 'noWin' });

@@ -44,7 +44,8 @@ export class Player {
     this.stop();
     const master = (this.master = this.build(events));
     return new Promise((res) => {
-      master.eventCallback('onComplete', () => { if (this.master === master) this.master = null; res(); });
+      this._res = res;
+      master.eventCallback('onComplete', () => { if (this.master === master) { this.master = null; this._res = null; } res(); });
       master.play(0);
     });
   }
@@ -65,5 +66,6 @@ export class Player {
     const next = this.labels.map((l) => m.labels[l.label]).find((lt) => lt > t + 1e-6);
     m.seek(next ?? m.duration(), false);   // false = wywołaj po drodze .call() – stan końcowy fazy jest kompletny
   }
-  stop() { if (this.master) { this.master.kill(); this.master = null; } }
+  /** Przerwanie (np. wyjście z gry): oś czasu znika, a obietnica play() się kończy – kod czekający na nią nie wisi. */
+  stop() { const res = this._res; this._res = null; if (this.master) { this.master.kill(); this.master = null; } res?.(); }
 }
