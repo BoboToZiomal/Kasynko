@@ -46,7 +46,8 @@ async function planThrow(T, a0, extra, yieldFn) {
       if (s.tS <= goal) { consider(s); lo = mid; } else hi = mid;
     }
   }
-  for (let k = 0; k < extra; k++) { s = F.simulate(Math.max(1.5, lo - Math.random() * 1.2), a0 + (Math.random() - 0.5) * 0.6, goal); consider(s); await yieldFn(); }
+  // ten sam punkt rzutu (tam kulka właśnie doleciała), różna siła – inny przebieg odbić
+  for (let k = 0; k < extra; k++) { s = F.simulate(Math.max(1.5, lo - Math.random() * 1.2), a0, goal); consider(s); await yieldFn(); }
   return best || F.simulate(1.5, a0, 25);
 }
 
@@ -169,7 +170,7 @@ export async function createRoulette(container, options = {}) {
           // kulka wychodzi z kieszeni po łuku na tor (w tym czasie liczy się plan rzutu)
           if (!R.sim && R.t > LIFT) R.t = LIFT;
           const u = smooth(0, 1, R.t / LIFT), rr = F.R_RIM - F.RB - 0.001;
-          const p1 = W(Math.sin(R.a0) * rr, -Math.cos(R.a0) * rr, F.ZB + F.RB);
+          const p1 = W(Math.sin(R.a0) * rr, -Math.cos(R.a0) * rr, F.ZB + F.RB);              // = pierwsza klatka symulacji rzutu
           const p0 = W(...rotXY(restRel, rotorAngle));                           // kieszeń jedzie razem z wirnikiem
           S.ball.position.lerpVectors(p0, p1, u); S.ball.position.y += Math.sin(u * Math.PI) * 0.14;
         }
@@ -222,7 +223,7 @@ export async function createRoulette(container, options = {}) {
     if (reduced) focus = 0;
     const k = 1 - Math.exp(-CONFIG.camDamp * dt);
     camFocus += (focus - camFocus) * k;
-    tmpV.set(bp.x, F.ZP, bp.z).multiplyScalar(CONFIG.close.follow * camFocus);
+    tmpV.set(bp.x, 0, bp.z).multiplyScalar(CONFIG.close.follow * camFocus * portraitK());
     camTarget.lerp(tmpV, k);
     placeCamera();
 
@@ -231,7 +232,7 @@ export async function createRoulette(container, options = {}) {
     em.emissiveIntensity += ((run ? CONFIG.devil.eyeSpin : CONFIG.devil.eyeIdle) - em.emissiveIntensity) * (1 - Math.exp(-3 * dt));
     for (const e of D.eyes) e.userData.glow.material.opacity = clamp(0.25 + em.emissiveIntensity * 0.12, 0, 1);
     const kt = 1 - Math.exp(-CONFIG.devil.headTurn * dt);
-    const want = clamp(wrapPi(Math.atan2(bp.x, bp.z) - D.group.rotation.y), -2.4, 2.4);
+    const want = clamp(wrapPi(Math.atan2(bp.x, bp.z) - D.group.rotation.y), -CONFIG.devil.headMax, CONFIG.devil.headMax);
     D.head.rotation.y += wrapPi(want - D.head.rotation.y) * kt;
     const tilt = Math.atan2(D.group.position.y + 0.09 - bp.y, Math.hypot(bp.x, bp.z)) * 0.6;
     D.head.rotation.x += (tilt - D.head.rotation.x) * kt;
@@ -248,16 +249,43 @@ export async function createRoulette(container, options = {}) {
   const tmpV = new THREE.Vector3();
   function placeRest() { const p = rotXY(restRel, rotorAngle); S.ball.position.copy(W(p[0], p[1], p[2])); }
 
+  // ── kadr: całe koło (z diabełkiem) zawsze mieści się w kontenerze, także na wąskim ekranie w pionie ──
+  const fitDist = { d: CONFIG.idle.dist }, fitAim = new THREE.Vector3();
+  const bounds = [];
+  for (let k = 0; k < 48; k++) for (const y of [F.ZTAB, F.ZT + 0.035]) bounds.push(new THREE.Vector3(Math.sin((k * TAU) / 48), y, Math.cos((k * TAU) / 48)));
+  bounds.push(new THREE.Vector3(0, F.ZC + 0.112 + 0.24 * CONFIG.devil.scale, 0));                    // czubek trójzęba
+  const camRight = new THREE.Vector3(), camUp = new THREE.Vector3(), pv = new THREE.Vector3(), aimNow = new THREE.Vector3();
+  function setCam(elevDeg, d, aim) {
+    const elev = THREE.MathUtils.degToRad(elevDeg), az = THREE.MathUtils.degToRad(CONFIG.idle.azim);
+    camera.position.set(aim.x + Math.sin(az) * Math.cos(elev) * d, aim.y + Math.sin(elev) * d, aim.z + Math.cos(az) * Math.cos(elev) * d);
+    camera.lookAt(aim); camera.updateMatrixWorld();
+  }
+  /** Dobiera odległość i środek kadru tak, żeby obrys koła zajął CONFIG.framePad ekranu (kilka przybliżeń). */
+  function fitFrame() {
+    let d = CONFIG.idle.dist; const aim = new THREE.Vector3(0, 0.02, 0), th = Math.tan(THREE.MathUtils.degToRad(CONFIG.fov / 2));
+    for (let it = 0; it < 8; it++) {
+      setCam(idleElev(), d, aim);
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (const b of bounds) { pv.copy(b).project(camera); x0 = Math.min(x0, pv.x); x1 = Math.max(x1, pv.x); y0 = Math.min(y0, pv.y); y1 = Math.max(y1, pv.y); }
+      camRight.setFromMatrixColumn(camera.matrixWorld, 0); camUp.setFromMatrixColumn(camera.matrixWorld, 1);
+      aim.addScaledVector(camRight, ((x0 + x1) / 2) * th * camera.aspect * d).addScaledVector(camUp, ((y0 + y1) / 2) * th * d);
+      d *= Math.max((x1 - x0) / 2, (y1 - y0) / 2) / CONFIG.framePad;
+    }
+    fitDist.d = d; fitAim.copy(aim);
+    // mgła liczona od kamery – przy dalszej kamerze (telefon w pionie) nie przyciemnia koła
+    S.scene.fog.near = d + 1.2; S.scene.fog.far = d + 6;
+  }
+  const portraitK = () => Math.min(1, camera.aspect) ** 2;
+  /** W pionie kamera patrzy bardziej z góry: koło jest wtedy okrąglejsze i wypełnia szerokość ekranu. */
+  const idleElev = () => CONFIG.idle.elev + (1 - Math.min(1, camera.aspect)) * CONFIG.portraitElev;
   function placeCamera() {
     const I = CONFIG.idle, C = CONFIG.close, f = camFocus;
-    const elev = THREE.MathUtils.degToRad(I.elev + (C.elev - I.elev) * f), az = THREE.MathUtils.degToRad(I.azim);
-    const dist = I.dist + (C.dist - I.dist) * f;
-    // na wąskim ekranie (telefon pionowo) odsuń kamerę, żeby całe koło się zmieściło
-    const fit = camera.aspect < 1.1 ? 1.1 / camera.aspect : 1;
-    const d = dist * (f > 0.5 ? Math.sqrt(fit) : fit);
-    camera.position.set(camTarget.x + Math.sin(az) * Math.cos(elev) * d, camTarget.y + Math.sin(elev) * d, camTarget.z + Math.cos(az) * Math.cos(elev) * d);
-    camera.lookAt(camTarget.x, camTarget.y - 0.04 * (1 - f), camTarget.z);
-    S.devil.group.rotation.y += wrapPi(az - S.devil.group.rotation.y);   // diabełek siedzi przodem do gracza
+    // na wąskim ekranie (telefon w pionie) zbliżenie słabsze, żeby koło nie wychodziło poza kadr
+    const k = portraitK();
+    const d = fitDist.d * (1 + (C.dist / I.dist - 1) * f * k);
+    aimNow.copy(fitAim).add(camTarget);
+    setCam(idleElev() + (C.elev - I.elev) * f, d, aimNow);
+    S.devil.group.rotation.y += wrapPi(THREE.MathUtils.degToRad(I.azim) - S.devil.group.rotation.y);   // diabełek stoi przodem do gracza
   }
 
   // ── pętla, pauza poza ekranem, zmiana rozmiaru ──
@@ -280,6 +308,7 @@ export async function createRoulette(container, options = {}) {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
     renderer.setSize(w, h, false);
     camera.aspect = w / h; camera.updateProjectionMatrix();
+    fitFrame();
     if (!raf) { placeCamera(); renderer.render(S.scene, camera); }
   }
   const ro = new ResizeObserver(resize); ro.observe(container);
@@ -304,6 +333,7 @@ export async function createRoulette(container, options = {}) {
     /** Do testów: przewiń animację o dt sekund (bez czekania na klatki). */
     _advance(sec, stepDt = 1 / 60, draw = true) { for (let t = 0; t < sec - 1e-9; t += stepDt) step(stepDt); if (draw) renderer.render(S.scene, camera); },
     _ballPos() { const b = S.ball.position; return [b.x, b.y, b.z]; },
+    _debug: { S, camera, renderer },
     _state() { return { phase: run?.phase || 'idle', t: run?.t, s: run?.sim ? run.t - run.s0 : null, tLeave: run?.sim?.tLeave, tS: run?.sim?.tS, camFocus }; },
     dispose() {
       disposed = true;

@@ -15,8 +15,10 @@ export const CONFIG = {
 
   // ── kamera ──
   fov: 30,
-  idle: { elev: 50, azim: -12, dist: 3.55 },        // widok całego koła: wysokość [°], obrót [°], odległość [promienie koła]
-  close: { elev: 58, dist: 2.5, follow: 0.42 },    // zbliżenie w trakcie losowania; follow – jak mocno kadr idzie za kulką
+  idle: { elev: 50, azim: -12, dist: 3.55 },        // widok całego koła: wysokość [°], obrót [°]; odległość dobiera framePad
+  close: { elev: 58, dist: 2.5, follow: 0.42 },    // zbliżenie: odległość względem idle.dist (2.5/3.55 ≈ 70%); follow – jak mocno kadr idzie za kulką
+  portraitElev: 20,         // o ile stopni wyżej kamera na wąskim ekranie w pionie
+  framePad: 0.94,           // jaką część kontenera zajmuje koło w widoku ogólnym (kamera sama dobiera odległość)
   camDamp: 2.4,              // szybkość wygładzania ruchu kamery (większa = szybciej)
 
   // ── jakość ──
@@ -38,22 +40,23 @@ export const CONFIG = {
     ball: '#f3ead6',          // kość słoniowa
     devil: '#b3121f',
     devilEyes: '#ffb21a',
-    table: '#0e0303',
+    felt: '#33070d',          // bordowy filc stołu
+    devilCape: '#1c0408',
   },
   gold: { roughness: 0.2, metalness: 1 },
-  wood: { roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.06 },
+  wood: { roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.28, envMapIntensity: 0.4 },  // lakier: im większe clearcoatRoughness, tym bardziej rozmyte odbicia
+  contactShadow: 0.8,        // siła miękkiego cienia pod kołem (0–1)
 
   // ── piekielny ogień ──
   fire: {
     lights: [                                        // światła wokół stołu: kolor, kąt [°], wysokość, odległość, moc
-      { color: '#ff4a12', angle: -40, h: 0.35, d: 1.55, power: 2.2 },
-      { color: '#ff7a1a', angle: 150, h: 0.25, d: 1.6, power: 1.8 },
-      { color: '#d1101e', angle: 60, h: 0.45, d: 1.7, power: 1.5 },
+      { color: '#ff4a12', angle: -40, h: 0.35, d: 1.55, power: 4.4 },
+      { color: '#ff7a1a', angle: 150, h: 0.25, d: 1.6, power: 3.6 },
+      { color: '#d1101e', angle: 60, h: 0.45, d: 1.7, power: 3 },
     ],
     flicker: 0.35,           // siła migotania (0 = stałe światło)
-    glow: 0.55,              // jasność żaru na stole pod kołem
   },
-  devil: { eyeIdle: 1.2, eyeSpin: 5, headTurn: 7 },  // jasność oczu w spoczynku i w trakcie losowania, szybkość obrotu głowy
+  devil: { scale: 1.6, eyeIdle: 1.2, eyeSpin: 5, headTurn: 7, headMax: 1.2 },  // wielkość figurki, jasność oczu (spoczynek / losowanie), szybkość i zakres obrotu głowy [rad]
 
   // ── dźwięk ──
   audio: { volume: 0.55, rollMin: 140, rollMax: 900 },  // głośność, wysokość toczenia [Hz] przy małej i dużej prędkości
