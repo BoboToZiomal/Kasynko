@@ -767,6 +767,7 @@
         ${num('weeklyBonus', 'Bonus tygodniowy (podstawa)', 'ŻK · 0 = wyłączony')}
         ${num('monthlyBonus', 'Bonus miesięczny (podstawa)', 'ŻK · 0 = wyłączony')}
         <p class="muted" style="font-size:13px;margin:-4px 0 14px">Przy bonusie dziennym, tygodniowym i miesięcznym gracz dostaje podstawę × mnożnik swojego poziomu VIP (od ×1 do ×12). Bonus godzinny jest taki sam dla wszystkich.</p>
+        ${num('rakebackPct', 'Rakeback co tydzień', '% obrotu z zeszłego tygodnia · 0 = wyłączony · maks. 0,4 (poniżej przewagi kasyna w blackjacku ≈ 0,5%)', '0.01')}
         ${num('minBet', 'Minimalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('maxBet', 'Maksymalna stawka (domyślna dla wszystkich gier)', 'ŻK')}
         ${num('prestigeCost', 'Koszt prestiżu', 'ŻK · gracz płaci tyle, by wyzerować statystyki i dostać odznakę (wymaga VIP Władca Piekieł)')}
@@ -865,7 +866,7 @@
       e.preventDefault();
       const f = e.target;
       const payload = {};
-      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'prestigeReward', 'achRewardMult', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
+      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'prestigeReward', 'achRewardMult', 'rakebackPct', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
       payload.loansEnabled = f.loansEnabled.checked;
       for (const k of ['adsEnabled', 'adsTest', 'adsRewardEnabled']) payload[k] = f[k].checked;
       payload.adsClient = f.adsClient.value.trim();

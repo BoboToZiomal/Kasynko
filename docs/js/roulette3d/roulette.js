@@ -111,7 +111,7 @@ export async function createRoulette(container, options = {}) {
   let lastResult = null;
   let disposed = false, visible = true, onScreen = true, ticking = false, last = 0, clock = 0;
   // wartości animowane przez GSAP (pętla tylko je odczytuje): kamera, efekty, pętle bezczynności, śmiech diabełka
-  const cam = { zoom: 1, elev: 0, azim: 0, follow: 0, kick: 0 };
+  const cam = { zoom: 1, elev: 0, azim: 0, follow: 0, kick: 0, shot: 0 };   // shot: 0 = zwykły kadr, 1 = zbliżenie na kieszeń z wynikiem
   const fx = { fire: 1, eyes: CONFIG.devil.eyeIdle, glow: 0 };
   const idle = { k: 1, breath: 0, blink: 1 };
   const laugh = { y: 0, tilt: 0 };
@@ -308,6 +308,7 @@ export async function createRoulette(container, options = {}) {
     tl.addLabel('start', 0);
     tl.to(idle, { k: 0, duration: A.start.idleOff.dur, ease: A.start.idleOff.ease }, 'start');
     // resztki poprzedniego wyniku (przerwane w połowie) płynnie gasną
+    if (cam.shot > 0) tl.to(cam, { shot: 0, duration: A.result.shot.back, ease: A.result.shot.ease }, 'start');
     tl.to(fx, { glow: 0, duration: 0.3, ease: 'power1.out' }, 'start').to(laugh, { y: 0, tilt: 0, duration: 0.3, ease: 'power1.out' }, 'start');
     emit('phase', { name: 'start', tl, at: 0 });
     return tl;
@@ -328,10 +329,19 @@ export async function createRoulette(container, options = {}) {
       if (!reduced) tl.to(cam, { zoom: 1, elev: 0, azim: 0, follow: 0, duration: R.cam.dur, ease: R.cam.ease }, at + R.cam.delay);
       tl.to(fx, { eyes: CONFIG.devil.eyeIdle, duration: R.eyes.dur, ease: R.eyes.ease }, at);
       tl.to(fx, { fire: 1, duration: R.fire.dur, ease: R.fire.ease }, at);
+      // ujęcie na wylosowaną liczbę: najazd, chwila na kieszeni (kamera jedzie z kołem), powrót do widoku ogólnego
+      const T = R.shot;
+      let g0 = at, gHold = R.glow.hold;
+      if (!reduced) {
+        tl.to(cam, { shot: 1, duration: T.in, ease: T.ease }, at + T.delay)
+          .to(cam, { shot: 0, duration: T.back, ease: T.ease }, at + T.delay + T.in + T.hold);
+        g0 = at + T.delay + T.in * 0.6;                                    // złoto zapala się, gdy kamera dojeżdża
+        gHold = Math.max(R.glow.hold, T.in * 0.4 + T.hold - R.glow.in);   // i gaśnie, gdy kamera odjeżdża
+      }
       // złota poświata kieszeni z kulką
       S.pocketGlow.rotation.y = indexOf(target) * SEG;
-      tl.fromTo(fx, { glow: 0 }, { glow: R.glow.opacity, duration: R.glow.in, ease: R.glow.ease }, at)
-        .to(fx, { glow: 0, duration: R.glow.out, ease: R.glow.ease }, at + R.glow.in + R.glow.hold);
+      tl.fromTo(fx, { glow: 0 }, { glow: R.glow.opacity, duration: R.glow.in, ease: R.glow.ease }, g0)
+        .to(fx, { glow: 0, duration: R.glow.out, ease: R.glow.ease }, g0 + R.glow.in + gHold);
       if (target === 0 && !reduced) {
         // zero: diabełek się śmieje (dwa podskoki, przechylona głowa), ogień buchnie
         const Z = R.zero;
@@ -369,7 +379,7 @@ export async function createRoulette(container, options = {}) {
   const bounds = [];
   for (let k = 0; k < 48; k++) for (const y of [F.ZTAB, F.ZT + 0.035]) bounds.push(new THREE.Vector3(Math.sin((k * TAU) / 48), y, Math.cos((k * TAU) / 48)));
   bounds.push(new THREE.Vector3(0, F.ZC + 0.112 + 0.24 * CONFIG.devil.scale, 0));                    // czubek trójzęba
-  const camRight = new THREE.Vector3(), camUp = new THREE.Vector3(), pv = new THREE.Vector3(), aimNow = new THREE.Vector3(), focus = new THREE.Vector3();
+  const camRight = new THREE.Vector3(), camUp = new THREE.Vector3(), pv = new THREE.Vector3(), aimNow = new THREE.Vector3(), focus = new THREE.Vector3(), shotAim = new THREE.Vector3();
   function setCam(elevDeg, d, aim, azDeg = 0) {
     const elev = THREE.MathUtils.degToRad(elevDeg), az = THREE.MathUtils.degToRad(azDeg);
     camera.position.set(aim.x + Math.sin(az) * Math.cos(elev) * d, aim.y + Math.sin(elev) * d, aim.z + Math.cos(az) * Math.cos(elev) * d);
@@ -410,7 +420,20 @@ export async function createRoulette(container, options = {}) {
     if (narrow()) d = Math.max(d, f.d / A.camera.fitPadNarrow);         // telefon: zbliżenie nigdy nie ucina misy
     aimNow.copy(f.aim).applyAxisAngle(yAxis, THREE.MathUtils.degToRad(az));
     aimNow.x += bp.x * cam.follow; aimNow.z += bp.z * cam.follow;
-    setCam(elev, d, aimNow, az);
+    let e = elev, a = az;
+    if (cam.shot > 1e-4) {
+      // ujęcie na wylosowaną liczbę: kamera na zewnątrz kieszeni z kulką, patrzy na nią i jedzie razem z wirnikiem
+      const T = A.result.shot, k = cam.shot, b = S.ball.position;
+      const azB = THREE.MathUtils.radToDeg(Math.atan2(b.x, b.z)) + T.azOff;
+      const dS = T.size / (Math.tan(THREE.MathUtils.degToRad(CONFIG.fov / 2)) * Math.min(1, camera.aspect));
+      const out = T.out_ / Math.hypot(b.x, b.z || 1e-6);                 // środek kadru lekko na zewnątrz: kulka i numer razem
+      shotAim.set(b.x * (1 + out), b.y, b.z * (1 + out));
+      a = az + (((azB - az + 540) % 360) - 180) * k;                      // najkrótszy łuk
+      e = elev + (T.elev - elev) * k;
+      d = d + (dS - d) * k;
+      aimNow.lerp(shotAim, k);
+    }
+    setCam(e, d, aimNow, a);
     if (cam.kick) {                                                      // przesunięcie kadru o cam.kick pikseli w pionie
       camUp.setFromMatrixColumn(camera.matrixWorld, 1);
       camera.position.addScaledVector(camUp, (cam.kick * 2 * d * Math.tan(THREE.MathUtils.degToRad(CONFIG.fov / 2))) / boxH);
@@ -504,7 +527,7 @@ export async function createRoulette(container, options = {}) {
     _advance(sec, stepDt = 1 / 60, draw = true) { for (let t = 0; t < sec - 1e-9; t += stepDt) step(stepDt); if (draw) renderer.render(S.scene, camera); },
     _ballPos() { const b = S.ball.position; return [b.x, b.y, b.z]; },
     _debug: { S, camera, renderer },
-    _state() { return { phase: run?.phase || 'idle', t: run?.t, s: run?.sim ? run.t - run.s0 : null, tLeave: run?.sim?.tLeave, tS: run?.sim?.tS, cam: { zoom: cam.zoom, elev: cam.elev, azim: cam.azim, follow: cam.follow, kick: cam.kick }, center: (() => { const v = new THREE.Vector3().project(camera); return { x: v.x * boxW / 2, y: v.y * boxH / 2 }; })(), labels: tl ? { ...tl.labels } : null }; },
+    _state() { return { phase: run?.phase || 'idle', t: run?.t, s: run?.sim ? run.t - run.s0 : null, tLeave: run?.sim?.tLeave, tS: run?.sim?.tS, cam: { zoom: cam.zoom, elev: cam.elev, azim: cam.azim, follow: cam.follow, kick: cam.kick, shot: cam.shot }, center: (() => { const v = new THREE.Vector3().project(camera); return { x: v.x * boxW / 2, y: v.y * boxH / 2 }; })(), labels: tl ? { ...tl.labels } : null }; },
     dispose() {
       disposed = true;
       if (ticking) gsap.ticker.remove(tick);

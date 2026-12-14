@@ -99,7 +99,12 @@ export const ANIM_CONFIG = {
     pop: { dur: 0.55, ease: 'back.out(1.7)' },                             // znaczek wyniku wskakuje
     pulse: { dur: 0.28, ease: 'sine.inOut', brightness: 1.7 },            // pole wyniku na planszy pulsuje raz
     history: { dur: 0.5, ease: 'power3.out', from: -28 },                  // nowe kółko w historii wsuwa się z lewej [px]
-    glow: { in: 0.25, hold: 1.5, out: 0.6, ease: 'sine.inOut', opacity: 0.75 },   // złota poświata kieszeni z kulką
+    // ujęcie na wylosowaną liczbę: delay – po ilu s od spoczęcia kulki, in – najazd, hold – ile trzyma kieszeń w kadrze
+    // (kamera jedzie razem z kołem), back – powrót do widoku ogólnego; elev – wysokość kamery [°]; size – połowa
+    // wysokości kadru w promieniach koła (mniej = ciaśniej); azOff – obrót względem kieszeni [°]; out_ – przesunięcie
+    // środka kadru na zewnątrz (kulka + numer)
+    shot: { delay: 0.35, in: 1.4, hold: 2.2, back: 1.3, ease: 'power2.inOut', elev: 60, size: 0.24, azOff: 0, out_: 0.03 },
+    glow: { in: 0.25, hold: 1.5, out: 0.6, ease: 'sine.inOut', opacity: 0.75 },   // złota poświata kieszeni (przy ujęciu: na czas zbliżenia)
     zero: { jump: 0.03, tilt: 0.32, dur: 0.22, fire: 2.6, fireDur: 0.35 },        // na zero: śmiech diabełka i buchnięcie ognia
     idleOn: { delay: 0.8, dur: 1, ease: 'power2.inOut' },                  // pętle idle wracają
   },

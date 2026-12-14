@@ -520,6 +520,19 @@ create table if not exists kasyno.challenge_awards (
   created_at  timestamptz not null default now()
 );
 -- Nagrody za top 3 (od 3.12.2026): miejsce w kategorii i osobna tabela „tydzień rozliczony”.
+-- Rakeback: procent obrotu z zamkniętego tygodnia (pon.–niedz., czas polski), do odebrania w następnym tygodniu.
+-- Wiersz powstaje przy pierwszym wejściu gracza po zamknięciu tygodnia (wtedy też powiadomienie).
+create table if not exists kasyno.rakeback (
+  user_id     bigint not null references kasyno.users(id) on delete cascade,
+  week_start  timestamptz not null,
+  wagered     bigint not null,
+  pct         numeric not null,
+  amount      bigint not null,
+  created_at  timestamptz not null default now(),
+  claimed_at  timestamptz,
+  primary key (user_id, week_start)
+);
+create index if not exists bets_user_time on kasyno.bets(user_id, created_at);
 create table if not exists kasyno.challenge_settled (
   week_start  date not null,
   kind        text not null,
@@ -628,6 +641,7 @@ alter table kasyno.roulette_presets enable row level security;
 alter table kasyno.ad_rewards enable row level security;
 alter table kasyno.bac_shoes enable row level security;
 alter table kasyno.bac_rounds enable row level security;
+alter table kasyno.rakeback enable row level security;
 
 -- Usuwamy stare wersje funkcji API (pozwala bezpiecznie zmieniać ich parametry).
 do $$ declare r record; begin
@@ -715,7 +729,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"prestigeReward":25000,"achRewardMult":1,"adsEnabled":false,"adsTest":false,"adsClient":"ca-pub-5399189990508356","adsSlot":"","adsRewardEnabled":false,"adsReward":20,"adsRewardDaily":5,"adsRewardGap":3,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
+  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"prestigeReward":25000,"achRewardMult":1,"rakebackPct":0.15,"adsEnabled":false,"adsTest":false,"adsClient":"ca-pub-5399189990508356","adsSlot":"","adsRewardEnabled":false,"adsReward":20,"adsRewardDaily":5,"adsRewardGap":3,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
 $$;
 
@@ -1163,6 +1177,7 @@ begin
   where s.token = p_token and s.expires_at > now() and not u.is_blocked;
   if uid is null then return jsonb_build_object('user', null); end if;
   perform kasyno.challenge_settle();
+  perform kasyno.rakeback_close(uid);
   update kasyno.users set last_seen = now() where id = uid;
   return jsonb_build_object('user', kasyno.user_json(uid));
 end $$;
@@ -1216,6 +1231,7 @@ begin
     'minBet', s->'minBet', 'maxBet', s->'maxBet',
     'registrationOpen', s->'registrationOpen', 'hourlyBonus', s->'hourlyBonus', 'dailyBonus', s->'dailyBonus',
     'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus', 'prestigeCost', s->'prestigeCost', 'prestigeReward', s->'prestigeReward', 'achRewardMult', s->'achRewardMult',
+    'rakebackPct', s->'rakebackPct',
     'ads', case when coalesce((s->>'adsEnabled')::boolean, false) and coalesce(s->>'adsClient', '') <> '' then jsonb_build_object(
       'client', s->>'adsClient', 'slot', nullif(s->>'adsSlot', ''), 'test', coalesce((s->>'adsTest')::boolean, false),
       'reward', coalesce((s->>'adsRewardEnabled')::boolean, false) and coalesce((s->>'adsReward')::numeric, 0) > 0) end,
@@ -4733,6 +4749,11 @@ begin
           perform kasyno.fail('Nieprawidłowa wartość: ' || k);
         end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
+      elsif k = 'rakebackPct' then
+        -- procent obrotu; górna granica poniżej najmniejszej przewagi kasyna (blackjack ≈ 0,5%) – rakeback nie może dać graczom zysku
+        n := round((v #>> '{}')::numeric, 3);
+        if n is null or n < 0 or n > 0.4 then perform kasyno.fail('Rakeback: od 0 do 0,4% obrotu'); end if;
+        insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
       elsif k = 'loanLateFeePct' then
         n := round((v #>> '{}')::numeric, 2);
         if n is null or n < 0 or n > 200 then perform kasyno.fail('Kara za spóźnienie: od 0 do 200%'); end if;
@@ -6647,6 +6668,75 @@ begin
       'ppair', pp, 'bpair', bp, 'natural', nat, 'pos', pos0, 'wins', lines, 'fresh', fresh),
     'bet', total, 'payout', payout, 'shoe', kasyno.bac_view(s), 'prev', case when fresh then kasyno.bac_prev() end,
     'user', kasyno.user_json(u.id));
+end $$;
+
+-- ═══════════════════════════ RAKEBACK (co tydzień) ═══════════════════════════
+-- Zwrot rakebackPct% obrotu (suma stawek rozliczonych zakładów) z poprzedniego tygodnia. Liczony od obrotu, nie od
+-- przegranej, i zawsze poniżej przewagi kasyna w każdej grze – gracz nie może na nim zarobić, kasyno oddaje tylko
+-- część swojej przewagi. Do odebrania przez cały następny tydzień, potem przepada.
+create or replace function kasyno.rakeback_pct() returns numeric
+language sql stable set search_path = '' as $$
+  select greatest(0, least(0.4, coalesce((kasyno.settings_all() ->> 'rakebackPct')::numeric, 0)))
+$$;
+
+create or replace function kasyno.wagered_between(p_uid bigint, p_from timestamptz, p_to timestamptz) returns bigint
+language sql stable set search_path = '' as $$
+  select coalesce(sum(bet), 0)::bigint from kasyno.bets where user_id = p_uid and created_at >= p_from and created_at < p_to
+$$;
+
+/** Zamyka poprzedni tydzień gracza (raz): zapisuje obrót i kwotę, wysyła powiadomienie. Zwraca wiersz. */
+create or replace function kasyno.rakeback_close(p_uid bigint) returns kasyno.rakeback
+language plpgsql set search_path = '' as $$
+declare r kasyno.rakeback; we timestamptz := kasyno.week_start(); ws timestamptz := kasyno.week_start(now() - interval '7 days');
+        w bigint; pc numeric;
+begin
+  select * into r from kasyno.rakeback where user_id = p_uid and week_start = ws;
+  if found then return r; end if;
+  w := kasyno.wagered_between(p_uid, ws, we);
+  pc := kasyno.rakeback_pct();
+  insert into kasyno.rakeback(user_id, week_start, wagered, pct, amount) values (p_uid, ws, w, pc, floor(w * pc / 100)::bigint)
+    on conflict do nothing;
+  select * into r from kasyno.rakeback where user_id = p_uid and week_start = ws;
+  if r.amount >= 100 then
+    perform kasyno.notify(p_uid, 'bonus', 'Rakeback do odebrania: ' || trim_scale(round(r.amount / 100.0, 2)) || ' ŻK',
+      'Zwrot ' || replace(trim_scale(r.pct)::text, '.', ',') || '% obrotu z zeszłego tygodnia. Odbierz w Promocjach do niedzieli.', '#/promotions');
+  end if;
+  return r;
+end $$;
+
+create or replace function kasyno.rakeback_json(p_uid bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+declare r kasyno.rakeback := kasyno.rakeback_close(p_uid); we timestamptz := kasyno.week_start(); w bigint; pc numeric := kasyno.rakeback_pct();
+begin
+  w := kasyno.wagered_between(p_uid, we, now() + interval '1 second');
+  return jsonb_build_object(
+    'pct', pc,
+    'last', jsonb_build_object('weekStart', kasyno.ms(r.week_start), 'wagered', r.wagered, 'pct', r.pct, 'amount', r.amount,
+                               'claimedAt', kasyno.ms(r.claimed_at), 'expiresAt', kasyno.ms(we + interval '7 days')),
+    'current', jsonb_build_object('weekStart', kasyno.ms(we), 'wagered', w, 'amount', floor(w * pc / 100)::bigint,
+                                  'endsAt', kasyno.ms(we + interval '7 days')));
+end $$;
+
+create or replace function public.dk_rakeback(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token);
+begin
+  return kasyno.rakeback_json(u.id);
+end $$;
+
+create or replace function public.dk_rakeback_claim(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); r kasyno.rakeback;
+begin
+  if not u.is_approved then perform kasyno.fail('Twoje konto czeka na akceptację administratora'); end if;
+  r := kasyno.rakeback_close(u.id);
+  if r.claimed_at is not null then perform kasyno.fail('Rakeback za zeszły tydzień już odebrany – kolejny w poniedziałek'); end if;
+  if r.amount < 100 then perform kasyno.fail('Za mały obrót w zeszłym tygodniu – rakeback od 1 ŻK'); end if;
+  update kasyno.rakeback set claimed_at = now() where user_id = u.id and week_start = r.week_start and claimed_at is null;
+  if not found then perform kasyno.fail('Rakeback za zeszły tydzień już odebrany – kolejny w poniedziałek'); end if;
+  perform kasyno.adjust(u.id, r.amount, 'bonus', 'Rakeback ' || replace(trim_scale(r.pct)::text, '.', ',') || '% obrotu (tydzień od '
+    || to_char(r.week_start at time zone 'Europe/Warsaw', 'DD.MM') || ')', null);
+  return jsonb_build_object('amount', r.amount, 'user', kasyno.user_json(u.id), 'rakeback', kasyno.rakeback_json(u.id));
 end $$;
 
 -- ───────────────────────────── uprawnienia ─────────────────────────────
