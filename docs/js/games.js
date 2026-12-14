@@ -467,6 +467,51 @@ const Games = (() => {
     };
   }
 
+  /**
+   * Koło ruletki three.js (js/roulette3d/) – ładowane w tle. To samo API co pozostałe koła (setRest, spin, destroy).
+   * Bez WebGL2 zwraca null; gdy moduł się nie załaduje, w jego miejsce wchodzi fallback() (stare koło 3D albo 2D).
+   */
+  function createWheelThree(stage, fallback) {
+    if (typeof Roulette3D === 'undefined' || !Roulette3D.supported()) return null;
+    const box = document.createElement('div');
+    box.className = 'r3-view r3-three';
+    box.innerHTML = '<div class="w3-reveal"></div>';
+    const reveal = box.querySelector('.w3-reveal');
+    stage.prepend(box);
+    let impl = null, old = null, dead = false, rest = null, backTimer = 0;
+    const ready = Roulette3D.mount(box, { label: 'Koło ruletki' })
+      .then((r) => {
+        if (dead) { r.dispose(); return null; }
+        impl = r;
+        if (rest !== null) r.setRest(rest);
+        return r;
+      })
+      .catch((e) => {
+        console.warn('Ruletka 3D: zostaje dotychczasowe koło', e);
+        box.remove();
+        if (dead) return null;
+        old = fallback();
+        if (rest !== null) old.setRest(rest);
+        return null;
+      });
+    return {
+      setRest(n) { rest = n; if (impl) impl.setRest(n); else if (old) old.setRest(n); },
+      async spin(n) {
+        clearTimeout(backTimer);
+        reveal.className = 'w3-reveal'; reveal.innerHTML = '';
+        const r = await ready;
+        if (dead) return;
+        if (!r) return old ? old.spin(n) : undefined;
+        try { await r.spin(n); } catch (e) { console.warn('Ruletka 3D:', e); r.setRest(n); }
+        if (dead) return;
+        reveal.innerHTML = Roulette3D.revealHtml(n);
+        reveal.className = 'w3-reveal on';
+        backTimer = setTimeout(() => { reveal.className = 'w3-reveal'; reveal.innerHTML = ''; }, 6000);
+      },
+      destroy() { dead = true; clearTimeout(backTimer); impl?.dispose(); old?.destroy(); },
+    };
+  }
+
   function rouletteBreakdown(number, bets) {
     return (bets || []).map((b) => {
       const { ret, odds } = betReturn(b);
@@ -696,10 +741,15 @@ const Games = (() => {
       </div>
       ${gameFooter('Ruletka europejska', 'roulette', ' (łączna stawka)')}`;
 
-    // koło 3D (jak w Ruletce Live); bez WebGL – dotychczasowe koło 2D
-    const wheel3 = createWheel3D($('.roulette-stage', view));
-    if (wheel3) $('#wheel-wrap').classList.add('w3-disc');
-    const wheel = wheel3 || createWheel($('#wheel'), $('#wheel-wrap'));
+    // koło three.js; bez WebGL2 albo gdy się nie załaduje – dotychczasowe koło 3D, a bez WebGL – koło 2D
+    const oldWheel = () => {
+      const w3 = createWheel3D($('.roulette-stage', view));
+      $('#wheel-wrap').classList.toggle('w3-disc', !!w3);
+      return w3 || createWheel($('#wheel'), $('#wheel-wrap'));
+    };
+    const three = createWheelThree($('.roulette-stage', view), oldWheel);
+    if (three) $('#wheel-wrap').classList.add('w3-disc');
+    const wheel = three || oldWheel();
     let alive = true;
     onLeave(() => { alive = false; wheel.destroy(); });
     const hub = $('#hub-num');

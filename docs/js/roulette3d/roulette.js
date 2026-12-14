@@ -121,22 +121,28 @@ export async function createRoulette(container, options = {}) {
   }
 
   // ── losowanie ──
-  function spin(target) {
+  function spin(target, ms) {
     if (run) return Promise.reject(new Error('Losowanie już trwa'));
     if (target === undefined || target === null) target = fairNumber();
     target = Number(target);
     if (!Number.isInteger(target) || target < 0 || target > 36) return Promise.reject(new Error('Zły numer: ' + target));
     audio.unlock();
-    const T = (reduced ? CONFIG.reducedSpinMs : options.spinMs ?? CONFIG.spinMs) / 1000 - LIFT;
+    const full = Number(ms) > 0 ? Number(ms) : options.spinMs ?? CONFIG.spinMs;      // ms – np. czas do końca fazy kręcenia w Live
+    const T = (reduced ? Math.min(CONFIG.reducedSpinMs, full) : full) / 1000 - LIFT;
     // rzut z miejsca, w którym kulka teraz jest (trochę dalej w kierunku jej lotu – kulka leci zgodnie z zegarem)
     const a0 = mod(Math.atan2(S.ball.position.x, S.ball.position.z) - 0.5, TAU);
     lastResultAt = null;
     const R = { phase: 'lift', t: 0, target, a0, sim: null, ev: 0 };
     run = R;
     emit('spin', target);
+    schedule();
     return new Promise((resolve, reject) => {
       R.resolve = resolve;
-      planThrow(T, a0, reduced ? 2 : 8, () => new Promise((r) => setTimeout(r, 0)))
+      // liczymy porcjami po ~12 ms (jeden rzut to kilka ms), w ukrytej karcie bez przerw – setTimeout jest tam spowalniany
+      let lastYield = performance.now();
+      const yieldFn = () => (document.hidden || performance.now() - lastYield < 12 ? Promise.resolve()
+        : new Promise((r) => setTimeout(() => { lastYield = performance.now(); r(); }, 0)));
+      planThrow(T, a0, reduced ? 2 : 8, yieldFn)
         .then((sim) => { if (run === R) R.sim = sim; })
         .catch((e) => { if (run === R) run = null; reject(e); });
     });
@@ -182,19 +188,15 @@ export async function createRoulette(container, options = {}) {
           const p = frameAt(sim, s);
           S.ball.position.copy(W(p[0], p[1], p[2]));
           onRotor = Math.hypot(p[0], p[1]) < F.R_RING;
-          while (R.ev < sim.events.length && sim.events[R.ev].t <= s) { const e = sim.events[R.ev++]; audio.click(e.v, onRotor); }
+          while (R.ev < sim.events.length && sim.events[R.ev].t <= s) { const e = sim.events[R.ev++]; if (visible) audio.click(e.v, onRotor); }
         } else {
           // kulka spoczęła: od teraz jedzie z wirnikiem; wirnik łagodnie zwalnia do obrotu spoczynkowego
           restRel = rotXY(sim.rel, -(R.theta0 + R.delta));
           placeRest();
           const seen = pocketUnderBall();
           if (seen !== R.target) console.warn('Ruletka 3D: kieszeń pod kulką', seen, '≠ wynik', R.target);
-          lastResult = R.target; lastResultAt = clock;
-          live.textContent = `Wypadło ${R.target}, ${({ red: 'czerwone', black: 'czarne', green: 'zero' })[colorOf(R.target)]}`;
-          audio.result(R.target === 0);
-          omega = OMEGA; slowT = 0; run = null;
-          emit('result', R.target);
-          R.resolve(R.target);
+          if (visible) audio.result(R.target === 0);
+          finish(R);
         }
       }
     } else {
@@ -213,7 +215,7 @@ export async function createRoulette(container, options = {}) {
     const speed = dt > 0 ? bp.distanceTo(ballPrev) / dt : 0;
     ballPrev.copy(bp);
     const rolling = !!run && run.phase === 'roll';
-    audio.rolling(rolling ? clamp(speed / 7, 0, 1) : 0, onRotor);
+    audio.rolling(rolling && visible ? clamp(speed / 7, 0, 1) : 0, onRotor);
     if (rolling) S.ball.rotation.x += (speed * dt) / F.RB;
 
     // ── kamera: zbliżenie, gdy kulka zjeżdża z toru; powrót po wyniku ──
@@ -247,6 +249,13 @@ export async function createRoulette(container, options = {}) {
     if (!reduced) S.devil.updateCape(clock);                       // peleryna faluje (przy ograniczonym ruchu stoi)
   }
   let slowT = null, lastResultAt = null;
+  function finish(R) {
+    lastResult = R.target; lastResultAt = clock;
+    live.textContent = `Wypadło ${R.target}, ${({ red: 'czerwone', black: 'czarne', green: 'zero' })[colorOf(R.target)]}`;
+    omega = OMEGA; slowT = 0; run = null;
+    emit('result', R.target);
+    R.resolve(R.target);
+  }
   const tmpV = new THREE.Vector3();
   function placeRest() { const p = rotXY(restRel, rotorAngle); S.ball.position.copy(W(p[0], p[1], p[2])); }
 
@@ -295,14 +304,31 @@ export async function createRoulette(container, options = {}) {
   function frame(now) {
     raf = 0;
     if (disposed) return;
-    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+    // czas rzeczywisty (do 0,25 s na klatkę, w krokach ≤ 1/30 s) – przy słabym telefonie kulka nie spóźnia się z wynikiem
+    let dt = last ? Math.min(0.25, (now - last) / 1000) : 1 / 60;
     last = now;
-    step(dt);
+    while (dt > 1e-6) { const d = Math.min(1 / 30, dt); step(d); dt -= d; }
     renderer.render(S.scene, camera);
     schedule();
   }
-  function schedule() { if (!raf && !disposed && visible && onScreen && options.autoplay !== false) raf = requestAnimationFrame(frame); }
-  function pauseState() { if (!(visible && onScreen)) { last = 0; audio.rolling(0); } else schedule(); }
+  function schedule() {
+    if (disposed || options.autoplay === false) return;
+    if (visible && onScreen) { if (!raf) raf = requestAnimationFrame(frame); }
+    else if (run && !bgTimer) { bgLast = performance.now(); bgTimer = setTimeout(background, 100); }
+  }
+  // Koło niewidoczne (przewinięte albo karta w tle), a losowanie trwa: liczymy je według zegara, bez rysowania,
+  // żeby wynik przyszedł o czasie (gra czeka na niego, żeby pokazać wygraną).
+  let bgTimer = 0, bgLast = 0;
+  function background() {
+    bgTimer = 0;
+    if (disposed || (visible && onScreen)) return;
+    const now = performance.now();
+    let el = Math.min(60, (now - bgLast) / 1000);
+    bgLast = now;
+    while (el > 1e-6 && run) { const d = Math.min(1 / 30, el); step(d); el -= d; }
+    schedule();
+  }
+  function pauseState() { if (!(visible && onScreen)) { last = 0; audio.rolling(0); } schedule(); }
   const onVis = () => { visible = document.visibilityState !== 'hidden'; pauseState(); };
   document.addEventListener('visibilitychange', onVis);
   const io = new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; pauseState(); }, { threshold: 0.01 });
@@ -328,6 +354,14 @@ export async function createRoulette(container, options = {}) {
     /** Ustaw kulkę w kieszeni (np. ostatni wynik po wejściu na stronę), bez animacji. */
     setRest(n) { if (!run) { restRel = restIn(indexOf(n)); placeRest(); } },
     get spinning() { return !!run; },
+    /** Natychmiast kończy trwające losowanie: kulka od razu leży w kieszeni wyniku (np. po powrocie do karty w tle). */
+    settle() {
+      const R = run;
+      if (!R) return;
+      restRel = restIn(indexOf(R.target)); placeRest();
+      finish(R);
+      if (!raf) renderer.render(S.scene, camera);
+    },
     get lastResult() { return lastResult; },
     get muted() { return audio.muted; },
     toggleMute() { return audio.toggle(); },
@@ -341,6 +375,7 @@ export async function createRoulette(container, options = {}) {
     dispose() {
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
+      clearTimeout(bgTimer);
       io.disconnect(); ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       audio.dispose();

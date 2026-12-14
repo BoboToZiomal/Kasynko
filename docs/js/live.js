@@ -349,6 +349,89 @@
   }
 
 
+  /**
+   * Koło Ruletki Live: three.js (js/roulette3d/), ładowane w tle. Zwraca parę { wheel, view } z tym samym API co
+   * stare koło (wheel: setRest, prepare, spin(n, ms), destroy; view: show, reveal, hide, destroy).
+   * Bez WebGL2 albo gdy moduł się nie załaduje – dotychczasowe koło (Wheel3D + wheel3d).
+   */
+  function liveWheel(root) {
+    const oldPair = () => { const w = Wheel3D.createBall(); return { wheel: w, view: wheel3d(root, w) }; };
+    if (typeof Roulette3D === 'undefined' || !Roulette3D.supported()) return oldPair();
+    const vw = $('#lr-wheelview', root), boardView = $('#lr-boardview', root), scene = $('.w3-scene', root);
+    const reveal = $('#w3-reveal', root), caption = $('#w3-caption', root);
+    vw.classList.add('r3-three');
+    let impl = null, old = null, dead = false, rest = null, on = false;
+    const ready = Roulette3D.mount(scene, { label: 'Koło ruletki na żywo' })
+      .then((r) => {
+        if (dead) { r.dispose(); return null; }
+        impl = r;
+        if (rest !== null) r.setRest(rest);
+        return r;
+      })
+      .catch((e) => {
+        console.warn('Ruletka 3D: zostaje dotychczasowe koło', e);
+        $$('.r3d-canvas', scene).forEach((c) => c.remove());
+        vw.classList.remove('r3-three');
+        if (dead) return null;
+        old = oldPair();
+        if (rest !== null) old.wheel.setRest(rest);
+        if (on) { on = false; old.view.show(); }
+        return null;
+      });
+    const clearReveal = () => { reveal.className = 'w3-reveal'; reveal.innerHTML = ''; };
+    const wheel = {
+      setRest(n) {
+        rest = n;
+        if (impl) { if (impl.spinning) impl.settle(); impl.setRest(n); } else old?.wheel.setRest(n);
+      },
+      prepare(sec) { old?.wheel.prepare(sec); },        // three.js liczy rzut przy starcie (w czasie wyjścia kulki z kieszeni)
+      /** Kulka ma wylądować za ms milisekund (koniec fazy kręcenia na serwerze). */
+      async spin(n, ms) {
+        const t0 = performance.now();
+        const r = await ready;
+        if (dead) return;
+        const left = ms - (performance.now() - t0);
+        if (!r) return old ? old.wheel.spin(n, left) : undefined;
+        if (r.spinning) r.settle();                          // poprzedni rzut nie skończył się (karta była w tle)
+        if (left < 2200) { r.setRest(n); return; }
+        // zapas na policzenie rzutu (kulka ma leżeć w kieszeni, zanim serwer ogłosi wynik)
+        try { await r.spin(n, left - 500); } catch (e) { console.warn('Ruletka 3D:', e); r.setRest(n); }
+      },
+      destroy() { dead = true; impl?.dispose(); old?.wheel.destroy(); },
+    };
+    const view = {
+      /** Zamknięcie zakładów: baner i podpis; kamera sama zbliża się do kulki, gdy ta schodzi z toru. */
+      show() {
+        if (old) return old.view.show();
+        if (on) return;
+        on = true;
+        boardView.classList.add('closed');
+        vw.classList.remove('banner'); void vw.offsetWidth; vw.classList.add('banner');
+        clearReveal();
+        caption.classList.add('on');
+        Sound.play('whoosh');
+      },
+      reveal(n) {
+        if (old) return old.view.reveal(n);
+        if (!on) return;
+        caption.classList.remove('on');
+        reveal.innerHTML = Roulette3D.revealHtml(n);
+        reveal.className = 'w3-reveal on';
+      },
+      hide() {
+        if (old) return old.view.hide();
+        boardView.classList.remove('closed');
+        if (!on) return;
+        on = false;
+        vw.classList.remove('banner');
+        caption.classList.remove('on');
+        clearReveal();
+      },
+      destroy() { old?.view.destroy(); },
+    };
+    return { wheel, view };
+  }
+
   const betKey = (b) => (b.type === 'straight' ? `straight:${b.value}`
     : G.INSIDE.has(b.type) ? `${b.type}:${[...b.numbers].sort((x, y) => x - y).join('-')}` : `${b.type}:${b.value ?? ''}`);
   const keyToBet = (k, cents) => {
@@ -424,9 +507,8 @@
       </div>
       ${G.gameFooter('Ruletka na żywo', 'live_roulette', ' (łącznie w rundzie)')}`;
 
-    const wheel = Wheel3D.createBall();                 // kulka z fizyką + obrót wirnika
+    const { wheel, view: view3d } = liveWheel(view);   // koło three.js (albo dotychczasowe, gdy się nie da)
     let alive = true;
-    const view3d = wheel3d(view, wheel);
     onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); });
     const board = $('#board'), stage = $('#lr-stage');
     let restSet = false;
