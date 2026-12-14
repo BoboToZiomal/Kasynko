@@ -448,6 +448,56 @@ const App = (() => {
       },
     });
   }
+  /**
+   * Podpowiedź „zainstaluj aplikację” na telefonie: na iPhonie instrukcja z Safari
+   * (Udostępnij → Dodaj do ekranu początkowego), na Androidzie przycisk instalacji.
+   * Nie pokazuje się w już zainstalowanej aplikacji ani po zamknięciu krzyżykiem.
+   */
+  function installHint() {
+    const KEY = 'dk.pwaHint';
+    const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    let dismissed = false;
+    try { dismissed = localStorage.getItem(KEY) === '1'; } catch { /* brak dostępu */ }
+    if (standalone || dismissed) return;
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const share = '<svg viewBox="0 0 24 24" class="pwa-share" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const show = (body, onInstall) => {
+      if (document.querySelector('.pwa-hint')) return;
+      const el = document.createElement('div');
+      el.className = 'pwa-hint';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-label', 'Zainstaluj aplikację');
+      el.innerHTML = `<img src="/icons/apple-touch-icon.png" alt="" width="44" height="44">
+        <div class="pwa-txt"><b>Kasyno jako aplikacja</b><span>${body}</span>
+        ${onInstall ? '<button class="btn btn-sm btn-gold pwa-install">Zainstaluj</button>' : ''}</div>
+        <button class="icon-btn pwa-x" aria-label="Nie pokazuj więcej">${I.close}</button>`;
+      const close = (forever) => {
+        if (forever) { try { localStorage.setItem(KEY, '1'); } catch { /* brak dostępu */ } }
+        el.remove();
+      };
+      el.querySelector('.pwa-x').addEventListener('click', () => close(true));
+      el.querySelector('.pwa-install')?.addEventListener('click', async () => { close(await onInstall()); });
+      document.body.appendChild(el);
+      // podpowiedź tylko na stronie głównej – po przejściu do gry znika (wróci przy następnym otwarciu)
+      window.addEventListener('hashchange', () => close(false), { once: true });
+    };
+    const onHome = () => ['', '#', '#/'].includes(location.hash);
+    if (ios && matchMedia('(max-width: 960px)').matches) {
+      if (onHome()) setTimeout(() => { if (onHome()) show(`Stuknij ${share} <b>Udostępnij</b> (w nowym Safari pod <b>⋯</b>), a potem <b>„Dodaj do ekranu początkowego”</b>. Kasyno otworzy się na pełnym ekranie, jak zwykła aplikacja.`); }, 1500);
+      return;
+    }
+    // Android / Chrome: przeglądarka sama zgłasza możliwość instalacji
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      if (!onHome() || !matchMedia('(max-width: 960px)').matches) return;
+      show('Dodaj kasyno do ekranu głównego – otworzy się na pełnym ekranie, jak zwykła aplikacja.', async () => {
+        e.prompt();
+        const r = await e.userChoice.catch(() => null);
+        return r?.outcome === 'accepted';
+      });
+    }, { once: true });
+  }
+
   function maybeWelcome() {
     if (state.user) return;
     try {
@@ -1833,6 +1883,7 @@ const App = (() => {
     });
     render();
     maybeWelcome();
+    installHint();
     // AdSense wczytujemy od razu, gdy reklamy są włączone – wtedy działa też komunikat o zgodzie na ciasteczka (RODO)
     if (window.Ads?.on()) window.Ads.load();
   }
