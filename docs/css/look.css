@@ -123,6 +123,14 @@ body { background: var(--bg); }
 @media (max-width: 640px) {
   .r3-view { flex-basis: 100%; height: 260px; }
 }
+/* koło three.js (js/roulette3d/): płótno na cały kontener, ciemne tło sceny; stare płótno Live ukryte */
+.r3-three { background: #0b0203; }
+.r3-three .r3d-canvas { position: absolute; inset: 0; }
+.lr-wheelview.r3-three #w3-cv { display: none; }
+.r3-three .w3-reveal, .r3-three .w3-caption { z-index: 4; }
+@media (max-width: 640px) {
+  .r3-view.r3-three, .lr-wheelview.r3-three { height: min(80vw, 320px); }
+}
 
 /* ───────── Baccarat ───────── */
 .bc-table {
