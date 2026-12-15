@@ -150,8 +150,11 @@
     // te same odpowiedzi na kolejkę zdarzeń animacji. W trybie DEBUG (tylko localhost + ?debug=1) zamiast serwera
     // może odpowiedzieć sztuczny scenariusz w identycznym kształcie – saldo się nie zmienia.
     let seq = null, dbg = null, forced = null, forcedFree = null;
+    // gotowość sceny 3D i sekwencera (wznowiony bonus czeka na nie, żeby od razu iść w wersji 3D)
+    let ready3dRes = null, seqP = Promise.resolve();
+    const ready3d = new Promise((res) => { ready3dRes = res; });
     if (typeof NvP3D !== 'undefined') {
-      NvP3D.loadSequencer().then((m) => { seq = m; }).catch(() => {});
+      seqP = NvP3D.loadSequencer().then((m) => { seq = m; }).catch(() => {});
       if (NvP3D.debugAllowed()) NvP3D.loadDebug().then((m) => { if (alive) { dbg = m; debugPanel(); } }).catch((e) => console.warn(e));
     }
     async function fetchSpin(bet, side, buy) {
@@ -209,7 +212,7 @@
     }
     anchors.observe = [$('#nv-h-drezdenko'), $('#nv-h-chybice'), gridEl];
     function mount3d() {
-      if (typeof NvP3D === 'undefined' || !NvP3D.supported()) return;
+      if (typeof NvP3D === 'undefined' || !NvP3D.supported()) { ready3dRes(); return; }
       stage.classList.add('s3d');
       const bar = document.createElement('div');
       bar.className = 'nv3d-load';
@@ -228,10 +231,12 @@
           if (!alive) { sc.dispose(); return; }
           s3d = sc; stage.classList.add('s3d-on');
           if (!busy) glOn();
+          ready3dRes();
           if (NvP3D.debugAllowed()) window.__nvp3d = sc;
           onLeave(() => { sc.dispose(); if (window.__nvp3d === sc) window.__nvp3d = null; });
         })
-        .catch((e) => { console.warn('nvp3d:', e); stage.classList.remove('s3d', 's3d-on'); bar.remove(); });
+        .catch((e) => { console.warn('nvp3d:', e); stage.classList.remove('s3d', 's3d-on'); bar.remove(); })
+        .finally(() => ready3dRes());
     }
 
     // ── bębny WebGL: sekwencer odtwarza zdarzenia spinu (kręcenie, żule, wygrane linie). Wynik = pola z serwera. ──
@@ -267,7 +272,11 @@
       return tl.to(arena, { x: 0, y: 0, duration: 0.05, clearProps: 'transform' });
     }
     const handlers = {
-      spinStart: () => seq.gsap.timeline().call(() => { linesEl.innerHTML = ''; $$('.nv-amt', view).forEach((e) => e.remove()); winEl.innerHTML = '&nbsp;'; }),
+      spinStart: (ev) => {
+        const tl = seq.gsap.timeline().call(() => { linesEl.innerHTML = ''; $$('.nv-amt', view).forEach((e) => e.remove()); winEl.innerHTML = '&nbsp;'; });
+        if (ev.free && s3d?.bonus?.on) tl.add(s3d.bonus.spinTL(ev.free), 0);   // licznik spinów bonusu (z serwera)
+        return tl;
+      },
       reels: (ev) => {
         const keep = ev.keep || [];
         const tl = gl.spinTL(ev, { sound: (k) => Sound.play(k === 'stop' ? 'reelStop' : 'countdown') });
@@ -303,6 +312,16 @@
       lineWins: (ev) => winsTL(ev),
       // koniec rundy: wielka wygrana (próg ≥ 15×) albo krótka zwykła wygrana; kwota i próg z serwera (ev z sekwencera)
       result: (ev, ctx) => s3d.bigwin(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking, fmt }),
+      // ── BONUS: wejście (BITKA!), suma bonusu, retrigger, koniec – liczby wyłącznie ze zdarzeń sekwencera (serwer) ──
+      // (znaki BITKA świeciły już w fazie 'scatter' spinu bazowego)
+      bonusIntro: (ev, ctx) => s3d.bonus.introTL(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking, fmt }),
+      bonusTotal: (ev, ctx) => s3d.bonus.totalTL(ev, { sound: (n, v) => Sound.play(n, v), seeking: ctx.seeking }),
+      retrigger: (ev, ctx) => {
+        const tl = seq.gsap.timeline();
+        if (ev.cells && ev.cells.length) { tl.add(gl.dimTL(new Set(ev.cells)), 0); ev.cells.forEach((c, j) => gl.symbolWin(tl, c, 'S', 0.05 + j * 0.1)); }
+        return nest(tl, s3d.bonus.retrigTL(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking }), ev.cells && ev.cells.length ? 0.7 : 0);
+      },
+      bonusEnd: (ev, ctx) => s3d.bonus.endTL(ev, { sound: (n, v) => Sound.play(n, v), seeking: ctx.seeking, fmt }),
       scatter: (ev) => {
         const tl = seq.gsap.timeline();
         tl.add(gl.dimTL(new Set(ev.cells)), 0);
@@ -311,6 +330,12 @@
         return tl.to({}, { duration: 1 });
       },
     };
+    /** Dokłada pod-oś czasu i przenosi jej etykiety „stop…” (miejsca, w których ląduje pominięcie). */
+    function nest(tl, sub, at) {
+      tl.add(sub, at);
+      Object.entries(sub.labels || {}).forEach(([n, t]) => { if (n.startsWith('stop')) tl.addLabel(n, at + t); });
+      return tl;
+    }
     /** Wynik walki na planszy (jak w wersji 2D): bęben zwycięzcy ma mnożnik walki, pozostałe bębny żuli ×1. */
     function battleToBoard(ev) {
       for (const f of ev.fighters) {
@@ -568,16 +593,25 @@
       const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 100× stawki)
       const ev = seq ? seq.events.resultEvent(r) : null;
       // WebGL: wielka wygrana / zwykła wygrana w scenie. Próg 'none' (wypłata ≤ koszt) – bez świętowania, tylko cicha kwota.
-      if (ev && gl && player && s3d?.bigwin && ev.tier !== 'none') {
+      // po bitce wygraną < 15× pokazało już podsumowanie bonusu (bonusEnd) – bez drugiej tabliczki
+      const shownByBonus = r.hadFree && ev && ev.tier === 'small' && gl && s3d?.bonus;
+      if (ev && gl && player && s3d?.bigwin && ev.tier !== 'none' && !shownByBonus) {
         player.setTurbo(fast.checked);
         await player.play([ev]);
         if (!alive) return r;
+        if (r.hadFree) s3d.bonus?.off();
         setUser(r.user);
         winEl.innerHTML = `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>`;
         G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, true);
         return r;
       }
       setUser(r.user);
+      if (r.hadFree && gl && player && s3d?.bonus) {   // podsumowanie bitki już było (bonusEnd) – scena wraca do zwykłej
+        s3d.bonus.off();
+        winEl.innerHTML = r.payout > r.cost ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>` : r.payout > 0 ? `<span class="dim">Zwrot: <b>${fmt(r.payout)} ŻK</b></span>` : '<span class="dim">Bez wygranej</span>';
+        G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, r.payout > r.cost);
+        return r;
+      }
       const title = ev ? (['none', 'small'].includes(ev.tier) ? '' : seq.events.TIERS.find((x) => x.id === ev.tier).name) : bigTitle(paidX);
       if (r.payout > r.cost) s3d?.react(title ? 'bigwin' : 'win');
       if (title) {
@@ -603,6 +637,9 @@
       if (!st.pending) { pendingBonus = false; return null; }
       pendingBonus = false;
       showBalance(state.user.balance);
+      // scena 3D zwykle wczytuje się chwilę – czekamy na nią (maks. 12 s), inaczej bonus idzie w wersji 2D
+      await Promise.race([Promise.all([ready3d, seqP]), new Promise((res) => timers.push(setTimeout(res, 12000)))]);
+      if (!alive) return null;
       const out = await playFree(st, true);
       if (!out) return null;
       return finish(out);
@@ -610,19 +647,32 @@
     /** st: bet, buy, fsStart, step, last; strona z bieżącego wyboru (przy wznowieniu z serwera). */
     async function playFree(st, resumed) {
       if (st.side && st.side !== curSide) setSide(st.side);
-      s3d?.react('bonus');
-      Sound.play('bigwin');
-      overlay(resumed
-        ? '<div class="zl-ov-t">BITKA TRWA</div><div>Wracamy do przerwanego bonusu</div>'
-        : `<div class="zl-ov-t">BITKA!</div><div>${st.buy ? 'Kupiona bitka' : 'Drezdenko i Chybice wychodzą na ubitą ziemię'} – <b>${st.fsStart} darmowych spinów</b></div>
-          <small>${curSide === 'drezdenko' ? 'Drezdenko: dużo więcej bębnów żuli – mnożniki się mnożą' : 'Chybice: bębny żuli zostają na planszy do końca bitki'}</small>`, 'intro');
-      await wait(2200); hideOver();
+      glOn();
+      // WebGL: wejście, licznik, retrigger i koniec bitki odtwarza sekwencer w scenie (nocna ustawka); inaczej stare nakładki
+      const glB = !!(gl && player && seq && s3d?.bonus);
+      const sideInfo = curSide === 'drezdenko' ? 'Drezdenko: częstsze bębny żuli – mnożniki się mnożą' : 'Chybice: bębny żuli zostają na planszy do końca bitki';
+      if (glB) {
+        player.setTurbo(fast.checked);
+        // przy wznowieniu: rozegrane spiny i ile razem (krok + pozostałe z ostatniego spinu z serwera)
+        await player.play([{ type: 'bonusIntro', fsStart: st.fsStart, buy: !!st.buy, resumed, step: st.step || 0,
+          total: st.last ? (st.step || 0) + Number(st.last.left) : st.fsStart,
+          amount: st.last ? Math.floor(st.bet * st.last.sumX) : 0, info: `${st.buy ? '<b>Kupiona bitka</b> · ' : ''}${sideInfo}` }]);
+        if (!alive) return null;
+      } else {
+        s3d?.react('bonus');
+        Sound.play('bigwin');
+        overlay(resumed
+          ? '<div class="zl-ov-t">BITKA TRWA</div><div>Wracamy do przerwanego bonusu</div>'
+          : `<div class="zl-ov-t">BITKA!</div><div>${st.buy ? 'Kupiona bitka' : 'Drezdenko i Chybice wychodzą na ubitą ziemię'} – <b>${st.fsStart} darmowych spinów</b></div><small>${sideInfo}</small>`, 'intro');
+        await wait(2200); hideOver();
+      }
       if (curSide === 'chybice') {
         sticky = [null, null, null, null, null];
         if (st.last) st.last.stickyOut.forEach((x, i) => { if (x) sticky[i] = x; });
       }
       let k = st.step || 0;
-      if (st.last) setChip('#nv-sum', `${fmt(Math.floor(st.bet * st.last.sumX))} ŻK`);
+      if (!glB && st.last) setChip('#nv-sum', `${fmt(Math.floor(st.bet * st.last.sumX))} ŻK`);
+      const AFTER = new Set(['bonusTotal', 'retrigger', 'bonusEnd']);
       for (;;) {
         if (!alive) return null;
         const n = await nextFree();
@@ -631,18 +681,25 @@
         const evs = seq ? seq.events.fromFree(n, { k, bet: st.bet, sticky }) : null;
         if (evs) sequence(evs);
         showBalance(n.user.balance - n.added);        // wygrana spinu dopiero po animacji
-        setChip('#nv-fs', `${k + 1} / ${k + 1 + sp.left}`);
+        if (!glB) setChip('#nv-fs', `${k + 1} / ${k + 1 + sp.left}`);
         await presentSpin(sp, evs, st.bet, () => { if (sticky) { sp.stickyOut.forEach((x, i) => { if (x) sticky[i] = x; }); draw(sp.grid, [0, 1, 2, 3, 4]); } });
         if (!alive) return null;
         if (!sp.wins.length) winEl.innerHTML = '<span class="dim">Pudło – bitka trwa</span>';
-        setChip('#nv-sum', `${fmt(Math.floor(st.bet * sp.sumX))} ŻK`);
+        if (glB && evs) {
+          await player.play(evs.filter((e) => AFTER.has(e.type)));
+          if (!alive) return null;
+        } else {
+          setChip('#nv-sum', `${fmt(Math.floor(st.bet * sp.sumX))} ŻK`);
+          if (sp.retrig) { Sound.play('bonus'); overlay('<div class="zl-ov-t small">+5 SPINÓW!</div><div>Dojechali kumple ostatnim PKS-em</div>', 'retrig'); await wait(1300); hideOver(); }
+        }
         showBalance(n.user.balance);
         k++;
-        if (sp.retrig) { Sound.play('bonus'); overlay('<div class="zl-ov-t small">+5 SPINÓW!</div><div>Dojechali kumple ostatnim PKS-em</div>', 'retrig'); await wait(1300); hideOver(); }
         if (n.done) {
-          overlay(`<div class="zl-ov-t">KONIEC BITKI</div><div>Wygrana z bonusu: <b>${fmt(Math.floor(n.final.bet * n.final.freeX))} ŻK</b></div>`, 'outro');
-          await wait(2000); hideOver();
-          setChip('#nv-fs', null); setChip('#nv-sum', null);
+          if (!glB) {
+            overlay(`<div class="zl-ov-t">KONIEC BITKI</div><div>Wygrana z bonusu: <b>${fmt(Math.floor(n.final.bet * n.final.freeX))} ŻK</b></div>`, 'outro');
+            await wait(2000); hideOver();
+            setChip('#nv-fs', null); setChip('#nv-sum', null);
+          }
           sticky = null; draw(grid, [0, 1, 2, 3, 4]);
           return { ...n.final, user: n.user, hadFree: true };
         }

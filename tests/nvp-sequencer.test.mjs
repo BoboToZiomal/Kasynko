@@ -45,6 +45,13 @@ for (const side of ['drezdenko', 'chybice']) {
       if (sticky) n.spin.stickyOut.forEach((x, i) => { if (x) sticky[i] = x; });
       ok &&= fe[0].type === 'spinStart' && fe[0].free.index === k - 1;
       ok &&= !!n.spin.retrig === fe.some((e) => e.type === 'retrigger');
+      // licznik spinów: przed retriggerem stan sprzed +5, po nim – razem z serwera (k + 1 + left)
+      const rt = fe.find((e) => e.type === 'retrigger'), tot = k + Number(n.spin.left);
+      ok &&= fe[0].free.total === tot - (rt ? 5 : 0) && (!rt || rt.total === tot);
+      const bt = fe.find((e) => e.type === 'bonusTotal');
+      ok &&= bt.amount === Math.floor(bet * Number(n.spin.sumX));
+      const be = fe.find((e) => e.type === 'bonusEnd');
+      ok &&= !!be === !!n.done && (!be || (be.tier === fe.at(-1).tier && be.spins === k && be.amount === Math.floor(bet * Number(n.final.freeX))));
       credited += n.added;
       last = fe.at(-1);
     }
@@ -76,6 +83,8 @@ let t0 = Date.now(); const done = p.play(events);
 p.skip(); check(p.current()?.type === 'b', 'pominięcie: skok do następnej fazy');
 p.skip(true); await done;
 check(Date.now() - t0 < 200 && seen.join() === 'a,b,c', 'pominięcie wszystkiego: koniec spinu, wszystkie fazy wywołane');
+const z = new Player({ a: () => gsap.timeline().call(() => {}) });
+check(await Promise.race([z.play([{ type: 'a' }]).then(() => true), new Promise((r) => setTimeout(() => r(false), 500))]), 'faza o zerowej długości też kończy play()');
 const q = new Player({ a: mk(0.3), b: mk(0.3), c: mk(0.3) }, { turbo: true });
 t0 = Date.now(); await q.play(events); const dt = Date.now() - t0;
 check(dt < 900 / TURBO + 250 && dt > 150, `turbo: 0,9 s w ${dt} ms (×${TURBO})`);

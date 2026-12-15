@@ -45,6 +45,8 @@ export class Player {
         });
       }
     });
+    // oś o zerowej długości nie kończy się w GSAP (brak onComplete) – minimalny odstęp, żeby play() zawsze się zakończył
+    if (master.duration() < 0.02) master.to({}, { duration: 0.02 });
     master.addLabel('end');
     master.timeScale(this.turbo ? TURBO : 1);
     return master;

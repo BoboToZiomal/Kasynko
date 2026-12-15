@@ -103,13 +103,16 @@ export function fromBase(r) {
 export function fromFree(n, { k, bet, sticky = null }) {
   const sp = n.spin;
   const keep = sticky ? sticky.map((x, i) => (x ? i : -1)).filter((i) => i >= 0) : [];
-  const ev = spinEvents(sp, { bet, free: { index: k, total: k + 1 + Number(sp.left) }, keep });
+  // licznik spinów: przed animacją retriggera pokazujemy stan sprzed +5 (sp.left z serwera już je zawiera)
+  const total = k + 1 + Number(sp.left), add = sp.retrig ? 5 : 0;
+  const ev = spinEvents(sp, { bet, free: { index: k, total: total - add }, keep });
   if (!sp.wins.length) ev.push({ type: 'noWin', free: true });
-  ev.push({ type: 'bonusTotal', sumX: Number(sp.sumX), amount: Math.floor(bet * Number(sp.sumX)) });
-  if (sp.retrig) ev.push({ type: 'retrigger', add: 5, left: Number(sp.left) });
+  ev.push({ type: 'bonusTotal', sumX: Number(sp.sumX), amount: Math.floor(bet * Number(sp.sumX)), bet });
+  if (sp.retrig) ev.push({ type: 'retrigger', add, left: Number(sp.left), total, cells: sp.grid.map((s, i) => (s === 'S' ? i : -1)).filter((i) => i >= 0) });
   if (n.done) {
-    ev.push({ type: 'bonusEnd', freeX: Number(n.final.freeX), amount: Math.floor(n.final.bet * Number(n.final.freeX)) });
-    ev.push(resultEvent({ ...n.final, user: n.user, hadFree: true }));
+    const res = resultEvent({ ...n.final, user: n.user, hadFree: true });
+    ev.push({ type: 'bonusEnd', freeX: Number(n.final.freeX), amount: Math.floor(n.final.bet * Number(n.final.freeX)), bet: Number(n.final.bet), spins: k + 1, tier: res.tier });
+    ev.push(res);
   }
   return ev;
 }

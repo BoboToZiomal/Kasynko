@@ -12,6 +12,8 @@ import { createReels } from './reels.js';
 import { battleTL } from './battle.js';
 import { createFx } from './fx.js';
 import { bigwinTL } from './bigwin.js';
+import { createUstawka } from './ustawka.js';
+import { createBonus } from './bonus.js';
 
 const WHO = { drezdenko: 'D', chybice: 'C' };
 const FOV = 30, NEAR_Z = 0.38;          // wybrany zawodnik stoi o NEAR_Z bliżej kamery
@@ -57,6 +59,10 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
 
   const town = buildTown();
   scene.add(town.root);
+  // bonus: nocna ustawka (ogień, girlanda, publiczność) – k = 0 nic nie rysuje
+  const U = createUstawka({ reduced });
+  scene.add(U.root);
+  const fogBase = scene.fog.color.clone(), fogWarm = new THREE.Color('#2a120c'), hemiBase = hemi.color.clone(), hemiWarm = new THREE.Color('#d0886a');
 
   // zawodnicy: uchwyt (pozycja, obrót) + postać; pod spodem cień i podświetlenie wybranego
   const glowT = TX.glow([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,.4)'], [1, 'rgba(255,255,255,0)']]);
@@ -87,11 +93,12 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     }
     if (W) renderer.setSize(W, H, false);
     fx?.setPixelRatio(renderer.getPixelRatio());
+    U.setQuality({ particles: s.particles, lights: s.shadows });
   }
   const gov = new QualityGovernor({ target: mobile ? 45 : 60, start: mobile ? 1 : 0, devicePixelRatio: Math.min(devicePixelRatio || 1, 2), onChange: applyQuality });
 
   // ── układ: kamera i postacie dopasowane do okienek na stronie ──
-  let W = 0, H = 0, gridR = null, reels = null, fx = null, band = { x: 0, y: 0, w: 0, h: 0 };
+  let W = 0, H = 0, gridR = null, reels = null, fx = null, bonus = null, band = { x: 0, y: 0, w: 0, h: 0 };
   // walka: środek ubitej ziemi przed planszą; k = przejście kamery (0 – zwykły kadr, 1 – zbliżenie na walkę)
   const B = { k: 0, cx: 0, zf: 1.15, cy: 0.74, shx: 0, shy: 0, time: 1 };
   const trackers = new Set();             // funkcje wołane co klatkę po ustawieniu kamery (np. napisy przy postaciach)
@@ -118,6 +125,8 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     lay.center = !!a.center;
     const scr = (x, z) => x * (lay.d - z) / lay.d;             // ten sam punkt na ekranie na innej głębokości
     town.layout({ L: F.D.X, R: F.C.X, scr, center: lay.center });
+    U.layout({ L: F.D.X, R: F.C.X, scr, center: lay.center });
+    bonus?.place();
     // cienie księżyca obejmują tylko okolice zawodników (ostrzejsze)
     const cx = (F.D.X + F.C.X) / 2, hw = Math.abs(F.C.X - F.D.X) / 2 + 1.2;
     moon.target.position.set(cx, 0, 0); moon.position.set(cx - 3, 7, 5);
@@ -239,6 +248,12 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     F.D.fighter.update(dt * B.time); F.C.fighter.update(dt * B.time);
     reels?.update(dt);
     fx?.update(dt);
+    if (U.root.visible || U.state.k > 0) {
+      U.px(H * renderer.getPixelRatio() / (2 * lay.tanH));
+      U.update(dt);
+      const k = U.state.k;
+      scene.fog.color.copy(fogBase).lerp(fogWarm, k * 0.6); hemi.color.copy(hemiBase).lerp(hemiWarm, k * 0.5);
+    }
     if (B.k > 0 || F.D.b.k > 0 || F.C.b.k > 0) placeFighters();
     placeCamera(clock);
     camera.updateMatrixWorld();
@@ -259,6 +274,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   (anchors.observe || []).forEach((el) => el && ro.observe(el));
 
   fx = createFx({ reduced, particles: () => gov.settings.particles });
+  bonus = createBonus({ act, get fx() { return fx; }, U, hemi, container, reduced, get side() { return WHO[cur]; }, gridCenter, render: () => { if (!ticking) render(); } });
   applyQuality(gov.settings);
   if (SYM) {
     onProgress(0.6, 'Bębny');
@@ -305,6 +321,10 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     battle: (ev, opts) => battleTL({ F, B, act, project, trackers, hemi, reels, container, reduced, render: () => { if (!ticking) render(); } }, ev, opts),
     /** Wielka wygrana (oś czasu GSAP): kwota i próg wyłącznie z ev = zdarzenie 'result' z serwera. */
     bigwin: (ev, opts) => bigwinTL({ F, act, fx, reels, hemi, container, reduced, side: WHO[cur], gridCenter, render: () => { if (!ticking) render(); } }, ev, opts),
+    /** Nocna ustawka (bonus): state.k 0–1 (tween), cheer(siła, czas) – wiwaty publiczności. */
+    ustawka: { state: U.state, cheer: (s, d) => U.cheer(s, d) },
+    /** Bonus: HUD (spiny, wygrana bonusu) i ekrany przejściowe; liczby wyłącznie ze zdarzeń sekwencera (serwer). */
+    bonus,
     get side() { return cur; },
     /** Do testów i pomiarów. */
     stats() {
@@ -312,11 +332,11 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
       return { fps: Math.round(fps.value), minFps: fps.min === Infinity ? null : Math.round(fps.min), quality: LEVELS[gov.level].id, pixelRatio: renderer.getPixelRatio(), calls: i.calls, triangles: i.triangles,
         fighters: { D: F.D.fighter.kind, C: F.C.fighter.kind }, clips: { D: F.D.fighter.clip, C: F.C.fighter.clip }, ticking };
     },
-    _debug: { THREE, scene, camera, renderer, F, gov, town, lay, B, fx },
+    _debug: { THREE, scene, camera, renderer, F, gov, town, lay, B, fx, U },
     dispose() {
       disposed = true; schedule();
       timers.forEach(clearTimeout);
-      gsap.killTweensOf([F.D, F.C, F.D.b, F.C.b, B, fx.state, hemi]);
+      gsap.killTweensOf([F.D, F.C, F.D.b, F.C.b, B, fx.state, hemi, U.state]);
       trackers.clear();
       io.disconnect(); ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
@@ -324,6 +344,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
       F.D.fighter.dispose(); F.C.fighter.dispose();
       reels?.dispose();
       fx?.dispose();
+      bonus?.dispose();
       scene.traverse((o) => {
         if (o.geometry) o.geometry.dispose();
         const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];

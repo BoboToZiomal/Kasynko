@@ -2788,3 +2788,45 @@ html { background: var(--bg); }
 .nv-big.small .nv-bw-plate { padding: 4px 18px 6px; border-width: 2px; }
 .nv-big.small .nv-bw-amt { font-size: clamp(22px, 3.6vw, 40px); }
 .nv-big.small .nv-bw-x { font-size: 13px; }
+
+/* Drezdenko kontra Chybice – BONUS (etap 5): HUD darmowych spinów nad bębnami, ekrany „BITKA!”, „+5 SPINÓW!”, „KONIEC BITKI” */
+.nv-arena.bonus-on .nv-title, .nv-arena.bonus-on .zl-hud { visibility: hidden; }
+.nv-bhud { position: absolute; left: 50%; width: 0; z-index: 10; display: flex; justify-content: center; gap: 10px; pointer-events: none; white-space: nowrap; }
+.nv-bh-box { flex: none; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 16px 5px; border-radius: 12px; min-width: 118px;
+  background: linear-gradient(180deg, rgba(48,18,8,.92), rgba(18,6,6,.92)); border: 2px solid #ff9a2a; box-shadow: 0 0 0 2px #2a0b02, 0 6px 16px rgba(0,0,0,.55), 0 0 16px rgba(255,130,40,.35); }
+.nv-bh-box.sum { border-color: #ffd23d; box-shadow: 0 0 0 2px #2a1a02, 0 6px 16px rgba(0,0,0,.55), 0 0 16px rgba(255,210,61,.35); }
+.nv-bh-box small { font-size: 10px; font-weight: 800; letter-spacing: .12em; color: #ffcf9a; }
+.nv-bh-box b { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 24px; line-height: 1.05; color: #fff; font-variant-numeric: tabular-nums; display: inline-flex; gap: 4px; align-items: baseline; }
+.nv-bh-box b span { display: inline-block; }
+.nv-bh-box b i { font-style: normal; font-size: 16px; color: #ffb23d; }
+.nv-bh-box.sum b span { color: #ffe27a; }
+.nv-bint { position: absolute; inset: 0; z-index: 9; pointer-events: none; overflow: hidden; }
+.nv-bi-bg { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, rgba(40,8,2,.72), rgba(8,2,6,.5) 60%, rgba(0,0,0,.2)); }
+.nv-bint.retrig .nv-bi-bg { background: radial-gradient(ellipse at 50% 50%, rgba(40,8,2,.55), rgba(0,0,0,0) 70%); }
+.nv-bi-box { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; white-space: nowrap; }
+.nv-bi-word { font-family: Anton, Impact, sans-serif; font-size: clamp(54px, 11vw, 120px); line-height: 1; letter-spacing: .02em; color: #ffd23d;
+  -webkit-text-stroke: 4px #2a0604; paint-order: stroke fill; text-shadow: 6px 7px 0 #2a0604, 0 0 40px rgba(255,90,30,.65); }
+.nv-bint.retrig .nv-bi-word { font-size: clamp(40px, 7vw, 78px); color: #9be27a; text-shadow: 5px 6px 0 #2a0604, 0 0 30px rgba(120,230,90,.55); }
+.nv-bint.end .nv-bi-word { font-size: clamp(38px, 6.4vw, 72px); color: #ffb23d; }
+.nv-bi-n { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.nv-bi-n b { display: inline-block; font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: clamp(56px, 9vw, 104px); line-height: 1; color: #fff;
+  -webkit-text-stroke: 3px #2a0604; paint-order: stroke fill; text-shadow: 0 5px 0 #2a0604, 0 0 28px rgba(255,210,61,.7); font-variant-numeric: tabular-nums; }
+.nv-bi-n span, .nv-bi-sub { font-family: Anton, Impact, sans-serif; font-size: clamp(16px, 2.4vw, 26px); letter-spacing: .12em; color: #ffe9c2; text-shadow: 0 2px 0 #2a0604, 0 0 12px rgba(0,0,0,.8); }
+.nv-bi-sub { letter-spacing: .04em; font-size: clamp(14px, 2vw, 20px); }
+.nv-bi-info { max-width: min(92vw, 520px); white-space: normal; font-size: 13px; color: #fff; background: rgba(0,0,0,.55); padding: 6px 14px; border-radius: 999px; }
+.nv-bi-info b { color: #ffd23d; }
+.nv-bi-plate { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 26px 8px; border-radius: 999px;
+  background: linear-gradient(180deg, rgba(58,20,8,.95), rgba(20,6,6,.95)); border: 3px solid #ffd23d; box-shadow: 0 0 0 2px #3a1a00, 0 10px 26px rgba(0,0,0,.6), 0 0 26px rgba(255,190,40,.55); }
+.nv-bi-amt { font-family: Anton, Impact, sans-serif; font-size: clamp(36px, 6vw, 68px); line-height: 1.05; color: #fff; font-variant-numeric: tabular-nums; }
+.nv-bi-plate small { font-family: Anton, Impact, sans-serif; font-size: clamp(18px, 2.6vw, 30px); color: #ffd23d; }
+.nv-bint.quiet .nv-bi-word { color: #cfc6b8; text-shadow: 4px 5px 0 #2a0604; }
+.nv-bint.quiet .nv-bi-plate { border-color: #8a8070; box-shadow: 0 0 0 2px #1a1410, 0 10px 26px rgba(0,0,0,.6); }
+.nv-bint.quiet .nv-bi-plate small { color: #cfc6b8; }
+.nv-bi-flash { position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen; background: radial-gradient(circle at 50% 50%, rgba(255,235,200,.9), rgba(255,140,60,.3) 45%, rgba(255,120,40,0) 75%); }
+@media (max-width: 900px) {
+  .nv-bhud { gap: 6px; }
+  .nv-bh-box { min-width: 0; padding: 3px 12px 4px; }
+  .nv-bh-box small { font-size: 9px; letter-spacing: .08em; }
+  .nv-bh-box b { font-size: 20px; }
+  .nv-bi-word { -webkit-text-stroke-width: 3px; }
+}
