@@ -2837,3 +2837,21 @@ html { background: var(--bg); }
 .nv-vol label small { font-weight: 500; font-size: 12px; }
 .nv-vol input { width: 100%; accent-color: var(--gold, #ffd23d); height: 22px; margin: 0; }
 .nv-vol span { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted, #b9aea0); min-width: 3.2em; text-align: right; }
+
+/* ── Drezdenko kontra Chybice – niskie telefony w pionie (np. 375×667): cała plansza nad przyklejonym przyciskiem „Kręć”.
+   Niższy pas sceny, bez tytułu (imiona są w scenie, w bonusie i tak zastępuje go licznik), bez pustego miejsca na chipy 2D
+   (wersja WebGL ich nie używa), plansza dopasowana do wysokości ekranu. Telefony 390×844 i większe – bez zmian. ── */
+/* Telefon (WebGL): napis wyniku nad bębnami zamiast pod nimi – pod bębnami zasłaniał go przyklejony przycisk „Kręć”.
+   Puste miejsce na chipy 2D znika (wersja WebGL ich nie używa). W bonusie to miejsce zajmuje licznik bonusu z łączną wygraną. */
+@media (max-width: 900px) {
+  .glreels .zl-hud { display: none; }
+  .glreels .nv-board > .zl-win { order: 1; min-height: 28px; font-size: 15px; }
+  .glreels .nv-board > .nv-gridwrap { order: 2; }
+  .glreels .nv-arena.bonus-on .zl-win { visibility: hidden; }
+}
+@media (max-width: 900px) and (orientation: portrait) and (max-height: 780px) {
+  .s3d .nv-hero { height: clamp(110px, 20vh, 240px); height: clamp(110px, 20svh, 240px); }
+  .glreels .nv-title { display: none; }
+  .glreels .nv-board { gap: 6px; padding-top: 2px; justify-self: center; width: min(100%, calc(100vh - 400px)); width: min(100%, calc(100svh - 400px)); min-width: 240px; }
+  .glreels .nv-arena.bonus-on .nv-name { opacity: 0; }
+}

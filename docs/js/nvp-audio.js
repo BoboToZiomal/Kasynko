@@ -73,33 +73,38 @@ const NvPAudio = (() => {
   const DAY = { bpm: 124, root: 55, chords: [[0, 4, 7], [-5, -1, 2], [-3, 0, 4], [-7, -3, 0], [0, 4, 7], [-5, -1, 2], [-7, -3, 0], [-5, -1, 2]] };
   // NOC – ustawka w e-moll (e e C D e e C H): bas ósemkami, plama akordu, riff w taktach 5–8 i 13–16, przejścia na kotłach
   const NIGHT = { bpm: 136, root: 52, chords: [[0, 3, 7], [0, 3, 7], [-4, 0, 3], [-2, 2, 5], [0, 3, 7], [0, 3, 7], [-4, 0, 3], [-5, -1, 2]] };
-  // melodia dnia (ósemki): 4 takty fraza + powtórka z rozwiązaniem na tonice
+  // melodia dnia (ósemki): 4 takty fraza + powtórka z rozwiązaniem na tonice; dwie odmiany grane na zmianę
+  // (pełny cykl ~1 min zamiast pętli co 31 s), riff nocy też w dwóch odmianach
   (function melodies() {
-    const R = rng(1977), scale = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16];
-    const rhythms = [[1, 0, 1, 1, 0, 1, 1, 0], [1, 1, 0, 1, 1, 0, 1, 0], [1, 0, 1, 0, 1, 1, 1, 0], [1, 1, 1, 0, 1, 0, 0, 0]];
-    const phrase = [];
-    let prev = 7;
-    for (let b = 0; b < 4; b++) {
-      const ch = DAY.chords[b].map((c) => ((c % 12) + 12) % 12), rh = rhythms[b];
-      const bar = rh.map((on, i) => {
-        if (!on) return null;
-        const pool = scale.filter((s) => Math.abs(s - prev) <= 5);
-        const tones = pool.filter((s) => ch.includes(s % 12));
-        const n = (i % 2 === 0 && tones.length) || R() < 0.6 ? (tones.length ? tones : pool)[Math.floor(R() * (tones.length || pool.length))] : pool[Math.floor(R() * pool.length)];
-        prev = n; return n;
-      });
-      phrase.push(bar);
-    }
-    DAY.mel = [...phrase, ...phrase.slice(0, 3), [7, null, 4, null, 0, null, null, null]];   // takty 9–16
-    const R2 = rng(2024), pent = [0, 3, 5, 7, 10, 12];
-    const riffRh = [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0];
-    const riff = riffRh.map((on) => (on ? pent[Math.floor(R2() * pent.length)] : null));
-    riff[0] = 0; riff[8] = 7;
-    NIGHT.riff = riff;
+    const scale = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16];
+    const RH = [[[1, 0, 1, 1, 0, 1, 1, 0], [1, 1, 0, 1, 1, 0, 1, 0], [1, 0, 1, 0, 1, 1, 1, 0], [1, 1, 1, 0, 1, 0, 0, 0]],
+      [[1, 1, 1, 0, 1, 1, 0, 0], [1, 0, 1, 0, 1, 0, 1, 1], [1, 1, 0, 1, 0, 1, 1, 0], [1, 0, 1, 1, 1, 0, 0, 0]]];
+    DAY.mel = [1977, 3141].map((seed, v) => {
+      const R = rng(seed), phrase = [];
+      let prev = v ? 12 : 7;
+      for (let b = 0; b < 4; b++) {
+        const ch = DAY.chords[b].map((c) => ((c % 12) + 12) % 12), rh = RH[v][b];
+        phrase.push(rh.map((on, i) => {
+          if (!on) return null;
+          const pool = scale.filter((s) => Math.abs(s - prev) <= 5);
+          const tones = pool.filter((s) => ch.includes(s % 12));
+          const n = (i % 2 === 0 && tones.length) || R() < 0.6 ? (tones.length ? tones : pool)[Math.floor(R() * (tones.length || pool.length))] : pool[Math.floor(R() * pool.length)];
+          prev = n; return n;
+        }));
+      }
+      return [...phrase, ...phrase.slice(0, 3), v ? [12, null, 11, null, 7, null, null, null] : [7, null, 4, null, 0, null, null, null]];   // takty 9–16
+    });
+    const pent = [0, 3, 5, 7, 10, 12], riffRh = [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0];
+    NIGHT.riff = [2024, 2718].map((seed, v) => {
+      const R2 = rng(seed);
+      const riff = riffRh.map((on) => (on ? pent[Math.floor(R2() * pent.length)] : null));
+      riff[0] = 0; riff[8] = v ? 3 : 7;
+      return riff;
+    });
   })();
 
   function dayStep(s, t, spb) {
-    const bar = Math.floor(s / 16) % 16, i = s % 16, ch = DAY.chords[bar % 8], r = DAY.root;
+    const bar = Math.floor(s / 16) % 16, i = s % 16, ch = DAY.chords[bar % 8], r = DAY.root, mel = DAY.mel[Math.floor(s / 256) % 2];
     // perkusja
     if (i === 0 || i === 8) kick(t, fightOn ? 0.36 : 0.28);
     if (fightOn && (i === 4 || i === 12)) kick(t, 0.22);
@@ -113,7 +118,7 @@ const NvPAudio = (() => {
     if (!fightOn && (i === 4 || i === 12 || i === 14)) ch.forEach((c) => osc('square', midi(r + c + 12), t, spb * (i === 14 ? 1.2 : 1.8), 0.04, { cut: 2400 }));
     // melodia w drugiej połowie (takty 9–16), co ósemkę
     if (!fightOn && bar >= 8 && i % 2 === 0) {
-      const n = DAY.mel[bar - 8][i / 2];
+      const n = mel[bar - 8][i / 2];
       if (n !== null && n !== undefined) {
         const last = bar === 15;
         osc('triangle', midi(r + 12 + n), t, last && i === 4 ? spb * 7 : spb * 1.7, 0.13, { cut: 4000, attack: 0.01 });
@@ -122,7 +127,7 @@ const NvPAudio = (() => {
     }
   }
   function nightStep(s, t, spb) {
-    const bar = Math.floor(s / 16) % 16, i = s % 16, ch = NIGHT.chords[bar % 8], r = NIGHT.root;
+    const bar = Math.floor(s / 16) % 16, i = s % 16, ch = NIGHT.chords[bar % 8], r = NIGHT.root, riff = NIGHT.riff[Math.floor(s / 256) % 2];
     if (i % 4 === 0) kick(t, 0.32);
     if (i === 14 && bar % 2) kick(t, 0.2);
     if (i === 4 || i === 12) snare(t, 0.14);
@@ -134,7 +139,7 @@ const NvPAudio = (() => {
     if (i === 0) ch.forEach((c) => osc('sawtooth', midi(r + c + 12), t, spb * 16, 0.024, { cut: 1500, attack: 0.25, hold: spb * 10 }));
     // riff (takty 5–8 i 13–16), bez niego w czasie walki
     if (!fightOn && bar % 8 >= 4) {
-      const n = NIGHT.riff[i];
+      const n = riff[i];
       if (n !== null) osc('square', midi(r + 12 + n + (ch[0] < -3 ? ch[0] : 0)), t, spb * 0.9, 0.06, { cut: 3000 });
     }
   }
@@ -149,7 +154,7 @@ const NvPAudio = (() => {
       if (switchAt !== null && nextT >= switchAt) { theme = pend; pend = null; switchAt = null; step = 0; }
       const T = theme === 'night' ? NIGHT : DAY, spb = 60 / T.bpm / 4;
       if (music) (theme === 'night' ? nightStep : dayStep)(step, nextT, spb);
-      nextT += spb; step = (step + 1) % 256;
+      nextT += spb; step = (step + 1) % 512;   // 2 × 16 taktów (dwie odmiany melodii)
     }
     // nocą: trzask ognia w beczkach
     if (amb && Math.random() < 0.12) nz('highpass', 2500 + Math.random() * 3000, now + 0.02 + Math.random() * 0.05, 0.008 + Math.random() * 0.02, 0.02 + Math.random() * 0.05, { dest: sfxG });

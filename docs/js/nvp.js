@@ -270,7 +270,9 @@
       if (e.type === 'keydown') { if (e.code !== 'Space' || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return; e.preventDefault(); }
       player.skip();
     };
-    arena.addEventListener('pointerdown', onSkip);   // cała arena: bębny, scena, ekran wielkiej wygranej
+    // cała arena: bębny, scena, ekran wielkiej wygranej. „click”, nie „pointerdown”: na telefonie przewijanie strony
+    // palcem po scenie nie może pomijać animacji (po przesunięciu palca przeglądarka nie wysyła click)
+    arena.addEventListener('click', onSkip);
     document.addEventListener('keydown', onSkip);
     onLeave(() => document.removeEventListener('keydown', onSkip));
     /** Wstrząs „kamery”: cała arena (scena + bębny razem). Bez wstrząsów przy prefers-reduced-motion. */
