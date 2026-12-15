@@ -10,8 +10,8 @@
   const PAY = { h1: [1.25, 3.75, 12.5], h2: [1, 2.5, 7.5], h3: [0.75, 1.9, 5], h4: [0.6, 1.5, 3.75], l1: [0.4, 0.75, 1.9], l2: [0.3, 0.6, 1.5], l3: [0.25, 0.5, 1.25], l4: [0.2, 0.4, 1] };
   const NAMES = { h1: 'Złoty kufel', h2: 'Autobus PKS', h3: 'Składak', h4: 'Wózek z marketu', l1: 'Klapek', l2: 'Ławka', l3: 'Reklamówka', l4: 'Skarpeta' };
   const SIDES = {
-    drezdenko: { name: 'Drezdenko', hero: 'Mietek z Drezdenka', desc: 'Częstsze bębny żuli ×2–×5. W bonusie dużo więcej.' },
-    chybice: { name: 'Chybice', hero: 'Rysiek z Chybic', desc: 'Rzadsze bębny żuli, ale do ×25. W bonusie zostają do końca.' },
+    drezdenko: { name: 'Drezdenko', hero: 'Menelach z Drezdenka', desc: 'Częstsze bębny żuli ×2–×5. W bonusie dużo więcej.' },
+    chybice: { name: 'Chybice', hero: 'Binek z Chybic', desc: 'Rzadsze bębny żuli, ale do ×25. W bonusie zostają do końca.' },
   };
   const OTHER = { drezdenko: 'chybice', chybice: 'drezdenko' };
 
@@ -82,12 +82,14 @@
       ${dz ? '<path d="M80 92v84" stroke="#ddd" stroke-width="3"/><path d="M52 104l-4 70M108 104l4 70" stroke="#fff" stroke-width="3" opacity=".8"/>' : '<path d="M80 96v80" stroke="#5a2a08" stroke-width="3"/><path d="M64 130h14M84 130h14" stroke="#5a2a08" stroke-width="3"/>'}
       <g class="zl-arm back"><path d="M50 104q-22 18-12 44" stroke="${suit}" stroke-width="16" fill="none" stroke-linecap="round"/><circle cx="40" cy="150" r="12" fill="#f1b48c" stroke="#111" stroke-width="2.5"/></g>
       <g class="nv-weapon"><path d="M110 104q26-14 30-40" stroke="${suit}" stroke-width="16" fill="none" stroke-linecap="round"/><circle cx="140" cy="62" r="12" fill="#f1b48c" stroke="#111" stroke-width="2.5"/>
-        <g transform="translate(140 50) rotate(-20)"><path d="M0 -16c7 0 9 7 8 15-1 9-3 16-8 16s-7-7-8-16c-1-8 1-15 8-15z" fill="${dz ? '#2f6fd6' : '#d4142e'}" stroke="#111" stroke-width="2"/></g></g>
+        ${dz   // Menelach: piła mechaniczna, Binek: klapek
+    ? '<g transform="translate(140 58) rotate(-28)"><rect x="-4" y="-56" width="8" height="40" rx="4" fill="#c4cad2" stroke="#111" stroke-width="2" stroke-dasharray="3 2"/><rect x="-11" y="-20" width="22" height="24" rx="4" fill="#f4c20d" stroke="#111" stroke-width="2.5"/><path d="M-11 -12h22M-11 -6h22" stroke="#26262b" stroke-width="2"/><path d="M-13 -14q0-14 13-14t13 14" fill="none" stroke="#26262b" stroke-width="4"/></g>'
+    : '<g transform="translate(140 50) rotate(-20)"><path d="M0 -16c7 0 9 7 8 15-1 9-3 16-8 16s-7-7-8-16c-1-8 1-15 8-15z" fill="#d4142e" stroke="#111" stroke-width="2"/></g>'}</g>
       <rect x="72" y="74" width="16" height="18" fill="#e9a57e"/>
       <ellipse cx="80" cy="56" rx="24" ry="27" fill="#f1b48c" stroke="#111" stroke-width="2.5"/>
       ${dz ? '<path d="M58 64q22 22 44 0q-4 16-22 18q-18-2-22-18z" fill="#8a7a6a" opacity=".55"/>' : ''}
       <path d="M66 50l8 3M94 50l-8 3" stroke="#111" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="71" cy="57" r="2.6" fill="#111"/><circle cx="89" cy="57" r="2.6" fill="#111"/>
+      <circle cx="71" cy="57" r="2.6" fill="#111"/>${dz ? '<circle cx="89" cy="57" r="2.6" fill="#111"/>' : '<path d="M57 46L104 62" stroke="#111" stroke-width="2.5"/><ellipse cx="89" cy="57" rx="7" ry="6.5" fill="#111"/>'}
       <path d="M76 61q4 5 8 0" stroke="#b5533a" stroke-width="3" fill="#d36d50"/>
       ${stache}<path d="M72 74q8-4 16 0" stroke="#5a1b10" stroke-width="3" fill="none" stroke-linecap="round"/>
       <circle cx="${dz ? 88 : 70}" cy="68" r="4" fill="#e05a6a" opacity=".55"/>
@@ -111,6 +113,7 @@
           <button class="btn btn-green btn-lg btn-block" id="nv-spin">${I.slots}Kręć</button>
           <button class="btn btn-block nv-buy" id="nv-buy">Kup bitkę <span id="nv-buycost"></span></button>
           <label class="check"><input type="checkbox" id="nv-fast"> Szybkie animacje</label>
+          <div class="nv-vol"><label for="nv-music">Muzyka <small id="nv-music-off" class="dim hidden">(dźwięk strony wyłączony)</small></label><input type="range" id="nv-music" min="0" max="100" step="5" aria-label="Głośność muzyki"><span id="nv-music-v"></span></div>
           <div class="stat-pill hidden" id="nv-autostat"><span class="muted">Auto</span><span id="nv-autoinfo"></span></div>
           <p class="dim" style="font-size:13px;margin:0">Wybierz, za kim stoisz. 15 linii, wygrana za 3+ takie same symbole od lewej. Na bębnach 2–4 może wypaść <b>żul na cały bęben</b> – bęben jest dziki i ma mnożnik. Mnożniki na jednej linii się <b>mnożą</b>. Gdy w spinie są obaj żule, jest <b>walka mnożników</b>: zwycięzca mnoży swój mnożnik przez mnożniki przeciwnika (Twój zawodnik wygrywa częściej).
             3+ znaki <b>BITKA</b> = 10 darmowych spinów (kolejne 3+ = +5). Bitkę można kupić za 100× stawki. Zwrot ≈ 96%, maks. wygrana 10 000×.</p>
@@ -118,14 +121,14 @@
         <div class="game-stage nv-stage" id="nv-stage">
           <div class="recent-results"></div>
           <div class="nv-arena" id="nv-arena">
-            <div class="nv-hero drezdenko" id="nv-h-drezdenko">${hero('drezdenko')}<div class="nv-name">Mietek<small>z Drezdenka</small></div></div>
+            <div class="nv-hero drezdenko" id="nv-h-drezdenko">${hero('drezdenko')}<div class="nv-name">Menelach<small>z Drezdenka</small></div></div>
             <div class="nv-board">
               <div class="nv-title"><span class="h">DREZDENKO</span> <i>kontra</i> <span class="p">CHYBICE</span></div>
               <div class="zl-hud"><div id="nv-fs" class="zl-chip hidden">Darmowe spiny: <b>0</b></div><div id="nv-sum" class="zl-chip gold hidden">Bonus: <b>0</b></div></div>
               <div class="nv-gridwrap"><div class="nv-grid" id="nv-grid"></div><svg class="nv-lines" id="nv-lines" viewBox="0 0 500 500" preserveAspectRatio="none"></svg><div class="zl-over hidden" id="nv-over"></div></div>
               <div class="zl-win" id="nv-win">Wybierz stronę i kręć!</div>
             </div>
-            <div class="nv-hero chybice" id="nv-h-chybice">${hero('chybice')}<div class="nv-name">Rysiek<small>z Chybic</small></div></div>
+            <div class="nv-hero chybice" id="nv-h-chybice">${hero('chybice')}<div class="nv-name">Binek<small>z Chybic</small></div></div>
           </div>
           <div class="zl-pay">${Object.keys(PAY).map((k) => `<div><span class="zl-pi">${SYM[k]}</span><span><b>${esc(NAMES[k])}</b><small>3× ×${String(PAY[k][0]).replace('.', ',')} · 4× ×${String(PAY[k][1]).replace('.', ',')} · 5× ×${String(PAY[k][2]).replace('.', ',')}</small></span></div>`).join('')}
             <div><span class="zl-pi">${SYM.S}</span><span><b>Bitka</b><small>3× ×2 · 4× ×5 · 5+ ×20 + bonus</small></span></div></div>
@@ -138,17 +141,340 @@
     const btn = $('#nv-spin'), buyBtn = $('#nv-buy'), fast = $('#nv-fast');
     fast.checked = G.store.get('nvp.fast', false);
     fast.onchange = () => G.store.set('nvp.fast', fast.checked);
+    // ── muzyka i warstwy dźwięku (nvp-audio.js); całość idzie za globalnym przyciskiem dźwięku strony ──
+    const A = typeof NvPAudio !== 'undefined' ? NvPAudio : null;
+    const musicEl = $('#nv-music'), musicV = $('#nv-music-v');
+    const showMusic = () => { musicV.textContent = `${musicEl.value}%`; $('#nv-music-off').classList.toggle('hidden', !!Sound.enabled); };
+    musicEl.value = String(G.store.get('nvp.music', 40));
+    showMusic();
+    musicEl.oninput = () => { showMusic(); A?.volume(musicEl.value / 100); G.store.set('nvp.music', +musicEl.value); };
+    A?.enter(musicEl.value / 100);
+    const unSnd = Sound.onToggle ? Sound.onToggle(showMusic) : null;
     let alive = true, busy = false, mode = 'manual', auto = null, grid = Array.from({ length: 25 }, randSym), sticky = null, pendingBonus = false;
     let heroes = [null, null, null, null, null];   // bębny żuli: {who, mult} (mult = to, co aktualnie widać)
     const timers = [];
-    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); });
+    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); A?.leave(); unSnd?.(); });
     const T = (ms) => (fast.checked ? ms * 0.45 : ms);
     const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, T(ms))));
+    // ── GRANICA „wynik z serwera → animacja” ──
+    // Tylko fetchSpin/fetchNext pobierają wyniki (dk_nvp_spin, dk_slot_bonus_next). Wszystko poniżej nich to prezentacja:
+    // pokazuje pola odpowiedzi, niczego nie losuje i nie liczy wypłat. Sekwencer (js/nvp3d/events.js) zamienia
+    // te same odpowiedzi na kolejkę zdarzeń animacji. W trybie DEBUG (tylko localhost + ?debug=1) zamiast serwera
+    // może odpowiedzieć sztuczny scenariusz w identycznym kształcie – saldo się nie zmienia.
+    let seq = null, dbg = null, forced = null, forcedFree = null;
+    // gotowość sceny 3D i sekwencera (wznowiony bonus czeka na nie, żeby od razu iść w wersji 3D)
+    let ready3dRes = null, seqP = Promise.resolve();
+    const ready3d = new Promise((res) => { ready3dRes = res; });
+    if (typeof NvP3D !== 'undefined') {
+      seqP = NvP3D.loadSequencer().then((m) => { seq = m; }).catch(() => {});
+      if (NvP3D.debugAllowed()) NvP3D.loadDebug().then((m) => { if (alive) { dbg = m; debugPanel(); } }).catch((e) => console.warn(e));
+    }
+    async function fetchSpin(bet, side, buy) {
+      if (dbg && forced) {
+        const f = dbg.build(forced, { bet, side, user: state.user });
+        forced = null; forcedFree = f.free.length ? f.free : null;
+        return JSON.parse(JSON.stringify(f.first));
+      }
+      return api('/games/nvp/spin', { amount: bet / 100, side, buy });
+    }
+    async function fetchNext() {
+      if (forcedFree) { const n = forcedFree.shift(); if (!forcedFree.length) forcedFree = null; return JSON.parse(JSON.stringify(n)); }
+      return api('/games/bonus/next', { game: 'nvp' });
+    }
+    /** Kolejka zdarzeń sekwencera dla wyniku (etap 0: podgląd w trybie DEBUG; od etapu 2 odtwarza ją scena). */
+    function sequence(list) {
+      if (!dbg) return;
+      const log = $('#nv-dbg-log');
+      if (log) { log.textContent += list.map(dbg.describe).join('\n') + '\n'; log.scrollTop = log.scrollHeight; }
+      window.__nvpEvents = (window.__nvpEvents || []).concat(list);
+    }
+    function debugPanel() {
+      const box = document.createElement('div');
+      box.className = 'nv-debug';
+      box.classList.add('min');   // zwinięty, żeby nie zasłaniał bębnów; klik w nagłówek rozwija
+      box.innerHTML = `<button class="nv-dbg-head" type="button"><b>DEBUG</b> <small class="dim">tylko lokalnie – wyniki sztuczne, saldo bez zmian</small></button>
+        <div class="nv-dbg-btns">${Object.entries(dbg.SCENARIOS).map(([k, v]) => `<button class="btn btn-sm" data-sc="${k}">${esc(v)}</button>`).join('')}</div>
+        <pre id="nv-dbg-log" class="nv-dbg-log"></pre>`;
+      view.appendChild(box);   // pływający panel – nie zmienia układu gry
+      $('.nv-dbg-head', box).onclick = () => box.classList.toggle('min');
+      $$('[data-sc]', box).forEach((b) => (b.onclick = () => {
+        if (!requireLogin() || busy || auto) return;
+        forced = b.dataset.sc; $('#nv-dbg-log').textContent = `▶ ${forced}\n`; window.__nvpEvents = [];
+        once(forced === 'buy');
+      }));
+    }
     const updBuy = () => { $('#nv-buycost').textContent = `· ${fmt(getBet() * 100)} ŻK`; };
     $('#nv-bet').addEventListener('input', updBuy); $$('.ig-btn', view).forEach((b) => b.addEventListener('click', updBuy)); updBuy();
 
+    // ── scena 3D (three.js): miasteczko i zawodnicy. Bez WebGL2 albo przy błędzie zostaje wersja 2D. ──
+    let s3d = null;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    /** Okienka zawodników na stronie (scena stawia w nich postacie 3D): od góry okienka do napisu z imieniem. */
+    function anchors() {
+      const a = arena.getBoundingClientRect();
+      const hero = (s) => {
+        const r = $(`#nv-h-${s}`).getBoundingClientRect(), n = $(`#nv-h-${s} .nv-name`).getBoundingClientRect();
+        return { x: r.left - a.left, y: r.top - a.top, w: r.width, h: Math.max(20, n.top - r.top) };
+      };
+      const D = hero('drezdenko'), C = hero('chybice');
+      const narrow = matchMedia('(max-width: 900px)').matches;   // telefon: zawodnicy w pasku nad bębnami
+      const g = gridEl.getBoundingClientRect();
+      // płótno na całej arenie: scena 3D w tle, bębny (WebGL) w prostokącie siatki
+      return { band: { x: 0, y: 0, w: a.width, h: a.height }, D, C, grid: { x: g.left - a.left, y: g.top - a.top, w: g.width, h: g.height }, center: narrow };
+    }
+    anchors.observe = [$('#nv-h-drezdenko'), $('#nv-h-chybice'), gridEl];
+    function mount3d() {
+      if (typeof NvP3D === 'undefined' || !NvP3D.supported()) { ready3dRes(); return; }
+      stage.classList.add('s3d');
+      const bar = document.createElement('div');
+      bar.className = 'nv3d-load';
+      bar.innerHTML = '<span>Ładowanie sceny</span><i><b></b></i>';
+      arena.appendChild(bar);
+      const prog = (p, label) => {
+        $('b', bar).style.width = `${Math.round(p * 100)}%`;
+        if (label) $('span', bar).textContent = label;
+        if (p >= 1) { bar.classList.add('done'); setTimeout(() => bar.remove(), 600); }
+      };
+      prog(0.1, 'Ładowanie sceny');
+      NvP3D.loadScene()
+        .then((m) => { if (!alive) return null; prog(0.4); return m.createScene(arena, { side: curSide, anchors, reduced: reducedMotion, onProgress: prog, SYM }); })
+        .then((sc) => {
+          if (!sc) return;
+          if (!alive) { sc.dispose(); return; }
+          s3d = sc; stage.classList.add('s3d-on');
+          if (!busy) glOn();
+          ready3dRes();
+          if (NvP3D.debugAllowed()) window.__nvp3d = sc;
+          onLeave(() => { sc.dispose(); if (window.__nvp3d === sc) window.__nvp3d = null; });
+        })
+        .catch((e) => { console.warn('nvp3d:', e); stage.classList.remove('s3d', 's3d-on'); bar.remove(); })
+        .finally(() => ready3dRes());
+    }
+
+    // ── bębny WebGL: sekwencer odtwarza zdarzenia spinu (kręcenie, żule, wygrane linie). Wynik = pola z serwera. ──
+    let gl = null, player = null;
+    const COLORS = ['#ffd23d', '#4cd964', '#ff5a8a', '#5ab4ff', '#c38bff'];
+    const PRE = new Set(['spinStart', 'reels', 'wilds']), POST = new Set(['lineWins', 'scatter']);
+    /** Włącza bębny WebGL (tylko między spinami – stan bierze z aktualnej siatki). */
+    function glOn() {
+      if (gl || !s3d || !s3d.reels || !seq) return;
+      gl = s3d.reels;
+      gl.setGrid(grid);
+      heroes.forEach((h, r) => gl.showCard(r, h ? h.who : null, !!h));
+      player = new seq.Player(handlers, { turbo: fast.checked, reduced: reducedMotion });
+      stage.classList.add('glreels');
+    }
+    onLeave(() => player?.stop());
+    fast.addEventListener('change', () => player?.setTurbo(fast.checked));
+    // pominięcie animacji: tap w bębny albo spacja (tylko w trakcie animacji)
+    const onSkip = (e) => {
+      if (!player || !player.master) return;
+      if (e.type === 'keydown') { if (e.code !== 'Space' || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return; e.preventDefault(); }
+      player.skip();
+    };
+    // cała arena: bębny, scena, ekran wielkiej wygranej. „click”, nie „pointerdown”: na telefonie przewijanie strony
+    // palcem po scenie nie może pomijać animacji (po przesunięciu palca przeglądarka nie wysyła click)
+    arena.addEventListener('click', onSkip);
+    document.addEventListener('keydown', onSkip);
+    onLeave(() => document.removeEventListener('keydown', onSkip));
+    /** Wstrząs „kamery”: cała arena (scena + bębny razem). Bez wstrząsów przy prefers-reduced-motion. */
+    function shake(d = 0.3, amp = 7) {
+      const tl = seq.gsap.timeline();
+      if (reducedMotion) return tl;
+      const n = 6;
+      for (let i = 0; i < n; i++) { const k = amp * (1 - i / n); tl.to(arena, { x: (i % 2 ? -1 : 1) * k, y: (Math.random() - 0.5) * k, duration: d / n, ease: 'none' }); }
+      return tl.to(arena, { x: 0, y: 0, duration: 0.05, clearProps: 'transform' });
+    }
+    const handlers = {
+      spinStart: (ev) => {
+        const tl = seq.gsap.timeline().call(() => { linesEl.innerHTML = ''; $$('.nv-amt', view).forEach((e) => e.remove()); winEl.innerHTML = '&nbsp;'; });
+        if (ev.free && s3d?.bonus?.on) tl.add(s3d.bonus.spinTL(ev.free), 0);   // licznik spinów bonusu (z serwera)
+        return tl;
+      },
+      reels: (ev) => {
+        const keep = ev.keep || [];
+        let lastReel = -1;
+        for (let r = 0; r < 5; r++) if (!keep.includes(r)) lastReel = r;
+        // szum kręcenia od startu do zatrzymania ostatniego bębna; bęben z napięciem – narastający ton
+        const tl = gl.spinTL(ev, { sound: (k, r) => {
+          if (k === 'stop') { Sound.play('reelStop'); if (r === lastReel) A?.reels(false); } else A?.tension();
+        } });
+        if (lastReel >= 0) tl.call(() => A?.reels(true), null, 0);
+        tl.call(() => A?.reels(false));
+        tl.call(() => { $$('.nv-heroreel', gridEl).forEach((el) => { if (!keep.includes(+el.dataset.r)) el.remove(); }); }, null, 0);
+        tl.call(() => {
+          const h = [null, null, null, null, null];
+          ev.heroes.forEach((x) => { h[x.reel] = { who: x.who, mult: x.mult }; });
+          heroes = h;
+          draw(ev.grid, keep);
+          ev.heroes.forEach((x) => { if (!keep.includes(x.reel)) heroEl(x.reel)?.classList.add('pre'); });
+        });
+        return tl;
+      },
+      wilds: (ev) => {
+        const tl = seq.gsap.timeline().call(() => Sound.play('launch'));
+        tl.add(gl.wildsTL(ev, {
+          shake,
+          onLand: (h) => {
+            const el = heroEl(h.reel);
+            if (el) { el.classList.remove('pre'); el.classList.add('land'); }
+            Sound.play('punch', h.mult);
+            s3d?.act(SIDE_OF[h.who], 'taunt');
+          },
+        }));
+        return tl;
+      },
+      // BITKA: walka w scenie 3D; zwycięzca i mnożniki wyłącznie z odpowiedzi serwera (ev z sekwencera)
+      battle: (ev, ctx) => {
+        const tl = seq.gsap.timeline();
+        tl.call(() => { A?.fight(true); if (!ctx.seeking()) A?.bell(); }, null, 0);   // gong, bojowe bębny w muzyce
+        tl.add(s3d.battle(ev, {
+          turbo: ctx.turbo, mine: SIDE_OF[ev.winner] === curSide,
+          sound: (n, v) => Sound.play(n, v),
+          onBoard: () => battleToBoard(ev),
+        }), 0);
+        tl.call(() => { A?.fight(false); if (!ctx.seeking()) A?.cheer(SIDE_OF[ev.winner] === curSide ? 0.85 : 0.45); });
+        return tl;
+      },
+      lineWins: (ev) => winsTL(ev),
+      // koniec rundy: wielka wygrana (próg ≥ 15×) albo krótka zwykła wygrana; kwota i próg z serwera (ev z sekwencera)
+      result: (ev, ctx) => {
+        const tl = s3d.bigwin(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking, fmt, turbo: ctx.turbo });
+        if (ev.tier === 'small') { tl.call(() => { if (!ctx.seeking()) A?.cheer(0.35, 1.2); }, null, 0); return tl; }
+        // wielka wygrana: muzyka ściszona, wiwaty tłumu; głośność wraca przy wyjściu z ekranu
+        tl.call(() => { A?.duck(0.2, 0.25); if (!ctx.seeking()) A?.cheer(1, 2.6); }, null, 0);
+        tl.call(() => { if (!ctx.seeking()) A?.cheer(0.9, 2.2); }, null, 'stopFinal');
+        tl.call(() => A?.duck(1, 0.8), null, 'stopOut');
+        return tl;
+      },
+      // ── BONUS: wejście (BITKA!), suma bonusu, retrigger, koniec – liczby wyłącznie ze zdarzeń sekwencera (serwer) ──
+      // (znaki BITKA świeciły już w fazie 'scatter' spinu bazowego)
+      bonusIntro: (ev, ctx) => {
+        const tl = s3d.bonus.introTL(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking, fmt });
+        tl.call(() => { A?.theme('night'); if (!ctx.seeking()) A?.cheer(0.9, 2.2); }, null, 0.1);   // nocna ustawka: inny utwór, gwar tłumu
+        return tl;
+      },
+      bonusTotal: (ev, ctx) => s3d.bonus.totalTL(ev, { sound: (n, v) => Sound.play(n, v), seeking: ctx.seeking }),
+      retrigger: (ev, ctx) => {
+        const tl = seq.gsap.timeline();
+        if (ev.cells && ev.cells.length) { tl.add(gl.dimTL(new Set(ev.cells)), 0); ev.cells.forEach((c, j) => gl.symbolWin(tl, c, 'S', 0.05 + j * 0.1)); }
+        tl.call(() => { if (!ctx.seeking()) A?.cheer(1, 2); }, null, ev.cells && ev.cells.length ? 0.7 : 0);
+        return nest(tl, s3d.bonus.retrigTL(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking }), ev.cells && ev.cells.length ? 0.7 : 0);
+      },
+      bonusEnd: (ev, ctx) => s3d.bonus.endTL(ev, { sound: (n, v) => Sound.play(n, v), seeking: ctx.seeking, fmt }),
+      scatter: (ev) => {
+        const tl = seq.gsap.timeline();
+        tl.add(gl.dimTL(new Set(ev.cells)), 0);
+        ev.cells.forEach((c, j) => gl.symbolWin(tl, c, 'S', 0.1 + j * 0.08));
+        tl.call(() => { Sound.play('gem', 4); winEl.innerHTML = `<span class="zl-wsum">${ev.count}× BITKA: <b>${fmt(ev.amount)} ŻK</b></span>`; }, null, 0.1);
+        return tl.to({}, { duration: 1 });
+      },
+    };
+    /** Dokłada pod-oś czasu i przenosi jej etykiety „stop…” (miejsca, w których ląduje pominięcie). */
+    function nest(tl, sub, at) {
+      tl.add(sub, at);
+      Object.entries(sub.labels || {}).forEach(([n, t]) => { if (n.startsWith('stop')) tl.addLabel(n, at + t); });
+      return tl;
+    }
+    /** Wynik walki na planszy (jak w wersji 2D): bęben zwycięzcy ma mnożnik walki, pozostałe bębny żuli ×1. */
+    function battleToBoard(ev) {
+      for (const f of ev.fighters) {
+        const el = heroEl(f.reel), badge = el && $('.nv-hr-badge', el), champ = f.reel === ev.reel;
+        if (heroes[f.reel]) heroes[f.reel].mult = champ ? ev.total : 1;
+        if (!badge) continue;
+        $('b', badge).textContent = champ ? ev.total : 1;
+        badge.classList.toggle('zero', !champ);
+        if (champ) { el.classList.add('champ'); badge.classList.remove('pump'); void badge.offsetWidth; badge.classList.add('pump'); gl?.cardPulse(f.reel).play(); }
+      }
+    }
+    /** Wygrane linie: świecąca linia rysuje się po kolei, symbole podskakują (każdy po swojemu), reszta przygasa,
+        kwota linii wyskakuje przy ostatnim symbolu i leci do licznika. Licznik kończy DOKŁADNIE na kwocie z serwera. */
+    function winsTL(ev) {
+      const G2 = seq.gsap, tl = G2.timeline();
+      const wrap = $('.nv-gridwrap', view), wr = wrap.getBoundingClientRect(), gr = gridEl.getBoundingClientRect(), cr = winEl.getBoundingClientRect();
+      const cw = gr.width / 5, ch = gr.height / 5, ox = gr.left - wr.left, oy = gr.top - wr.top;
+      const tx = cr.left + cr.width / 2 - wr.left, ty = cr.top + cr.height / 2 - wr.top;
+      const counter = { v: 0 };
+      const setCnt = () => { const b = $('.nv-cnt', winEl); if (b) b.textContent = `${fmt(Math.floor(counter.v))} ŻK`; };
+      tl.add(gl.dimTL(new Set(ev.wins.flatMap((w) => w.cells))), 0);
+      const quiet = !!ev.quiet;   // wygrana ≤ stawka: linie widać, ale bez dźwięków i podskoków („wygrana”, która jest stratą)
+      tl.call(() => {
+        if (!quiet) Sound.play(ev.x >= 5 ? 'win' : 'gem', 4);
+        winEl.innerHTML = quiet ? '<span class="dim">Zwrot: <b class="nv-cnt">0 ŻK</b></span>' : '<span class="zl-wsum">Wygrana: <b class="nv-cnt">0 ŻK</b></span>';
+      }, null, 0);
+      const n = ev.wins.length, step = Math.max(0.3, Math.min(0.8, 3.2 / n)), hold = Math.min(0.35, step);
+      const done = new Set(), punched = new Set(), groups = [];
+      let t = 0.15, acc = 0;
+      linesEl.innerHTML = '';
+      ev.wins.forEach((w, k) => {
+        const col = COLORS[k % COLORS.length];
+        const pts = LINES[w.line - 1].map((row, reel) => `${reel * 100 + 50},${row * 100 + 50}`).join(' ');
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.innerHTML = `<polyline class="gl glw" points="${pts}" stroke="${col}" stroke-width="20"/><polyline class="gl" points="${pts}" stroke="#fff8e0" stroke-width="5"/><polyline class="gl" points="${pts}" stroke="${col}" stroke-width="3"/>`;
+        linesEl.appendChild(g);
+        const polys = [...g.children];
+        G2.set(polys, { strokeDasharray: 700, strokeDashoffset: 700 });   // styl (nie atrybut) – nadpisuje regułę CSS starych linii
+        groups.forEach((pg) => tl.to(pg, { opacity: 0.35, duration: 0.2 }, t));
+        groups.push(g);
+        tl.to(polys, { strokeDashoffset: 0, duration: 0.45, ease: 'power2.out' }, t);
+        w.cells.forEach((c, j) => {
+          const at = t + 0.08 + j * 0.06, r = Math.floor(c / 5);
+          if (grid[c] === 'W') {
+            if (!punched.has(r)) {
+              punched.add(r);
+              tl.add(gl.cardPulse(r), at);
+              const h = heroes[r];
+              if (h && h.mult > 1 && !quiet) tl.call(() => { s3d?.act(SIDE_OF[h.who], 'punch'); gl.sparks(c); Sound.play('punch', h.mult); }, null, at);
+            }
+          } else if (!done.has(c) && !quiet) { done.add(c); gl.symbolWin(tl, c, grid[c], at); }
+          else tl.to(gl.cell[c], { s: 1.12, duration: 0.12, yoyo: true, repeat: 1, ease: 'power1.out' }, at);
+        });
+        // kwota linii: przy ostatnim symbolu linii, potem leci do licznika
+        const amt = Math.floor(ev.bet * Number(w.x));
+        const last = w.cells[w.cells.length - 1], x0 = ox + (Math.floor(last / 5) + 0.5) * cw, y0 = oy + ((last % 5) + 0.5) * ch;
+        const el = document.createElement('div');
+        el.className = 'nv-amt';
+        el.style.cssText = `left:${x0}px;top:${y0}px;color:${quiet ? '#cfc6b8' : col}`;
+        el.textContent = `+${fmt(amt)}`;
+        wrap.appendChild(el);
+        G2.set(el, { xPercent: -50, yPercent: -50, opacity: 0, scale: 0.3 });
+        tl.to(el, { opacity: 1, scale: 1, duration: 0.3, ease: 'back.out(2.5)' }, t + 0.3);
+        tl.to(el, { x: tx - x0, y: ty - y0, scale: 0.45, duration: 0.5, ease: 'power2.in' }, t + 0.3 + hold + 0.15);
+        tl.to(el, { opacity: 0, duration: 0.1 }, t + 0.3 + hold + 0.6);
+        acc += amt;
+        tl.to(counter, { v: Math.min(acc, ev.amount), duration: 0.25, ease: 'power1.out', onUpdate: setCnt }, t + 0.3 + hold + 0.6);
+        t += step;
+      });
+      tl.to(groups, { opacity: 0.85, duration: 0.25 }, t + hold + 0.5);
+      tl.call(() => {
+        $$('.nv-amt', view).forEach((e) => e.remove());
+        const lines = `${n} ${n === 1 ? 'linia' : n < 5 ? 'linie' : 'linii'}`;
+        winEl.innerHTML = quiet ? `<span class="dim">${lines} – zwrot: <b>${fmt(ev.amount)} ŻK</b></span>` : `<span class="zl-wsum">${lines}: <b>${fmt(ev.amount)} ŻK</b></span>`;
+      }, null, t + hold + 0.75);
+      return tl.to({}, { duration: 0.35 });
+    }
+    /** Jeden spin: kręcenie + żule → walka → wygrane. GL gdy bębny WebGL działają, inaczej dotychczasowa wersja DOM.
+        afterReels – np. zapamiętanie lepkich żuli. Zwraca true, gdy pokazano wersję WebGL. */
+    async function presentSpin(sp, evs, bet, afterReels) {
+      glOn();
+      const useGl = !!(gl && player && evs);
+      if (useGl) { player.setTurbo(fast.checked); await player.play(evs.filter((e) => PRE.has(e.type))); }
+      else await spinReels(sp.grid, heroesOf(sp));
+      if (!alive) return useGl;
+      afterReels?.();
+      if (sp.battle) {
+        if (useGl && s3d.battle) await player.play(evs.filter((e) => e.type === 'battle'));
+        else await fight(sp);
+      }
+      if (!alive) return useGl;
+      if (useGl) { const post = evs.filter((e) => POST.has(e.type)); if (post.length) await player.play(post); }
+      else await showWins(sp, bet);
+      return useGl;
+    }
+
     function setSide(s) {
       curSide = s; G.store.set('nvp.side', s);
+      s3d?.setSide(s);
       $$('.nv-side', view).forEach((b) => b.classList.toggle('active', b.dataset.s === s));
       $('#nv-h-drezdenko').classList.toggle('dim', s !== 'drezdenko'); $('#nv-h-chybice').classList.toggle('dim', s !== 'chybice');
       stage.dataset.side = s;
@@ -158,7 +484,7 @@
 
     // ── bębny ──
     const heroReel = (r, h, stay) => `<div class="nv-heroreel ${SIDE_OF[h.who]}${stay ? ' stay' : ''}${sticky && sticky[r] ? ' sticky' : ''}" data-r="${r}">
-        <div class="nv-hr-badge${h.mult > 1 ? '' : ' zero'}">×<b>${h.mult}</b></div>${hero(SIDE_OF[h.who])}<div class="nv-hr-name">${h.who === 'D' ? 'Mietek' : 'Rysiek'}</div></div>`;
+        <div class="nv-hr-badge${h.mult > 1 ? '' : ' zero'}">×<b>${h.mult}</b></div>${hero(SIDE_OF[h.who])}<div class="nv-hr-name">${h.who === 'D' ? 'Menelach' : 'Binek'}</div></div>`;
     function draw(g, stayReels = []) {
       grid = g;
       gridEl.innerHTML = [0, 1, 2, 3, 4].map((r) => `<div class="nv-reel" data-r="${r}"><div class="nv-strip">${g.slice(r * 5, r * 5 + 5).map((s, k) => `<div class="nv-cell${s === 'S' ? ' s' : ''}" data-i="${r * 5 + k}">${symHtml(s)}</div>`).join('')}</div>
@@ -205,6 +531,7 @@
     /** Rzut klapkiem od zawodnika strony `from` w element `target` (domyślnie w przeciwnika). */
     async function throwAt(from, target) {
       const h = $(`#nv-h-${from}`), o = target || $(`#nv-h-${OTHER[from]}`);
+      s3d?.act(from, 'punch');
       h.classList.remove('strike'); void h.offsetWidth; h.classList.add('strike');
       const a = arena.getBoundingClientRect(), hr = h.getBoundingClientRect(), orr = o.getBoundingClientRect();
       const shot = document.createElement('div');
@@ -222,6 +549,7 @@
       Sound.play('click');
       await wait(470);
       shot.outerHTML = '';
+      if (!target) s3d?.act(OTHER[from], 'hit');
       o.classList.remove('hit'); void o.offsetWidth; o.classList.add('hit');
     }
     /** WALKA MNOŻNIKÓW: zwycięzca zabiera mnożniki przegranych bębnów. */
@@ -263,7 +591,8 @@
         await wait(380);
       }
       wEl.classList.add('champ');
-      banner.innerHTML = `${win === 'drezdenko' ? 'Mietek' : 'Rysiek'} wygrywa – <b>×${b.total}</b>!`;
+      s3d?.react('battle', { winner: b.winner });
+      banner.innerHTML = `${win === 'drezdenko' ? 'Menelach' : 'Binek'} wygrywa – <b>×${b.total}</b>!`;
       Sound.play(win === curSide ? 'win' : 'push');
       await wait(1200);
       banner.outerHTML = '';
@@ -301,23 +630,48 @@
 
     /** Koniec rundy: saldo, napis, ostatnie wyniki. r: bet, cost, buy, payout, capped, user, hadFree. */
     async function finish(r) {
-      setUser(r.user);
+      try { return await finishRound(r); } finally { A?.duck(1, 0.6); if (r.hadFree) A?.theme('day'); }
+    }
+    async function finishRound(r) {
       const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 100× stawki)
-      const title = bigTitle(paidX);
+      const ev = seq ? seq.events.resultEvent(r) : null;
+      // WebGL: wielka wygrana / zwykła wygrana w scenie. Próg 'none' (wypłata ≤ koszt) – bez świętowania, tylko cicha kwota.
+      // po bitce wygraną < 15× pokazało już podsumowanie bonusu (bonusEnd) – bez drugiej tabliczki
+      const shownByBonus = r.hadFree && ev && ev.tier === 'small' && gl && s3d?.bonus;
+      if (ev && gl && player && s3d?.bigwin && ev.tier !== 'none' && !shownByBonus) {
+        player.setTurbo(fast.checked);
+        await player.play([ev]);
+        if (!alive) return r;
+        if (r.hadFree) s3d.bonus?.off();
+        setUser(r.user);
+        winEl.innerHTML = `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>`;
+        G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, true);
+        return r;
+      }
+      setUser(r.user);
+      if (r.hadFree && gl && player && s3d?.bonus) {   // podsumowanie bitki już było (bonusEnd) – scena wraca do zwykłej
+        s3d.bonus.off();
+        winEl.innerHTML = r.payout > r.cost ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>` : r.payout > 0 ? `<span class="dim">Zwrot: <b>${fmt(r.payout)} ŻK</b></span>` : '<span class="dim">Bez wygranej</span>';
+        G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, r.payout > r.cost);
+        return r;
+      }
+      const title = ev ? (['none', 'small'].includes(ev.tier) ? '' : seq.events.TIERS.find((x) => x.id === ev.tier).name) : bigTitle(paidX);
+      if (r.payout > r.cost) s3d?.react(title ? 'bigwin' : 'win');
       if (title) {
         Sound.play('bigwin');
         overlay(`<div class="zl-ov-t">${title}</div><div class="zl-ov-amt">${coin()}${fmt(r.payout)} ŻK</div><small>${String(Math.round(paidX * 100) / 100).replace('.', ',')}× ${r.buy ? 'ceny bonusu' : 'stawki'}${r.capped ? ' – maksymalna wygrana!' : ''}</small>`, 'big');
         await wait(2600); hideOver();
-      } else if (r.payout > 0) {
-        G.resultPop(stage, { mult: r.payout / r.cost, payout: r.payout, kind: r.payout >= r.cost ? 'win' : 'push' });
-      } else if (!r.hadFree) Sound.play('lose');
-      winEl.innerHTML = r.payout > 0 ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>` : `<span class="dim">Bez wygranej</span>`;
+      } else if (r.payout > r.cost) {
+        G.resultPop(stage, { mult: r.payout / r.cost, payout: r.payout, kind: 'win' });
+      } else if (!r.hadFree && !r.payout) Sound.play('lose');
+      winEl.innerHTML = r.payout > r.cost ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>`
+        : r.payout > 0 ? `<span class="dim">Zwrot: <b>${fmt(r.payout)} ŻK</b></span>` : `<span class="dim">Bez wygranej</span>`;
       G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, r.payout > r.cost);
       return r;
     }
     /** Darmowe spiny: serwer ujawnia i wypłaca je po jednym – wynik bonusu nie jest znany wcześniej. */
     async function nextFree() {
-      try { return await api('/games/bonus/next', { game: 'nvp' }); }
+      try { return await fetchNext(); }
       catch (e) { pendingBonus = true; toast(`${e.message} – kliknij „Kręć”, aby dokończyć bonus`, 'err'); return null; }
     }
     async function resume() {
@@ -326,6 +680,9 @@
       if (!st.pending) { pendingBonus = false; return null; }
       pendingBonus = false;
       showBalance(state.user.balance);
+      // scena 3D zwykle wczytuje się chwilę – czekamy na nią (maks. 12 s), inaczej bonus idzie w wersji 2D
+      await Promise.race([Promise.all([ready3d, seqP]), new Promise((res) => timers.push(setTimeout(res, 12000)))]);
+      if (!alive) return null;
       const out = await playFree(st, true);
       if (!out) return null;
       return finish(out);
@@ -333,38 +690,60 @@
     /** st: bet, buy, fsStart, step, last; strona z bieżącego wyboru (przy wznowieniu z serwera). */
     async function playFree(st, resumed) {
       if (st.side && st.side !== curSide) setSide(st.side);
-      Sound.play('bigwin');
-      overlay(resumed
-        ? '<div class="zl-ov-t">BITKA TRWA</div><div>Wracamy do przerwanego bonusu</div>'
-        : `<div class="zl-ov-t">BITKA!</div><div>${st.buy ? 'Kupiona bitka' : 'Drezdenko i Chybice wychodzą na ubitą ziemię'} – <b>${st.fsStart} darmowych spinów</b></div>
-          <small>${curSide === 'drezdenko' ? 'Drezdenko: dużo więcej bębnów żuli – mnożniki się mnożą' : 'Chybice: bębny żuli zostają na planszy do końca bitki'}</small>`, 'intro');
-      await wait(2200); hideOver();
+      glOn();
+      // WebGL: wejście, licznik, retrigger i koniec bitki odtwarza sekwencer w scenie (nocna ustawka); inaczej stare nakładki
+      const glB = !!(gl && player && seq && s3d?.bonus);
+      const sideInfo = curSide === 'drezdenko' ? 'Drezdenko: częstsze bębny żuli – mnożniki się mnożą' : 'Chybice: bębny żuli zostają na planszy do końca bitki';
+      if (glB) {
+        player.setTurbo(fast.checked);
+        // przy wznowieniu: rozegrane spiny i ile razem (krok + pozostałe z ostatniego spinu z serwera)
+        await player.play([{ type: 'bonusIntro', fsStart: st.fsStart, buy: !!st.buy, resumed, step: st.step || 0,
+          total: st.last ? (st.step || 0) + Number(st.last.left) : st.fsStart,
+          amount: st.last ? Math.floor(st.bet * st.last.sumX) : 0, info: `${st.buy ? '<b>Kupiona bitka</b> · ' : ''}${sideInfo}` }]);
+        if (!alive) return null;
+      } else {
+        A?.theme('night');
+        s3d?.react('bonus');
+        Sound.play('bigwin');
+        overlay(resumed
+          ? '<div class="zl-ov-t">BITKA TRWA</div><div>Wracamy do przerwanego bonusu</div>'
+          : `<div class="zl-ov-t">BITKA!</div><div>${st.buy ? 'Kupiona bitka' : 'Drezdenko i Chybice wychodzą na ubitą ziemię'} – <b>${st.fsStart} darmowych spinów</b></div><small>${sideInfo}</small>`, 'intro');
+        await wait(2200); hideOver();
+      }
       if (curSide === 'chybice') {
         sticky = [null, null, null, null, null];
         if (st.last) st.last.stickyOut.forEach((x, i) => { if (x) sticky[i] = x; });
       }
       let k = st.step || 0;
-      if (st.last) setChip('#nv-sum', `${fmt(Math.floor(st.bet * st.last.sumX))} ŻK`);
+      if (!glB && st.last) setChip('#nv-sum', `${fmt(Math.floor(st.bet * st.last.sumX))} ŻK`);
+      const AFTER = new Set(['bonusTotal', 'retrigger', 'bonusEnd']);
       for (;;) {
         if (!alive) return null;
         const n = await nextFree();
         if (!n) return null;
         const sp = n.spin;
+        const evs = seq ? seq.events.fromFree(n, { k, bet: st.bet, sticky }) : null;
+        if (evs) sequence(evs);
         showBalance(n.user.balance - n.added);        // wygrana spinu dopiero po animacji
-        setChip('#nv-fs', `${k + 1} / ${k + 1 + sp.left}`);
-        await spinReels(sp.grid, heroesOf(sp));
-        if (sticky) { sp.stickyOut.forEach((x, i) => { if (x) sticky[i] = x; }); draw(sp.grid, [0, 1, 2, 3, 4]); }
-        if (sp.battle) await fight(sp);
-        await showWins(sp, st.bet);
+        if (!glB) setChip('#nv-fs', `${k + 1} / ${k + 1 + sp.left}`);
+        await presentSpin(sp, evs, st.bet, () => { if (sticky) { sp.stickyOut.forEach((x, i) => { if (x) sticky[i] = x; }); draw(sp.grid, [0, 1, 2, 3, 4]); } });
+        if (!alive) return null;
         if (!sp.wins.length) winEl.innerHTML = '<span class="dim">Pudło – bitka trwa</span>';
-        setChip('#nv-sum', `${fmt(Math.floor(st.bet * sp.sumX))} ŻK`);
+        if (glB && evs) {
+          await player.play(evs.filter((e) => AFTER.has(e.type)));
+          if (!alive) return null;
+        } else {
+          setChip('#nv-sum', `${fmt(Math.floor(st.bet * sp.sumX))} ŻK`);
+          if (sp.retrig) { Sound.play('bonus'); overlay('<div class="zl-ov-t small">+5 SPINÓW!</div><div>Dojechali kumple ostatnim PKS-em</div>', 'retrig'); await wait(1300); hideOver(); }
+        }
         showBalance(n.user.balance);
         k++;
-        if (sp.retrig) { Sound.play('bonus'); overlay('<div class="zl-ov-t small">+5 SPINÓW!</div><div>Dojechali kumple ostatnim PKS-em</div>', 'retrig'); await wait(1300); hideOver(); }
         if (n.done) {
-          overlay(`<div class="zl-ov-t">KONIEC BITKI</div><div>Wygrana z bonusu: <b>${fmt(Math.floor(n.final.bet * n.final.freeX))} ŻK</b></div>`, 'outro');
-          await wait(2000); hideOver();
-          setChip('#nv-fs', null); setChip('#nv-sum', null);
+          if (!glB) {
+            overlay(`<div class="zl-ov-t">KONIEC BITKI</div><div>Wygrana z bonusu: <b>${fmt(Math.floor(n.final.bet * n.final.freeX))} ŻK</b></div>`, 'outro');
+            await wait(2000); hideOver();
+            setChip('#nv-fs', null); setChip('#nv-sum', null);
+          }
           sticky = null; draw(grid, [0, 1, 2, 3, 4]);
           return { ...n.final, user: n.user, hadFree: true };
         }
@@ -375,18 +754,19 @@
     async function play(buy) {
       const bet = getBet();
       let r;
-      try { r = await api('/games/nvp/spin', { amount: bet / 100, side: curSide, buy }); }
+      try { r = await fetchSpin(bet, curSide, buy); }
       catch (e) { toast(e.message, 'err'); return null; }
       if (!alive) return null;
+      const evs = seq ? seq.events.fromBase(r) : null;
+      if (evs) sequence(evs);
       showBalance(r.user.balance - r.payout);
       G.clearPop(stage);
       sticky = null;
       Sound.play(buy ? 'bonus' : 'reelStart');
       if (r.base) {
-        await spinReels(r.base.grid, heroesOf(r.base));
-        if (r.base.battle) await fight(r.base);
-        await showWins(r.base, r.bet);
-        if (r.scatterX) {
+        const usedGl = await presentSpin(r.base, evs, r.bet);
+        if (!alive) return null;
+        if (r.scatterX && usedGl) { /* pokazane przez sekwencer */ } else if (r.scatterX) {
           cellsAll().forEach((c) => c.classList.toggle('win', grid[+c.dataset.i] === 'S'));
           winEl.innerHTML = `<span class="zl-wsum">${r.base.sc}× BITKA: <b>${fmt(Math.floor(r.bet * r.scatterX))} ŻK</b></span>`;
           await wait(900);
@@ -444,6 +824,7 @@
     };
     setSide(curSide);
     setBtns();
+    mount3d();
     // przerwany bonus (odświeżenie strony, inne urządzenie) – wracamy do niego
     if (state.user) {
       busy = true; setBtns();

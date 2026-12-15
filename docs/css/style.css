@@ -2677,3 +2677,185 @@ html { background: var(--bg); }
   .r-dock-chips .chip-btn { width: 42px; height: 42px; font-size: 11px; }
   .r-dock #r-spin { width: 170px; }
 }
+
+/* Drezdenko kontra Chybice – panel trybu DEBUG (pojawia się tylko lokalnie z ?debug=1) */
+.nv-debug { position: fixed; right: 10px; bottom: 10px; z-index: 60; width: min(340px, calc(100vw - 20px)); background: rgba(18,14,14,.94); border: 1px dashed #e0b23a; border-radius: 10px; padding: 8px; display: grid; gap: 6px; font-size: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+.nv-debug.min { width: auto; }
+.nv-debug.min > :not(.nv-dbg-head) { display: none; }
+.nv-dbg-head { all: unset; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+@media (max-width: 960px) { .nv-debug { bottom: calc(70px + env(safe-area-inset-bottom)); } }
+.nv-dbg-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.nv-dbg-btns .btn { font-size: 11px; padding: 4px 7px; min-height: 0; }
+.nv-dbg-log { margin: 0; max-height: 180px; overflow: auto; background: rgba(0,0,0,.35); border-radius: 6px; padding: 6px; font: 11px/1.35 ui-monospace, monospace; white-space: pre-wrap; }
+
+/* Drezdenko kontra Chybice – scena 3D (płótno pod bębnami; postacie w okienkach .nv-hero) */
+.nv-stage.s3d { background: #0b0d1e; }
+.nv3d-canvas { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .6s ease;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.nv3d-canvas.on { opacity: 1; }
+.s3d .nv-board, .s3d .nv-hero { position: relative; z-index: 1; }
+.s3d-on .nv-hero .nv-hsvg { visibility: hidden; }
+.s3d-on .nv-hero.dim { opacity: 1; filter: none; }
+.s3d-on .nv-hero.dim .nv-name { opacity: .55; }
+.s3d-on .nv-hero.strike, .s3d-on .nv-hero.hit { animation: none; }
+.s3d .nv-name { text-shadow: 0 2px 6px rgba(0,0,0,.8); }
+.nv3d-load { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 2; width: min(220px, 60%); display: grid; gap: 4px; text-align: center;
+  font-size: 11px; color: var(--muted); pointer-events: none; transition: opacity .4s; }
+.nv3d-load i { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+.nv3d-load b { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #9be27a, #ffb23d); transition: width .3s; }
+.nv3d-load.done { opacity: 0; }
+@media (max-width: 900px) {
+  .s3d .nv-hero { flex-direction: column; justify-content: flex-end; height: clamp(170px, 46vw, 240px); }
+  .s3d-on .nv-hero .nv-hsvg { display: none; }
+}
+
+/* Drezdenko kontra Chybice – bębny WebGL (etap 2): siatka DOM zostaje jako przezroczysta warstwa (odznaki mnożników, imiona, walka) */
+.glreels .nv-gridwrap { background: none; }
+.glreels .nv-gridwrap::before { content: ''; position: absolute; inset: 0; border-radius: 16px; padding: 8px; pointer-events: none;
+  background: linear-gradient(90deg, #2f8a4a, #8a7a4a 50%, #d9731f);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.glreels .nv-grid { background: transparent; }
+.glreels .nv-cell > svg { visibility: hidden; }
+.glreels .nv-cell.win { animation: none; }
+.glreels .nv-cell.win::before { display: none; }
+.glreels .nv-heroreel { background: transparent; animation: none; }
+.glreels .nv-heroreel.drezdenko, .glreels .nv-heroreel.chybice { box-shadow: none; }
+.glreels .nv-heroreel.sticky { box-shadow: inset 0 0 0 3px #ff6b3d, 0 0 18px #ff3b1f; }
+.glreels .nv-heroreel.champ { box-shadow: inset 0 0 0 4px #ffd23d, 0 0 24px rgba(255,210,61,.8); }
+.glreels .nv-heroreel .nv-hsvg { visibility: hidden; }
+.glreels .nv-heroreel.pre { opacity: 0; }
+.glreels .nv-heroreel.land .nv-hr-badge { animation: nvBadgeIn .7s cubic-bezier(.2,1.5,.4,1) both; }
+.glreels .nv-heroreel.land .nv-hr-name { animation: nvNameIn .4s .15s ease-out both; }
+@keyframes nvBadgeIn { 0% { transform: scale(3.2); opacity: 0; } 35% { opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes nvNameIn { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.nv-lines polyline.gl { animation: none; fill: none; stroke-linecap: round; stroke-linejoin: round; filter: none; }
+.nv-lines polyline.glw { opacity: .45; filter: blur(4px); }
+.nv-amt { position: absolute; left: 0; top: 0; z-index: 7; pointer-events: none; white-space: nowrap; font-family: Anton, Impact, sans-serif; font-size: clamp(15px, 3vw, 24px); line-height: 1;
+  padding: 4px 9px; border-radius: 9px; background: rgba(14,9,6,.88); box-shadow: 0 0 0 2px currentColor, 0 4px 14px rgba(0,0,0,.6); }
+@media (prefers-reduced-motion: reduce) { .glreels .nv-heroreel.land .nv-hr-badge { animation-duration: .2s; } }
+
+/* Drezdenko kontra Chybice – BITKA w scenie 3D (etap 3): plansza przygasa, nad postaciami mnożniki, komiksowe napisy */
+.nv-arena .nv-board, .s3d .nv-name { transition: opacity .35s ease; }
+.nv-arena.fight-on .nv-board { opacity: .1; }
+.nv-arena.fight-on .nv-name { opacity: 0; }
+.nv-fight { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
+.nv-flab { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; margin: 0; translate: -50% -100%; will-change: transform; }
+.nv-fname { font-family: Anton, Impact, sans-serif; font-size: clamp(13px, 1.6vw, 17px); color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.8); }
+.nv-flab.drezdenko .nv-fname { color: #9be27a; } .nv-flab.chybice .nv-fname { color: #ffb23d; }
+.nv-fchips { display: flex; gap: 6px; }
+.nv-fchip { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: clamp(20px, 3vw, 32px); line-height: 1; padding: 4px 10px; border-radius: 10px; background: #ffd23d; color: #1a0a10;
+  box-shadow: 0 0 0 3px #1a0a10, 0 6px 16px rgba(0,0,0,.55); }
+.nv-flab.champ .nv-fchip { background: linear-gradient(180deg, #fff3a0, #ffc21d); box-shadow: 0 0 0 3px #1a0a10, 0 0 26px rgba(255,210,61,.9); font-size: clamp(26px, 4vw, 44px); }
+.nv-fword { position: absolute; left: 0; top: 0; translate: -50% -50%; white-space: nowrap; font-family: Anton, Impact, sans-serif; line-height: 1; letter-spacing: 1px;
+  color: #ffd23d; -webkit-text-stroke: 3px #1a0a10; paint-order: stroke fill; text-shadow: 4px 5px 0 #1a0a10; }
+.nv-fword.go { font-size: clamp(40px, 7vw, 72px); color: #ff5a3d; }
+.nv-fword.pow { font-size: clamp(26px, 4vw, 42px); color: #fff3b0; }
+.nv-fword.miss { font-size: clamp(20px, 2.6vw, 28px); color: #9be7ff; -webkit-text-stroke-width: 2px; text-shadow: 3px 3px 0 #1a0a10; }
+.nv-fword.ko { font-size: clamp(64px, 12vw, 130px); color: #ff3a2a; -webkit-text-stroke-width: 5px; text-shadow: 6px 8px 0 #1a0a10, 0 0 40px rgba(255,80,40,.6); }
+.nv-fstar { position: absolute; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; background: #fff3b0;
+  clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); filter: drop-shadow(0 0 4px #ffb23d); }
+
+/* Drezdenko kontra Chybice – WIELKIE WYGRANE (etap 4): napis progu, kwota na tabliczce; monety, promienie i fajerwerki rysuje WebGL */
+.nv-arena.big-on .nv-board { opacity: .12; }
+.nv-arena.big-on .nv-name { opacity: 0; }
+.nv-big { position: absolute; inset: 0; z-index: 7; pointer-events: none; overflow: hidden; container-type: size;
+  --a: #fff6c8; --b: #ffd23d; --c: #e08a00; --st: #4a1d00; --glow: rgba(255,190,40,.6); }
+.nv-big.t-mega { --a: #fff0c0; --b: #ffae3d; --c: #ff5a1e; --st: #4a0f00; --glow: rgba(255,120,30,.65); }
+.nv-big.t-epicka { --a: #ffe9ff; --b: #e48bff; --c: #9b2cff; --st: #2a0045; --glow: rgba(200,90,255,.7); }
+.nv-big.t-diabelska { --a: #ffe3d6; --b: #ff5a4a; --c: #c3001a; --st: #2a0006; --glow: rgba(255,40,40,.75); }
+.nv-big.t-max { --a: #ffffff; --b: #fff3b0; --c: #ffc83a; --st: #3a1a00; --glow: rgba(255,250,200,.9); }
+.nv-bw { position: absolute; left: 50%; top: 50%; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; white-space: nowrap; will-change: transform; }
+.nv-bw-title { display: flex; flex-direction: column; align-items: center; line-height: .9; will-change: transform; }
+.nv-bw-title b { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: clamp(46px, 9.5vw, 118px); font-size: clamp(44px, 17cqw, 124px); letter-spacing: .02em; padding: .16em .08em .02em; margin: -.16em 0 0;
+  background: linear-gradient(180deg, var(--a) 8%, var(--b) 46%, var(--c) 54%, var(--b) 92%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  -webkit-text-stroke: 3px var(--st); paint-order: stroke fill; filter: drop-shadow(0 5px 0 var(--st)) drop-shadow(0 0 22px var(--glow)); }
+.nv-big.t-diabelska .nv-bw-title b { font-size: clamp(40px, 7.6vw, 98px); font-size: clamp(36px, 13.4cqw, 100px); }
+.nv-big.t-max .nv-bw-title b { font-size: clamp(36px, 6.8vw, 88px); font-size: clamp(34px, 12cqw, 90px); }
+.nv-bw-title span { font-family: Anton, Impact, sans-serif; font-size: clamp(20px, 3.6vw, 44px); font-size: clamp(18px, 6.4cqw, 46px); letter-spacing: .3em; margin-right: -.3em; color: #fff;
+  -webkit-text-stroke: 2px var(--st); paint-order: stroke fill; filter: drop-shadow(0 3px 0 var(--st)) drop-shadow(0 0 12px var(--glow)); margin-top: 4px; }
+.nv-bw-plate { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 24px 8px; border-radius: 999px; margin-top: 6px;
+  background: linear-gradient(180deg, rgba(58,20,8,.94), rgba(20,6,6,.94)); border: 3px solid var(--b); box-shadow: 0 0 0 2px var(--st), 0 10px 26px rgba(0,0,0,.6), 0 0 22px var(--glow);
+  transition: box-shadow .4s ease; will-change: transform; }
+.nv-big.done .nv-bw-plate { box-shadow: 0 0 0 2px var(--st), 0 10px 26px rgba(0,0,0,.6), 0 0 44px var(--glow), inset 0 0 18px var(--glow); }
+.nv-bw-amt { font-family: Anton, Impact, sans-serif; font-size: clamp(30px, 5.6vw, 66px); font-size: clamp(28px, 10cqw, 70px); line-height: 1.05; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0,0,0,.6); }
+.nv-bw-plate small { font-family: Anton, Impact, sans-serif; font-size: clamp(16px, 2.4vw, 28px); color: var(--b); }
+.nv-bw-x { font-weight: 700; font-size: clamp(13px, 1.5vw, 17px); font-size: clamp(13px, 3.4cqw, 18px); color: #ffe9b0; text-shadow: 0 2px 4px rgba(0,0,0,.9); }
+.nv-bw-flash { position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen;
+  background: radial-gradient(circle at 50% 50%, rgba(255,250,225,.95), rgba(255,215,120,.35) 42%, rgba(255,200,80,0) 75%); }
+.nv-bw-hint { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; opacity: 0; font-size: 12px; color: #fff; background: rgba(0,0,0,.5); padding: 4px 12px; border-radius: 999px; }
+.nv-big.small .nv-bw { gap: 4px; }
+.nv-big.small .nv-bw-title b { font-size: clamp(22px, 3.4vw, 38px); -webkit-text-stroke-width: 2px; }
+.nv-big.small .nv-bw-plate { padding: 4px 18px 6px; border-width: 2px; }
+.nv-big.small .nv-bw-amt { font-size: clamp(22px, 3.6vw, 40px); }
+.nv-big.small .nv-bw-x { font-size: 13px; }
+
+/* Drezdenko kontra Chybice – BONUS (etap 5): HUD darmowych spinów nad bębnami, ekrany „BITKA!”, „+5 SPINÓW!”, „KONIEC BITKI” */
+.nv-arena.bonus-on .nv-title, .nv-arena.bonus-on .zl-hud { visibility: hidden; }
+.nv-bhud { position: absolute; left: 50%; width: 0; z-index: 10; display: flex; justify-content: center; gap: 10px; pointer-events: none; white-space: nowrap; }
+.nv-bh-box { flex: none; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 16px 5px; border-radius: 12px; min-width: 118px;
+  background: linear-gradient(180deg, rgba(48,18,8,.92), rgba(18,6,6,.92)); border: 2px solid #ff9a2a; box-shadow: 0 0 0 2px #2a0b02, 0 6px 16px rgba(0,0,0,.55), 0 0 16px rgba(255,130,40,.35); }
+.nv-bh-box.sum { border-color: #ffd23d; box-shadow: 0 0 0 2px #2a1a02, 0 6px 16px rgba(0,0,0,.55), 0 0 16px rgba(255,210,61,.35); }
+.nv-bh-box small { font-size: 10px; font-weight: 800; letter-spacing: .12em; color: #ffcf9a; }
+.nv-bh-box b { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 24px; line-height: 1.05; color: #fff; font-variant-numeric: tabular-nums; display: inline-flex; gap: 4px; align-items: baseline; }
+.nv-bh-box b span { display: inline-block; }
+.nv-bh-box b i { font-style: normal; font-size: 16px; color: #ffb23d; }
+.nv-bh-box.sum b span { color: #ffe27a; }
+.nv-bint { position: absolute; inset: 0; z-index: 9; pointer-events: none; overflow: hidden; }
+.nv-bi-bg { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, rgba(40,8,2,.72), rgba(8,2,6,.5) 60%, rgba(0,0,0,.2)); }
+.nv-bint.retrig .nv-bi-bg { background: radial-gradient(ellipse at 50% 50%, rgba(40,8,2,.55), rgba(0,0,0,0) 70%); }
+.nv-bi-box { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; white-space: nowrap; }
+.nv-bi-word { font-family: Anton, Impact, sans-serif; font-size: clamp(54px, 11vw, 120px); line-height: 1; letter-spacing: .02em; color: #ffd23d;
+  -webkit-text-stroke: 4px #2a0604; paint-order: stroke fill; text-shadow: 6px 7px 0 #2a0604, 0 0 40px rgba(255,90,30,.65); }
+.nv-bint.retrig .nv-bi-word { font-size: clamp(40px, 7vw, 78px); color: #9be27a; text-shadow: 5px 6px 0 #2a0604, 0 0 30px rgba(120,230,90,.55); }
+.nv-bint.end .nv-bi-word { font-size: clamp(38px, 6.4vw, 72px); color: #ffb23d; }
+.nv-bi-n { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.nv-bi-n b { display: inline-block; font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: clamp(56px, 9vw, 104px); line-height: 1; color: #fff;
+  -webkit-text-stroke: 3px #2a0604; paint-order: stroke fill; text-shadow: 0 5px 0 #2a0604, 0 0 28px rgba(255,210,61,.7); font-variant-numeric: tabular-nums; }
+.nv-bi-n span, .nv-bi-sub { font-family: Anton, Impact, sans-serif; font-size: clamp(16px, 2.4vw, 26px); letter-spacing: .12em; color: #ffe9c2; text-shadow: 0 2px 0 #2a0604, 0 0 12px rgba(0,0,0,.8); }
+.nv-bi-sub { letter-spacing: .04em; font-size: clamp(14px, 2vw, 20px); }
+.nv-bi-info { max-width: min(92vw, 520px); white-space: normal; font-size: 13px; color: #fff; background: rgba(0,0,0,.55); padding: 6px 14px; border-radius: 999px; }
+.nv-bi-info b { color: #ffd23d; }
+.nv-bi-plate { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 26px 8px; border-radius: 999px;
+  background: linear-gradient(180deg, rgba(58,20,8,.95), rgba(20,6,6,.95)); border: 3px solid #ffd23d; box-shadow: 0 0 0 2px #3a1a00, 0 10px 26px rgba(0,0,0,.6), 0 0 26px rgba(255,190,40,.55); }
+.nv-bi-amt { font-family: Anton, Impact, sans-serif; font-size: clamp(36px, 6vw, 68px); line-height: 1.05; color: #fff; font-variant-numeric: tabular-nums; }
+.nv-bi-plate small { font-family: Anton, Impact, sans-serif; font-size: clamp(18px, 2.6vw, 30px); color: #ffd23d; }
+.nv-bint.quiet .nv-bi-word { color: #cfc6b8; text-shadow: 4px 5px 0 #2a0604; }
+.nv-bint.quiet .nv-bi-plate { border-color: #8a8070; box-shadow: 0 0 0 2px #1a1410, 0 10px 26px rgba(0,0,0,.6); }
+.nv-bint.quiet .nv-bi-plate small { color: #cfc6b8; }
+.nv-bi-flash { position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen; background: radial-gradient(circle at 50% 50%, rgba(255,235,200,.9), rgba(255,140,60,.3) 45%, rgba(255,120,40,0) 75%); }
+@media (max-width: 900px) {
+  .nv-bhud { gap: 6px; }
+  .nv-bh-box { min-width: 0; padding: 3px 12px 4px; }
+  .nv-bh-box small { font-size: 9px; letter-spacing: .08em; }
+  .nv-bh-box b { font-size: 20px; }
+  .nv-bi-word { -webkit-text-stroke-width: 3px; }
+}
+
+/* ── Drezdenko kontra Chybice – etap 6: suwak głośności muzyki ── */
+.nv-vol { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; font-weight: 600; font-size: 14px; }
+.nv-vol label { grid-column: 1 / -1; display: flex; gap: 6px; align-items: baseline; }
+.nv-vol label small { font-weight: 500; font-size: 12px; }
+.nv-vol input { width: 100%; accent-color: var(--gold, #ffd23d); height: 22px; margin: 0; }
+.nv-vol span { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted, #b9aea0); min-width: 3.2em; text-align: right; }
+
+/* ── Drezdenko kontra Chybice (WebGL): historia ostatnich wyników nałożona na niebo sceny (prawy górny róg) zamiast
+   osobnego paska nad sceną – pierwszy wynik nie spycha już bębnów o 52 px w dół (na telefonie pod przycisk „Kręć”).
+   W bonusie chowa się, bo górę sceny zajmuje licznik bonusu. ── */
+.glreels > .recent-results { position: absolute; top: 0; right: 0; z-index: 5; min-height: 0; padding: 10px; max-width: 70%; pointer-events: none; transition: opacity .3s; }
+.glreels:has(.nv-arena.bonus-on) > .recent-results { opacity: 0; }
+/* Telefon (WebGL): napis wyniku nad bębnami zamiast pod nimi – pod bębnami zasłaniał go przyklejony przycisk „Kręć”.
+   Puste miejsce na chipy 2D znika (wersja WebGL ich nie używa). W bonusie to miejsce zajmuje licznik bonusu z łączną wygraną. */
+@media (max-width: 900px) {
+  .glreels .zl-hud { display: none; }
+  .glreels .nv-board > .zl-win { order: 1; min-height: 28px; font-size: 15px; }
+  .glreels .nv-board > .nv-gridwrap { order: 2; }
+  .glreels .nv-arena.bonus-on .zl-win { visibility: hidden; }
+}
+/* Niskie telefony w pionie (np. 375×667): cała plansza nad przyklejonym przyciskiem „Kręć”. Niższy pas sceny, bez tytułu
+   (imiona są w scenie, w bonusie i tak zastępuje go licznik), plansza dopasowana do wysokości ekranu. 390×844 i większe – bez zmian. */
+@media (max-width: 900px) and (orientation: portrait) and (max-height: 780px) {
+  .s3d .nv-hero { height: clamp(110px, 20vh, 240px); height: clamp(110px, 20svh, 240px); }
+  .glreels .nv-title { display: none; }
+  .glreels .nv-board { gap: 6px; padding-top: 2px; justify-self: center; width: min(100%, calc(100vh - 400px)); width: min(100%, calc(100svh - 400px)); min-width: 240px; }
+  .glreels .nv-arena.bonus-on .nv-name { opacity: 0; }
+}

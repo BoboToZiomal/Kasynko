@@ -1357,6 +1357,7 @@ const App = (() => {
       try {
         state.lobby = await api('/lobby');
       } catch { return; }
+      if (!$('#games-grid')) return;   // gracz zdążył wyjść ze strony głównej, zanim lista przyszła
       const L = state.lobby;
       drawGames();
       drawRecent();
