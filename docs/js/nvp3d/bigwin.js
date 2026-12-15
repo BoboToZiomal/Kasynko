@@ -22,13 +22,16 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 /**
  * S – wnętrze sceny: { F, act, fx, reels, hemi, container, reduced, side ('D'|'C' – mój zawodnik), gridCenter(), render }
  * ev – zdarzenie 'result' z sekwencera: { payout, bet, cost, tier, capped, x }
- * o – { sound(name, v), shake(d, amp) → timeline, seeking() → czy Player właśnie przewija, fmt(grosze) → tekst }
+ * o – { sound(name, v), shake(d, amp) → timeline, seeking() → czy Player właśnie przewija, fmt(grosze) → tekst,
+ *       turbo – wersja skrócona: krótsze nabijanie progów i postój na końcu, bez dodatkowych fajerwerków po drodze
+ *       (do tego Player i tak gra całość 3× szybciej) }
  */
 export function bigwinTL(S, ev, o = {}) {
   const { act, fx, reels, hemi, container } = S;
   const reduced = !!S.reduced;
   const sound = o.sound || (() => {}), seeking = o.seeking || (() => false);
   const fmt = o.fmt || ((v) => (v / 100).toFixed(2));
+  const short = !!o.turbo;
   const mine = S.side || 'D', other = mine === 'D' ? 'C' : 'D';
   const gc = S.gridCenter();
   fx.onClink = (v) => { if (!seeking()) sound('clink', v); };
@@ -101,9 +104,9 @@ export function bigwinTL(S, ev, o = {}) {
       for (let n = 0; n < Math.max(1, j + (j > 2 ? 1 : 0)); n++) fwork(j, 70 + 15 * j);
     }, null, t + 0.02);
     tl.to(fx.state, { rate: RATE[Math.min(j + (st.id === 'max' ? 1 : 0), RATE.length - 1)], rays: 0.42 + 0.12 * j, duration: 0.4 }, t);
-    const d = target[j] > (j ? th[j] : 0) ? SEG[j] : 0.8;
+    const d = (target[j] > (j ? th[j] : 0) ? SEG[j] : 0.8) * (short ? 0.5 : 1);
     tl.to(counter, { v: target[j], duration: d, ease: j === k ? 'power2.out' : 'none', onUpdate: () => { setAmt(); tickSnd(); } }, t + 0.05);
-    if (j >= 1) for (let s = 0.9; s < d - 0.2; s += Math.max(0.5, 1.4 - 0.22 * j)) tl.call(() => { if (!seeking()) fwork(j); }, null, t + s);
+    if (j >= 1 && !short) for (let s = 0.9; s < d - 0.2; s += Math.max(0.5, 1.4 - 0.22 * j)) tl.call(() => { if (!seeking()) fwork(j); }, null, t + s);
     t += d + 0.1;
   });
 
@@ -119,7 +122,7 @@ export function bigwinTL(S, ev, o = {}) {
   }, null, t + 0.02);
   tl.fromTo(plate, { scale: 1.3 }, { scale: 1, duration: 0.6, ease: 'elastic.out(1, 0.45)', immediateRender: false }, t + 0.02);
   const max = ev.tier === 'max';
-  const hold = max ? 4.4 : 1.8 + 0.25 * k;
+  const hold = short ? (max ? 2.2 : 1.1 + 0.1 * k) : max ? 4.4 : 1.8 + 0.25 * k;
   if (max) for (let s = 0.4; s < hold - 0.4; s += 0.32) tl.call(() => { if (!seeking()) { fwork(k, 100); if (Math.random() < 0.4) fx.burst(10, gc.W * (0.2 + Math.random() * 0.6), gc.H, { power: 0.9 }); } }, null, t + s);
   t += hold;
 

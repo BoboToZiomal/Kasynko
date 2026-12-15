@@ -111,6 +111,7 @@
           <button class="btn btn-green btn-lg btn-block" id="nv-spin">${I.slots}Kręć</button>
           <button class="btn btn-block nv-buy" id="nv-buy">Kup bitkę <span id="nv-buycost"></span></button>
           <label class="check"><input type="checkbox" id="nv-fast"> Szybkie animacje</label>
+          <div class="nv-vol"><label for="nv-music">Muzyka <small id="nv-music-off" class="dim hidden">(dźwięk strony wyłączony)</small></label><input type="range" id="nv-music" min="0" max="100" step="5" aria-label="Głośność muzyki"><span id="nv-music-v"></span></div>
           <div class="stat-pill hidden" id="nv-autostat"><span class="muted">Auto</span><span id="nv-autoinfo"></span></div>
           <p class="dim" style="font-size:13px;margin:0">Wybierz, za kim stoisz. 15 linii, wygrana za 3+ takie same symbole od lewej. Na bębnach 2–4 może wypaść <b>żul na cały bęben</b> – bęben jest dziki i ma mnożnik. Mnożniki na jednej linii się <b>mnożą</b>. Gdy w spinie są obaj żule, jest <b>walka mnożników</b>: zwycięzca mnoży swój mnożnik przez mnożniki przeciwnika (Twój zawodnik wygrywa częściej).
             3+ znaki <b>BITKA</b> = 10 darmowych spinów (kolejne 3+ = +5). Bitkę można kupić za 100× stawki. Zwrot ≈ 96%, maks. wygrana 10 000×.</p>
@@ -138,10 +139,19 @@
     const btn = $('#nv-spin'), buyBtn = $('#nv-buy'), fast = $('#nv-fast');
     fast.checked = G.store.get('nvp.fast', false);
     fast.onchange = () => G.store.set('nvp.fast', fast.checked);
+    // ── muzyka i warstwy dźwięku (nvp-audio.js); całość idzie za globalnym przyciskiem dźwięku strony ──
+    const A = typeof NvPAudio !== 'undefined' ? NvPAudio : null;
+    const musicEl = $('#nv-music'), musicV = $('#nv-music-v');
+    const showMusic = () => { musicV.textContent = `${musicEl.value}%`; $('#nv-music-off').classList.toggle('hidden', !!Sound.enabled); };
+    musicEl.value = String(G.store.get('nvp.music', 40));
+    showMusic();
+    musicEl.oninput = () => { showMusic(); A?.volume(musicEl.value / 100); G.store.set('nvp.music', +musicEl.value); };
+    A?.enter(musicEl.value / 100);
+    const unSnd = Sound.onToggle ? Sound.onToggle(showMusic) : null;
     let alive = true, busy = false, mode = 'manual', auto = null, grid = Array.from({ length: 25 }, randSym), sticky = null, pendingBonus = false;
     let heroes = [null, null, null, null, null];   // bębny żuli: {who, mult} (mult = to, co aktualnie widać)
     const timers = [];
-    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); });
+    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); A?.leave(); unSnd?.(); });
     const T = (ms) => (fast.checked ? ms * 0.45 : ms);
     const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, T(ms))));
     // ── GRANICA „wynik z serwera → animacja” ──
@@ -279,7 +289,14 @@
       },
       reels: (ev) => {
         const keep = ev.keep || [];
-        const tl = gl.spinTL(ev, { sound: (k) => Sound.play(k === 'stop' ? 'reelStop' : 'countdown') });
+        let lastReel = -1;
+        for (let r = 0; r < 5; r++) if (!keep.includes(r)) lastReel = r;
+        // szum kręcenia od startu do zatrzymania ostatniego bębna; bęben z napięciem – narastający ton
+        const tl = gl.spinTL(ev, { sound: (k, r) => {
+          if (k === 'stop') { Sound.play('reelStop'); if (r === lastReel) A?.reels(false); } else A?.tension();
+        } });
+        if (lastReel >= 0) tl.call(() => A?.reels(true), null, 0);
+        tl.call(() => A?.reels(false));
         tl.call(() => { $$('.nv-heroreel', gridEl).forEach((el) => { if (!keep.includes(+el.dataset.r)) el.remove(); }); }, null, 0);
         tl.call(() => {
           const h = [null, null, null, null, null];
@@ -304,21 +321,40 @@
         return tl;
       },
       // BITKA: walka w scenie 3D; zwycięzca i mnożniki wyłącznie z odpowiedzi serwera (ev z sekwencera)
-      battle: (ev, ctx) => s3d.battle(ev, {
-        turbo: ctx.turbo, mine: SIDE_OF[ev.winner] === curSide,
-        sound: (n, v) => Sound.play(n, v),
-        onBoard: () => battleToBoard(ev),
-      }),
+      battle: (ev, ctx) => {
+        const tl = seq.gsap.timeline();
+        tl.call(() => { A?.fight(true); if (!ctx.seeking()) A?.bell(); }, null, 0);   // gong, bojowe bębny w muzyce
+        tl.add(s3d.battle(ev, {
+          turbo: ctx.turbo, mine: SIDE_OF[ev.winner] === curSide,
+          sound: (n, v) => Sound.play(n, v),
+          onBoard: () => battleToBoard(ev),
+        }), 0);
+        tl.call(() => { A?.fight(false); if (!ctx.seeking()) A?.cheer(SIDE_OF[ev.winner] === curSide ? 0.85 : 0.45); });
+        return tl;
+      },
       lineWins: (ev) => winsTL(ev),
       // koniec rundy: wielka wygrana (próg ≥ 15×) albo krótka zwykła wygrana; kwota i próg z serwera (ev z sekwencera)
-      result: (ev, ctx) => s3d.bigwin(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking, fmt }),
+      result: (ev, ctx) => {
+        const tl = s3d.bigwin(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking, fmt, turbo: ctx.turbo });
+        if (ev.tier === 'small') { tl.call(() => { if (!ctx.seeking()) A?.cheer(0.35, 1.2); }, null, 0); return tl; }
+        // wielka wygrana: muzyka ściszona, wiwaty tłumu; głośność wraca przy wyjściu z ekranu
+        tl.call(() => { A?.duck(0.2, 0.25); if (!ctx.seeking()) A?.cheer(1, 2.6); }, null, 0);
+        tl.call(() => { if (!ctx.seeking()) A?.cheer(0.9, 2.2); }, null, 'stopFinal');
+        tl.call(() => A?.duck(1, 0.8), null, 'stopOut');
+        return tl;
+      },
       // ── BONUS: wejście (BITKA!), suma bonusu, retrigger, koniec – liczby wyłącznie ze zdarzeń sekwencera (serwer) ──
       // (znaki BITKA świeciły już w fazie 'scatter' spinu bazowego)
-      bonusIntro: (ev, ctx) => s3d.bonus.introTL(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking, fmt }),
+      bonusIntro: (ev, ctx) => {
+        const tl = s3d.bonus.introTL(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking, fmt });
+        tl.call(() => { A?.theme('night'); if (!ctx.seeking()) A?.cheer(0.9, 2.2); }, null, 0.1);   // nocna ustawka: inny utwór, gwar tłumu
+        return tl;
+      },
       bonusTotal: (ev, ctx) => s3d.bonus.totalTL(ev, { sound: (n, v) => Sound.play(n, v), seeking: ctx.seeking }),
       retrigger: (ev, ctx) => {
         const tl = seq.gsap.timeline();
         if (ev.cells && ev.cells.length) { tl.add(gl.dimTL(new Set(ev.cells)), 0); ev.cells.forEach((c, j) => gl.symbolWin(tl, c, 'S', 0.05 + j * 0.1)); }
+        tl.call(() => { if (!ctx.seeking()) A?.cheer(1, 2); }, null, ev.cells && ev.cells.length ? 0.7 : 0);
         return nest(tl, s3d.bonus.retrigTL(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking }), ev.cells && ev.cells.length ? 0.7 : 0);
       },
       bonusEnd: (ev, ctx) => s3d.bonus.endTL(ev, { sound: (n, v) => Sound.play(n, v), seeking: ctx.seeking, fmt }),
@@ -590,6 +626,9 @@
 
     /** Koniec rundy: saldo, napis, ostatnie wyniki. r: bet, cost, buy, payout, capped, user, hadFree. */
     async function finish(r) {
+      try { return await finishRound(r); } finally { A?.duck(1, 0.6); if (r.hadFree) A?.theme('day'); }
+    }
+    async function finishRound(r) {
       const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 100× stawki)
       const ev = seq ? seq.events.resultEvent(r) : null;
       // WebGL: wielka wygrana / zwykła wygrana w scenie. Próg 'none' (wypłata ≤ koszt) – bez świętowania, tylko cicha kwota.
@@ -659,6 +698,7 @@
           amount: st.last ? Math.floor(st.bet * st.last.sumX) : 0, info: `${st.buy ? '<b>Kupiona bitka</b> · ' : ''}${sideInfo}` }]);
         if (!alive) return null;
       } else {
+        A?.theme('night');
         s3d?.react('bonus');
         Sound.play('bigwin');
         overlay(resumed

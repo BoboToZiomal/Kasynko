@@ -192,6 +192,7 @@ const Sound = (() => {
   };
 
   let lastTick = 0;
+  const subs = new Set();
   return {
     play(name, ...args) {
       if (!enabled || !S[name]) return;
@@ -213,10 +214,16 @@ const Sound = (() => {
     /** Ucisza dźwięki zaplanowane na później (wywoływane przy zmianie strony). */
     cancel() { if (ctx && bus) newBus(); },
     get enabled() { return enabled; },
+    /** Wspólny kontekst Web Audio dla warstw gier (np. muzyka automatu); null, gdy dźwięk wyłączony lub brak Web Audio.
+        Tworzy kontekst tylko, gdy już powstał po geście użytkownika albo create = true. */
+    context(create = false) { if (!enabled || (!ctx && !create)) return null; return ac(); },
+    /** Powiadomienie o przełączeniu globalnego przycisku dźwięku: fn(enabled). Zwraca funkcję wypisania. */
+    onToggle(fn) { subs.add(fn); return () => subs.delete(fn); },
     toggle() {
       enabled = !enabled;
       try { localStorage.setItem('dk.sound', enabled ? 'on' : 'off'); } catch { /* brak dostępu */ }
       if (enabled) this.play('chip');
+      subs.forEach((fn) => { try { fn(enabled); } catch { /* słuchacz nie jest krytyczny */ } });
       return enabled;
     },
   };

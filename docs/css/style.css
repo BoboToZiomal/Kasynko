@@ -2830,3 +2830,10 @@ html { background: var(--bg); }
   .nv-bh-box b { font-size: 20px; }
   .nv-bi-word { -webkit-text-stroke-width: 3px; }
 }
+
+/* ── Drezdenko kontra Chybice – etap 6: suwak głośności muzyki ── */
+.nv-vol { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; font-weight: 600; font-size: 14px; }
+.nv-vol label { grid-column: 1 / -1; display: flex; gap: 6px; align-items: baseline; }
+.nv-vol label small { font-weight: 500; font-size: 12px; }
+.nv-vol input { width: 100%; accent-color: var(--gold, #ffd23d); height: 22px; margin: 0; }
+.nv-vol span { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted, #b9aea0); min-width: 3.2em; text-align: right; }
