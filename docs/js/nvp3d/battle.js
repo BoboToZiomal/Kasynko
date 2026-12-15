@@ -113,7 +113,7 @@ export function battleTL(S, ev, { turbo = false, mine = true, sound = () => {}, 
       tl.fromTo(el, { opacity: 1, scale: 0.2, rotation: 0, x: () => project(L, 0.86).x, y: () => project(L, 0.86).y },
         { x: `+=${Math.cos(a) * r}`, y: `+=${Math.sin(a) * r}`, scale: 1, rotation: 160, opacity: 0, duration: last ? 0.9 : 0.6, ease: 'power2.out' }, impact);
     });
-    const w = word(last ? 'KO!' : ['BUM!', 'ŁUP!', 'TRZASK!'][i % 3], last ? 'ko' : 'pow');
+    const w = word(last ? 'KO!' : (W === 'D' ? ['WRRR!', 'BZZZ!', 'WRRUM!'] : ['BUM!', 'ŁUP!', 'TRZASK!'])[i % 3], last ? 'ko' : 'pow');   // Menelach tnie piłą
     tl.fromTo(w, { opacity: 0, scale: last ? 3 : 0.4, rotation: last ? -14 : 8, x: () => (last ? mid(0.72) : project(L, 1.15)).x, y: () => (last ? mid(0.72) : project(L, 1.15)).y },
       { opacity: 1, scale: 1, rotation: last ? -8 : 4, duration: last ? 0.35 : 0.2, ease: last ? 'back.out(1.6)' : 'back.out(3)' }, impact);
     tl.to(w, { opacity: 0, duration: 0.25 }, impact + (last ? 1.5 : 0.5));

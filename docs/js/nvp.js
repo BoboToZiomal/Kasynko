@@ -82,12 +82,14 @@
       ${dz ? '<path d="M80 92v84" stroke="#ddd" stroke-width="3"/><path d="M52 104l-4 70M108 104l4 70" stroke="#fff" stroke-width="3" opacity=".8"/>' : '<path d="M80 96v80" stroke="#5a2a08" stroke-width="3"/><path d="M64 130h14M84 130h14" stroke="#5a2a08" stroke-width="3"/>'}
       <g class="zl-arm back"><path d="M50 104q-22 18-12 44" stroke="${suit}" stroke-width="16" fill="none" stroke-linecap="round"/><circle cx="40" cy="150" r="12" fill="#f1b48c" stroke="#111" stroke-width="2.5"/></g>
       <g class="nv-weapon"><path d="M110 104q26-14 30-40" stroke="${suit}" stroke-width="16" fill="none" stroke-linecap="round"/><circle cx="140" cy="62" r="12" fill="#f1b48c" stroke="#111" stroke-width="2.5"/>
-        <g transform="translate(140 50) rotate(-20)"><path d="M0 -16c7 0 9 7 8 15-1 9-3 16-8 16s-7-7-8-16c-1-8 1-15 8-15z" fill="${dz ? '#2f6fd6' : '#d4142e'}" stroke="#111" stroke-width="2"/></g></g>
+        ${dz   // Menelach: piła mechaniczna, Binek: klapek
+    ? '<g transform="translate(140 58) rotate(-28)"><rect x="-4" y="-56" width="8" height="40" rx="4" fill="#c4cad2" stroke="#111" stroke-width="2" stroke-dasharray="3 2"/><rect x="-11" y="-20" width="22" height="24" rx="4" fill="#f4c20d" stroke="#111" stroke-width="2.5"/><path d="M-11 -12h22M-11 -6h22" stroke="#26262b" stroke-width="2"/><path d="M-13 -14q0-14 13-14t13 14" fill="none" stroke="#26262b" stroke-width="4"/></g>'
+    : '<g transform="translate(140 50) rotate(-20)"><path d="M0 -16c7 0 9 7 8 15-1 9-3 16-8 16s-7-7-8-16c-1-8 1-15 8-15z" fill="#d4142e" stroke="#111" stroke-width="2"/></g>'}</g>
       <rect x="72" y="74" width="16" height="18" fill="#e9a57e"/>
       <ellipse cx="80" cy="56" rx="24" ry="27" fill="#f1b48c" stroke="#111" stroke-width="2.5"/>
       ${dz ? '<path d="M58 64q22 22 44 0q-4 16-22 18q-18-2-22-18z" fill="#8a7a6a" opacity=".55"/>' : ''}
       <path d="M66 50l8 3M94 50l-8 3" stroke="#111" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="71" cy="57" r="2.6" fill="#111"/><circle cx="89" cy="57" r="2.6" fill="#111"/>
+      <circle cx="71" cy="57" r="2.6" fill="#111"/>${dz ? '<circle cx="89" cy="57" r="2.6" fill="#111"/>' : '<path d="M57 46L104 62" stroke="#111" stroke-width="2.5"/><ellipse cx="89" cy="57" rx="7" ry="6.5" fill="#111"/>'}
       <path d="M76 61q4 5 8 0" stroke="#b5533a" stroke-width="3" fill="#d36d50"/>
       ${stache}<path d="M72 74q8-4 16 0" stroke="#5a1b10" stroke-width="3" fill="none" stroke-linecap="round"/>
       <circle cx="${dz ? 88 : 70}" cy="68" r="4" fill="#e05a6a" opacity=".55"/>

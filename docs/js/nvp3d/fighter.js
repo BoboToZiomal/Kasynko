@@ -14,8 +14,8 @@ const LOOP = new Set(['idle', 'dance', 'despair']);   // klipy w pętli – graj
 
 // ───────── wygląd zawodników ─────────
 export const LOOKS = {
-  D: { name: 'Menelach', suit: '#2f8a4a', suit2: '#1f5e32', stripe: '#f2f2f2', pants: '#1f5e32', shoe: '#e8e8e8', hat: 'cap', hatCol: '#6b6f78', weapon: '#2f6fd6', stache: false, stubble: true, accent: '#9be27a' },
-  C: { name: 'Binek', suit: '#d9731f', suit2: '#8a4410', stripe: null, pants: '#5a3a20', shoe: '#3a2a1a', hat: 'ushanka', hatCol: '#7a5a3a', weapon: '#d4142e', stache: true, stubble: false, accent: '#ffb23d' },
+  D: { name: 'Menelach', suit: '#2f8a4a', suit2: '#1f5e32', stripe: '#f2f2f2', pants: '#1f5e32', shoe: '#e8e8e8', hat: 'cap', hatCol: '#6b6f78', weapon: '#2f6fd6', saw: true, stache: false, stubble: true, accent: '#9be27a' },
+  C: { name: 'Binek', suit: '#d9731f', suit2: '#8a4410', stripe: null, pants: '#5a3a20', shoe: '#3a2a1a', hat: 'ushanka', hatCol: '#7a5a3a', weapon: '#d4142e', patch: true, stache: true, stubble: false, accent: '#ffb23d' },
 };
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0, ...o });
@@ -53,6 +53,8 @@ function buildChibi(look) {
     mouth: std('#7a2a1a'), weapon: std(look.weapon, { roughness: 0.5 }), white: std(look.stripe || '#f2f2f2'),
     stache: std('#5a3a1a', { roughness: 0.95 }), stubble: std('#6a5a4a', { transparent: true, opacity: 0.45, roughness: 1 }),
   };
+  if (look.saw) Object.assign(mats, { saw: std('#f4c20d', { roughness: 0.45 }), steel: std('#c4cad2', { roughness: 0.35, metalness: 0.3 }), grip: std('#26262b', { roughness: 0.85 }) });
+  if (look.patch) mats.patch = std('#111014', { roughness: 0.6 });
   const B = {};
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body); B.body = body;            // przesunięcia/obroty całej postaci (skok, upadek)
@@ -97,8 +99,29 @@ function buildChibi(look) {
     bake(el);
     B[s < 0 ? 'armL' : 'armR'] = sh; B[s < 0 ? 'elbowL' : 'elbowR'] = el;
   }
-  // klapek w prawej ręce
-  {
+  // w prawej ręce: piła mechaniczna (Menelach) albo klapek
+  if (look.saw) {
+    // układ piły: uchwyt tylny w pięści (0,0,0), korpus i prowadnica łańcucha do przodu (+z)
+    const w = new THREE.Group();
+    const rear = mesh(new THREE.TorusGeometry(0.056, 0.013, 8, 18), mats.grip); rear.rotation.y = Math.PI / 2; w.add(rear);   // uchwyt tylny wokół pięści
+    w.add(mesh(new THREE.BoxGeometry(0.088, 0.096, 0.13), mats.saw, 0, 0.005, 0.11));                                          // korpus
+    w.add(mesh(new THREE.BoxGeometry(0.078, 0.022, 0.112), mats.grip, 0, 0.062, 0.105));                                       // pokrywa silnika
+    for (const z of [0.07, 0.095, 0.12, 0.145]) w.add(mesh(new THREE.BoxGeometry(0.092, 0.05, 0.006), mats.grip, 0, -0.005, z)); // żeberka
+    w.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.012, 16), mats.grip, 0.048, 0.005, 0.1, 1, 1, 1));                      // rozrusznik
+    w.children.at(-1).rotation.z = Math.PI / 2;
+    const front = mesh(new THREE.TorusGeometry(0.078, 0.011, 8, 20, Math.PI), mats.grip, 0, 0.005, 0.15); w.add(front);           // uchwyt przedni (kabłąk)
+    // prowadnica z łańcuchem i zębami
+    w.add(mesh(new THREE.BoxGeometry(0.012, 0.046, 0.24), mats.steel, 0, -0.01, 0.29));
+    const tip = mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.012, 18), mats.steel, 0, -0.01, 0.41); tip.rotation.z = Math.PI / 2; w.add(tip);
+    w.add(mesh(new THREE.BoxGeometry(0.008, 0.058, 0.25), mats.dark, 0, -0.01, 0.288));
+    const ctip = mesh(new THREE.CylinderGeometry(0.029, 0.029, 0.008, 18), mats.dark, 0, -0.01, 0.413); ctip.rotation.z = Math.PI / 2; w.add(ctip);
+    for (let k = 0; k < 8; k++) for (const y of [0.023, -0.043]) w.add(mesh(new THREE.BoxGeometry(0.01, 0.011, 0.013), mats.dark, 0, y, 0.185 + k * 0.029));
+    bake(w);
+    w.position.set(0, -0.135, 0.004); w.scale.setScalar(1.35);
+    w.rotation.z = 0.8;   // obrót wokół prowadnicy: bok piły widać i z przodu (scena), i z boku (bitka)
+    w.userData.tilt = -0.75; w.rotation.x = w.userData.tilt;   // w spoczynku prowadnica prawie pionowo w górę (z kamery widać całą piłę); przy ciosie pose.wx ją opuszcza
+    B.elbowR.add(w); B.weapon = w;
+  } else {
     const sh = new THREE.Shape();
     sh.moveTo(0, -0.07); sh.bezierCurveTo(0.045, -0.07, 0.05, 0.0, 0.04, 0.045); sh.bezierCurveTo(0.03, 0.08, -0.03, 0.08, -0.04, 0.045); sh.bezierCurveTo(-0.05, 0.0, -0.045, -0.07, 0, -0.07);
     const sole = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2, curveSegments: 10 }), mats.weapon);
@@ -114,9 +137,16 @@ function buildChibi(look) {
   head.add(mesh(new THREE.SphereGeometry(0.168, 32, 24), mats.skin, 0, hy, 0, 1, 1.02, 0.96));
   for (const s of [-1, 1]) {
     head.add(mesh(new THREE.SphereGeometry(1, 12, 8), mats.skin, s * 0.163, hy - 0.005, -0.005, 0.03, 0.045, 0.025));   // uszy
-    head.add(mesh(new THREE.SphereGeometry(1, 12, 8), mats.dark, s * 0.056, hy + 0.012, 0.15, 0.019, 0.024, 0.012));   // oczy
+    if (!(look.patch && s > 0)) head.add(mesh(new THREE.SphereGeometry(1, 12, 8), mats.dark, s * 0.056, hy + 0.012, 0.15, 0.019, 0.024, 0.012));   // oczy
     const brow = mesh(new THREE.CapsuleGeometry(0.009, 0.042, 4, 8), mats.dark, s * 0.058, hy + 0.06, 0.148);
     brow.rotation.z = Math.PI / 2 + s * 0.28; head.add(brow);                                                         // brwi „na groźnie”
+  }
+  if (look.patch) {   // Binek: jedno oko – czarna przepaska i opaska dookoła głowy (z boku chowa się pod nausznikiem uszanki)
+    const p = mesh(new THREE.SphereGeometry(1, 16, 10), mats.patch, 0.058, hy + 0.014, 0.149, 0.04, 0.037, 0.014);
+    p.rotation.y = 0.35; head.add(p);
+    const strap = new THREE.TorusGeometry(0.171, 0.0045, 6, 40);
+    strap.rotateX(Math.PI / 2); strap.rotateZ(0.36);
+    head.add(mesh(strap, mats.patch, 0, hy - 0.008, 0, 1, 1.02, 0.96));
   }
   head.add(mesh(new THREE.SphereGeometry(0.032, 14, 10), std('#e89a76'), 0, hy - 0.025, 0.163));                     // nos
   const mouth = mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 14, Math.PI), mats.mouth, 0, hy - 0.085, 0.146);
@@ -154,8 +184,8 @@ function buildChibi(look) {
 }
 
 // ───────── animacje proceduralne ─────────
-// Poza = kąty i przesunięcia. Wartości dodatnie: do przodu / w górę / na zewnątrz.
-const REST = { y: 0, fx: 0, lean: 0, side: 0, turn: 0, sp: 0.03, spz: 0, spy: 0, hx: 0, hy: 0, hz: 0,
+// Poza = kąty i przesunięcia. Wartości dodatnie: do przodu / w górę / na zewnątrz. wx – pochylenie broni (piła: przy ciosie tnie z góry do przodu).
+const REST = { wx: 0, y: 0, fx: 0, lean: 0, side: 0, turn: 0, sp: 0.03, spz: 0, spy: 0, hx: 0, hy: 0, hz: 0,
   lax: 0.05, laz: 0.16, le: 0.3, rax: 0.15, raz: 0.14, re: 0.45, llx: 0, llz: 0.03, lk: 0, rlx: 0, rlz: 0.03, rk: 0 };
 const KEYS = Object.keys(REST);
 const sm = (u) => u * u * (3 - 2 * u);
@@ -186,8 +216,8 @@ const CLIP_FN = {
     const p = { ...base, sp: -0.12, hz: 0.22, hx: -0.12, rax: 1.25, raz: 0.35, re: 1.1 + 0.55 * Math.max(0, Math.sin(t * 11)), laz: 0.75, lax: -0.2, le: 1.7, side: 0.05 };
     const out = {}; for (const kk of KEYS) out[kk] = base[kk] + (p[kk] - base[kk]) * k; return out;
   } },
-  punch: { dur: 0.8, fn: keyed(0.8, [[0, {}], [0.22, { ...GUARD, spy: -0.45, rax: 0.2, re: 2.0, fx: -0.03, sp: 0.05 }], [0.34, { ...GUARD, spy: 0.45, rax: 1.55, raz: 0.05, re: 0.05, fx: 0.2, sp: 0.28, llx: 0.35, rk: 0.25 }],
-    [0.48, { ...GUARD, spy: 0.4, rax: 1.5, raz: 0.05, re: 0.1, fx: 0.18, sp: 0.25, llx: 0.3, rk: 0.2 }], [0.8, {}]]) },
+  punch: { dur: 0.8, fn: keyed(0.8, [[0, {}], [0.22, { ...GUARD, spy: -0.45, rax: 0.2, re: 2.0, fx: -0.03, sp: 0.05 }], [0.34, { ...GUARD, spy: 0.45, rax: 1.55, raz: 0.05, re: 0.05, fx: 0.2, sp: 0.28, llx: 0.35, rk: 0.25, wx: 2.2 }],
+    [0.48, { ...GUARD, spy: 0.4, rax: 1.5, raz: 0.05, re: 0.1, fx: 0.18, sp: 0.25, llx: 0.3, rk: 0.2, wx: 2.1 }], [0.8, {}]]) },
   hit: { dur: 0.65, fn: keyed(0.65, [[0, {}], [0.08, { fx: -0.14, sp: -0.38, hx: -0.55, hz: 0.25, laz: 0.7, raz: 0.7, le: 0.5, re: 0.5, side: 0.1 }], [0.28, { fx: -0.16, sp: -0.2, hx: -0.25, laz: 0.4, raz: 0.4 }], [0.65, {}]]) },
   dodge: { dur: 0.7, fn: keyed(0.7, [[0, {}], [0.16, { ...GUARD, side: -0.28, spz: 0.32, y: -0.07, lk: 0.7, rk: 0.7, llx: 0.35, rlx: 0.35, fx: -0.1, sp: 0.15 }], [0.42, { ...GUARD, side: -0.26, spz: 0.3, y: -0.07, lk: 0.7, rk: 0.7, llx: 0.35, rlx: 0.35, fx: -0.1, sp: 0.15 }], [0.7, {}]]) },
   ko: { dur: 1.7, hold: true, fn: keyed(1.7, [[0, {}], [0.1, { fx: -0.12, sp: -0.4, hx: -0.6, laz: 0.8, raz: 0.8 }], [0.45, { fx: -0.14, lean: -0.3, sp: -0.25, hx: -0.4, laz: 1.4, raz: 1.3, le: 0.3, re: 0.3, lk: 0.3 }],
@@ -226,6 +256,7 @@ function applyPose(B, p) {
   B.head.rotation.set(p.hx, p.hy, p.hz);
   B.armL.rotation.set(-p.lax, 0, -p.laz); B.elbowL.rotation.set(-p.le, 0, 0);
   B.armR.rotation.set(-p.rax, 0, p.raz); B.elbowR.rotation.set(-p.re, 0, 0);
+  if (B.weapon.userData.tilt !== undefined) B.weapon.rotation.x = B.weapon.userData.tilt + p.wx;
   B.legL.rotation.set(-p.llx, 0, -p.llz); B.kneeL.rotation.set(p.lk, 0, 0);
   B.legR.rotation.set(-p.rlx, 0, p.rlz); B.kneeR.rotation.set(p.rk, 0, 0);
 }
