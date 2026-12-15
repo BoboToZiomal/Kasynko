@@ -1,4 +1,4 @@
-/* Drezdenko kontra Chybice – scena 3D: miasteczko nocą, Mietek (Drezdenko) z lewej, Rysiek (Chybice) z prawej.
+/* Drezdenko kontra Chybice – scena 3D: miasteczko nocą, Menelach (Drezdenko) z lewej, Binek (Chybice) z prawej.
    Postacie ustawiane są w miejscu ich „okienek” w układzie strony (anchors), więc scena pasuje do każdego ekranu:
    na komputerze stoją po bokach bębnów, na telefonie w pasku nad bębnami.
    Jedna pętla (gsap.ticker), pauza gdy karta ukryta albo scena poza ekranem, automatyczna jakość wg FPS. */

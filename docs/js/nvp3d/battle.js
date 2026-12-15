@@ -5,7 +5,7 @@
    Turbo („Szybkie animacje”) przyspiesza całą oś czasu w sekwencerze i pomija wymianę z unikiem. */
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
 
-const NAME = { D: 'Mietek', C: 'Rysiek' };
+const NAME = { D: 'Menelach', C: 'Binek' };
 const OTHER = { D: 'C', C: 'D' };
 const HEAD = 1.02;          // wysokość głowy (postać ma wysokość 1)
 const fmtX = (v) => `×${String(Math.round(v * 100) / 100).replace('.', ',')}`;

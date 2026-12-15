@@ -14,8 +14,8 @@ const LOOP = new Set(['idle', 'dance', 'despair']);   // klipy w pętli – graj
 
 // ───────── wygląd zawodników ─────────
 export const LOOKS = {
-  D: { name: 'Mietek', suit: '#2f8a4a', suit2: '#1f5e32', stripe: '#f2f2f2', pants: '#1f5e32', shoe: '#e8e8e8', hat: 'cap', hatCol: '#6b6f78', weapon: '#2f6fd6', stache: false, stubble: true, accent: '#9be27a' },
-  C: { name: 'Rysiek', suit: '#d9731f', suit2: '#8a4410', stripe: null, pants: '#5a3a20', shoe: '#3a2a1a', hat: 'ushanka', hatCol: '#7a5a3a', weapon: '#d4142e', stache: true, stubble: false, accent: '#ffb23d' },
+  D: { name: 'Menelach', suit: '#2f8a4a', suit2: '#1f5e32', stripe: '#f2f2f2', pants: '#1f5e32', shoe: '#e8e8e8', hat: 'cap', hatCol: '#6b6f78', weapon: '#2f6fd6', stache: false, stubble: true, accent: '#9be27a' },
+  C: { name: 'Binek', suit: '#d9731f', suit2: '#8a4410', stripe: null, pants: '#5a3a20', shoe: '#3a2a1a', hat: 'ushanka', hatCol: '#7a5a3a', weapon: '#d4142e', stache: true, stubble: false, accent: '#ffb23d' },
 };
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0, ...o });

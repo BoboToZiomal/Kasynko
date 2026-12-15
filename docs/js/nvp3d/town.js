@@ -203,7 +203,7 @@ export function buildTown({ lights = 2 } = {}) {
 
   /**
    * Ustawia rekwizyty względem zawodników. scr(x, z) – położenie x na głębokości z, które na ekranie wypada
-   * tam, gdzie punkt (x, 0) na głębokości 0. L/R – x Mietka i Ryśka, center – czy środek sceny jest widoczny
+   * tam, gdzie punkt (x, 0) na głębokości 0. L/R – x Menelacha i Binka, center – czy środek sceny jest widoczny
    * (telefon: plansza jest pod sceną; komputer: środek zasłania plansza).
    */
   T.layout = ({ L, R: Rx, scr, center }) => {

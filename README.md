@@ -29,8 +29,8 @@ Scena (`docs/js/nvp3d/scene.js`, `town.js`, `fighter.js`) działa bez żadnych p
 Żeby podmienić postacie na własne modele:
 
 1. Wrzuć pliki do `docs/assets/nvp/`:
-   - `mietek.glb` – Mietek z Drezdenka (stoi z lewej),
-   - `rysiek.glb` – Rysiek z Chybic (stoi z prawej).
+   - `mietek.glb` – Menelach z Drezdenka (stoi z lewej),
+   - `rysiek.glb` – Binek z Chybic (stoi z prawej).
 2. W `docs/assets/nvp/models.json` ustaw `true` przy pliku, który dodajesz, np. `{ "mietek": true, "rysiek": true }`
    (dzięki temu strona nie pyta o nieistniejące pliki i konsola zostaje czysta).
 

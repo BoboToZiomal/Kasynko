@@ -10,8 +10,8 @@
   const PAY = { h1: [1.25, 3.75, 12.5], h2: [1, 2.5, 7.5], h3: [0.75, 1.9, 5], h4: [0.6, 1.5, 3.75], l1: [0.4, 0.75, 1.9], l2: [0.3, 0.6, 1.5], l3: [0.25, 0.5, 1.25], l4: [0.2, 0.4, 1] };
   const NAMES = { h1: 'Złoty kufel', h2: 'Autobus PKS', h3: 'Składak', h4: 'Wózek z marketu', l1: 'Klapek', l2: 'Ławka', l3: 'Reklamówka', l4: 'Skarpeta' };
   const SIDES = {
-    drezdenko: { name: 'Drezdenko', hero: 'Mietek z Drezdenka', desc: 'Częstsze bębny żuli ×2–×5. W bonusie dużo więcej.' },
-    chybice: { name: 'Chybice', hero: 'Rysiek z Chybic', desc: 'Rzadsze bębny żuli, ale do ×25. W bonusie zostają do końca.' },
+    drezdenko: { name: 'Drezdenko', hero: 'Menelach z Drezdenka', desc: 'Częstsze bębny żuli ×2–×5. W bonusie dużo więcej.' },
+    chybice: { name: 'Chybice', hero: 'Binek z Chybic', desc: 'Rzadsze bębny żuli, ale do ×25. W bonusie zostają do końca.' },
   };
   const OTHER = { drezdenko: 'chybice', chybice: 'drezdenko' };
 
@@ -119,14 +119,14 @@
         <div class="game-stage nv-stage" id="nv-stage">
           <div class="recent-results"></div>
           <div class="nv-arena" id="nv-arena">
-            <div class="nv-hero drezdenko" id="nv-h-drezdenko">${hero('drezdenko')}<div class="nv-name">Mietek<small>z Drezdenka</small></div></div>
+            <div class="nv-hero drezdenko" id="nv-h-drezdenko">${hero('drezdenko')}<div class="nv-name">Menelach<small>z Drezdenka</small></div></div>
             <div class="nv-board">
               <div class="nv-title"><span class="h">DREZDENKO</span> <i>kontra</i> <span class="p">CHYBICE</span></div>
               <div class="zl-hud"><div id="nv-fs" class="zl-chip hidden">Darmowe spiny: <b>0</b></div><div id="nv-sum" class="zl-chip gold hidden">Bonus: <b>0</b></div></div>
               <div class="nv-gridwrap"><div class="nv-grid" id="nv-grid"></div><svg class="nv-lines" id="nv-lines" viewBox="0 0 500 500" preserveAspectRatio="none"></svg><div class="zl-over hidden" id="nv-over"></div></div>
               <div class="zl-win" id="nv-win">Wybierz stronę i kręć!</div>
             </div>
-            <div class="nv-hero chybice" id="nv-h-chybice">${hero('chybice')}<div class="nv-name">Rysiek<small>z Chybic</small></div></div>
+            <div class="nv-hero chybice" id="nv-h-chybice">${hero('chybice')}<div class="nv-name">Binek<small>z Chybic</small></div></div>
           </div>
           <div class="zl-pay">${Object.keys(PAY).map((k) => `<div><span class="zl-pi">${SYM[k]}</span><span><b>${esc(NAMES[k])}</b><small>3× ×${String(PAY[k][0]).replace('.', ',')} · 4× ×${String(PAY[k][1]).replace('.', ',')} · 5× ×${String(PAY[k][2]).replace('.', ',')}</small></span></div>`).join('')}
             <div><span class="zl-pi">${SYM.S}</span><span><b>Bitka</b><small>3× ×2 · 4× ×5 · 5+ ×20 + bonus</small></span></div></div>
@@ -482,7 +482,7 @@
 
     // ── bębny ──
     const heroReel = (r, h, stay) => `<div class="nv-heroreel ${SIDE_OF[h.who]}${stay ? ' stay' : ''}${sticky && sticky[r] ? ' sticky' : ''}" data-r="${r}">
-        <div class="nv-hr-badge${h.mult > 1 ? '' : ' zero'}">×<b>${h.mult}</b></div>${hero(SIDE_OF[h.who])}<div class="nv-hr-name">${h.who === 'D' ? 'Mietek' : 'Rysiek'}</div></div>`;
+        <div class="nv-hr-badge${h.mult > 1 ? '' : ' zero'}">×<b>${h.mult}</b></div>${hero(SIDE_OF[h.who])}<div class="nv-hr-name">${h.who === 'D' ? 'Menelach' : 'Binek'}</div></div>`;
     function draw(g, stayReels = []) {
       grid = g;
       gridEl.innerHTML = [0, 1, 2, 3, 4].map((r) => `<div class="nv-reel" data-r="${r}"><div class="nv-strip">${g.slice(r * 5, r * 5 + 5).map((s, k) => `<div class="nv-cell${s === 'S' ? ' s' : ''}" data-i="${r * 5 + k}">${symHtml(s)}</div>`).join('')}</div>
@@ -590,7 +590,7 @@
       }
       wEl.classList.add('champ');
       s3d?.react('battle', { winner: b.winner });
-      banner.innerHTML = `${win === 'drezdenko' ? 'Mietek' : 'Rysiek'} wygrywa – <b>×${b.total}</b>!`;
+      banner.innerHTML = `${win === 'drezdenko' ? 'Menelach' : 'Binek'} wygrywa – <b>×${b.total}</b>!`;
       Sound.play(win === curSide ? 'win' : 'push');
       await wait(1200);
       banner.outerHTML = '';
