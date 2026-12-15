@@ -2838,9 +2838,11 @@ html { background: var(--bg); }
 .nv-vol input { width: 100%; accent-color: var(--gold, #ffd23d); height: 22px; margin: 0; }
 .nv-vol span { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted, #b9aea0); min-width: 3.2em; text-align: right; }
 
-/* ── Drezdenko kontra Chybice – niskie telefony w pionie (np. 375×667): cała plansza nad przyklejonym przyciskiem „Kręć”.
-   Niższy pas sceny, bez tytułu (imiona są w scenie, w bonusie i tak zastępuje go licznik), bez pustego miejsca na chipy 2D
-   (wersja WebGL ich nie używa), plansza dopasowana do wysokości ekranu. Telefony 390×844 i większe – bez zmian. ── */
+/* ── Drezdenko kontra Chybice (WebGL): historia ostatnich wyników nałożona na niebo sceny (prawy górny róg) zamiast
+   osobnego paska nad sceną – pierwszy wynik nie spycha już bębnów o 52 px w dół (na telefonie pod przycisk „Kręć”).
+   W bonusie chowa się, bo górę sceny zajmuje licznik bonusu. ── */
+.glreels > .recent-results { position: absolute; top: 0; right: 0; z-index: 5; min-height: 0; padding: 10px; max-width: 70%; pointer-events: none; transition: opacity .3s; }
+.glreels:has(.nv-arena.bonus-on) > .recent-results { opacity: 0; }
 /* Telefon (WebGL): napis wyniku nad bębnami zamiast pod nimi – pod bębnami zasłaniał go przyklejony przycisk „Kręć”.
    Puste miejsce na chipy 2D znika (wersja WebGL ich nie używa). W bonusie to miejsce zajmuje licznik bonusu z łączną wygraną. */
 @media (max-width: 900px) {
@@ -2849,6 +2851,8 @@ html { background: var(--bg); }
   .glreels .nv-board > .nv-gridwrap { order: 2; }
   .glreels .nv-arena.bonus-on .zl-win { visibility: hidden; }
 }
+/* Niskie telefony w pionie (np. 375×667): cała plansza nad przyklejonym przyciskiem „Kręć”. Niższy pas sceny, bez tytułu
+   (imiona są w scenie, w bonusie i tak zastępuje go licznik), plansza dopasowana do wysokości ekranu. 390×844 i większe – bez zmian. */
 @media (max-width: 900px) and (orientation: portrait) and (max-height: 780px) {
   .s3d .nv-hero { height: clamp(110px, 20vh, 240px); height: clamp(110px, 20svh, 240px); }
   .glreels .nv-title { display: none; }
