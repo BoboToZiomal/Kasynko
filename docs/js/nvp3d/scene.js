@@ -10,6 +10,8 @@ import { QualityGovernor, LEVELS } from './quality.js';
 import * as TX from './textures.js';
 import { createReels } from './reels.js';
 import { battleTL } from './battle.js';
+import { createFx } from './fx.js';
+import { bigwinTL } from './bigwin.js';
 
 const WHO = { drezdenko: 'D', chybice: 'C' };
 const FOV = 30, NEAR_Z = 0.38;          // wybrany zawodnik stoi o NEAR_Z bliżej kamery
@@ -84,11 +86,12 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
       scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); });
     }
     if (W) renderer.setSize(W, H, false);
+    fx?.setPixelRatio(renderer.getPixelRatio());
   }
   const gov = new QualityGovernor({ target: mobile ? 45 : 60, start: mobile ? 1 : 0, devicePixelRatio: Math.min(devicePixelRatio || 1, 2), onChange: applyQuality });
 
   // ── układ: kamera i postacie dopasowane do okienek na stronie ──
-  let W = 0, H = 0, gridR = null, reels = null, band = { x: 0, y: 0, w: 0, h: 0 };
+  let W = 0, H = 0, gridR = null, reels = null, fx = null, band = { x: 0, y: 0, w: 0, h: 0 };
   // walka: środek ubitej ziemi przed planszą; k = przejście kamery (0 – zwykły kadr, 1 – zbliżenie na walkę)
   const B = { k: 0, cx: 0, zf: 1.15, cy: 0.74, shx: 0, shy: 0, time: 1 };
   const trackers = new Set();             // funkcje wołane co klatkę po ustawieniu kamery (np. napisy przy postaciach)
@@ -102,6 +105,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     if (a.grid) gridR = { x: a.grid.x - b.x, y: a.grid.y - b.y, w: a.grid.w, h: a.grid.h };
     if (reels && gridR) reels.layout(gridR.w, gridR.h);
     renderer.setSize(W, H, false);
+    fx?.layout(W, H, renderer.getPixelRatio());
     camera.aspect = W / H;
     B.narrow = camera.aspect < 0.8;                           // telefon pionowo: walka bliżej, kamera ciaśniej
     const hpx = ((a.D.h + a.C.h) / 2) * 0.93;
@@ -179,6 +183,12 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     if (!ticking) render();
   }
 
+  /** Środek siatki bębnów w pikselach względem containera (tu stoi napis wielkiej wygranej). */
+  const gridCenter = () => {
+    const g = gridR && gridR.w > 4 ? gridR : { x: 0, y: 0, w: W, h: H };
+    const cx = g.x + g.w / 2, cy = g.y + g.h / 2;
+    return { x: band.x + cx, y: band.y + cy, cx, cy, w: g.w, h: g.h, W, H };   // x/y – względem containera, cx/cy – płótna
+  };
   const _v = new THREE.Vector3();
   function project(p, y = 0) {
     if (typeof p === 'string') { const h = F[p].holder.position; _v.set(h.x, h.y + y, h.z); } else _v.set(p.x, p.y, p.z);
@@ -216,6 +226,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
       renderer.render(reels.scene, reels.cam);
       renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
     }
+    if (fx && fx.active()) { renderer.clearDepth(); renderer.render(fx.scene, fx.cam); }   // trzeci przebieg: wielka wygrana
   }
   function tick() {
     if (disposed) return;
@@ -227,6 +238,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     if (fps.acc >= 1) { fps.value = fps.frames / fps.acc; fps.min = Math.min(fps.min, fps.value); fps.frames = 0; fps.acc = 0; }
     F.D.fighter.update(dt * B.time); F.C.fighter.update(dt * B.time);
     reels?.update(dt);
+    fx?.update(dt);
     if (B.k > 0 || F.D.b.k > 0 || F.C.b.k > 0) placeFighters();
     placeCamera(clock);
     camera.updateMatrixWorld();
@@ -246,6 +258,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   ro.observe(container);
   (anchors.observe || []).forEach((el) => el && ro.observe(el));
 
+  fx = createFx({ reduced, particles: () => gov.settings.particles });
   applyQuality(gov.settings);
   if (SYM) {
     onProgress(0.6, 'Bębny');
@@ -290,6 +303,8 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     project,
     /** Walka mnożników (oś czasu GSAP); wynik (zwycięzca, mnożniki) wyłącznie z ev = zdarzenie z serwera. */
     battle: (ev, opts) => battleTL({ F, B, act, project, trackers, hemi, reels, container, reduced, render: () => { if (!ticking) render(); } }, ev, opts),
+    /** Wielka wygrana (oś czasu GSAP): kwota i próg wyłącznie z ev = zdarzenie 'result' z serwera. */
+    bigwin: (ev, opts) => bigwinTL({ F, act, fx, reels, hemi, container, reduced, side: WHO[cur], gridCenter, render: () => { if (!ticking) render(); } }, ev, opts),
     get side() { return cur; },
     /** Do testów i pomiarów. */
     stats() {
@@ -297,17 +312,18 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
       return { fps: Math.round(fps.value), minFps: fps.min === Infinity ? null : Math.round(fps.min), quality: LEVELS[gov.level].id, pixelRatio: renderer.getPixelRatio(), calls: i.calls, triangles: i.triangles,
         fighters: { D: F.D.fighter.kind, C: F.C.fighter.kind }, clips: { D: F.D.fighter.clip, C: F.C.fighter.clip }, ticking };
     },
-    _debug: { THREE, scene, camera, renderer, F, gov, town, lay, B },
+    _debug: { THREE, scene, camera, renderer, F, gov, town, lay, B, fx },
     dispose() {
       disposed = true; schedule();
       timers.forEach(clearTimeout);
-      gsap.killTweensOf([F.D, F.C, F.D.b, F.C.b, B]);
+      gsap.killTweensOf([F.D, F.C, F.D.b, F.C.b, B, fx.state, hemi]);
       trackers.clear();
       io.disconnect(); ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       container.removeEventListener('pointermove', onPointer);
       F.D.fighter.dispose(); F.C.fighter.dispose();
       reels?.dispose();
+      fx?.dispose();
       scene.traverse((o) => {
         if (o.geometry) o.geometry.dispose();
         const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];

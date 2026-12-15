@@ -255,7 +255,7 @@
       if (e.type === 'keydown') { if (e.code !== 'Space' || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return; e.preventDefault(); }
       player.skip();
     };
-    $('.nv-gridwrap', view).addEventListener('pointerdown', onSkip);
+    arena.addEventListener('pointerdown', onSkip);   // cała arena: bębny, scena, ekran wielkiej wygranej
     document.addEventListener('keydown', onSkip);
     onLeave(() => document.removeEventListener('keydown', onSkip));
     /** Wstrząs „kamery”: cała arena (scena + bębny razem). Bez wstrząsów przy prefers-reduced-motion. */
@@ -301,6 +301,8 @@
         onBoard: () => battleToBoard(ev),
       }),
       lineWins: (ev) => winsTL(ev),
+      // koniec rundy: wielka wygrana (próg ≥ 15×) albo krótka zwykła wygrana; kwota i próg z serwera (ev z sekwencera)
+      result: (ev, ctx) => s3d.bigwin(ev, { sound: (n, v) => Sound.play(n, v), shake, seeking: ctx.seeking, fmt }),
       scatter: (ev) => {
         const tl = seq.gsap.timeline();
         tl.add(gl.dimTL(new Set(ev.cells)), 0);
@@ -330,7 +332,11 @@
       const counter = { v: 0 };
       const setCnt = () => { const b = $('.nv-cnt', winEl); if (b) b.textContent = `${fmt(Math.floor(counter.v))} ŻK`; };
       tl.add(gl.dimTL(new Set(ev.wins.flatMap((w) => w.cells))), 0);
-      tl.call(() => { Sound.play(ev.x >= 5 ? 'win' : 'gem', 4); winEl.innerHTML = '<span class="zl-wsum">Wygrana: <b class="nv-cnt">0 ŻK</b></span>'; }, null, 0);
+      const quiet = !!ev.quiet;   // wygrana ≤ stawka: linie widać, ale bez dźwięków i podskoków („wygrana”, która jest stratą)
+      tl.call(() => {
+        if (!quiet) Sound.play(ev.x >= 5 ? 'win' : 'gem', 4);
+        winEl.innerHTML = quiet ? '<span class="dim">Zwrot: <b class="nv-cnt">0 ŻK</b></span>' : '<span class="zl-wsum">Wygrana: <b class="nv-cnt">0 ŻK</b></span>';
+      }, null, 0);
       const n = ev.wins.length, step = Math.max(0.3, Math.min(0.8, 3.2 / n)), hold = Math.min(0.35, step);
       const done = new Set(), punched = new Set(), groups = [];
       let t = 0.15, acc = 0;
@@ -353,9 +359,9 @@
               punched.add(r);
               tl.add(gl.cardPulse(r), at);
               const h = heroes[r];
-              if (h && h.mult > 1) tl.call(() => { s3d?.act(SIDE_OF[h.who], 'punch'); gl.sparks(c); Sound.play('punch', h.mult); }, null, at);
+              if (h && h.mult > 1 && !quiet) tl.call(() => { s3d?.act(SIDE_OF[h.who], 'punch'); gl.sparks(c); Sound.play('punch', h.mult); }, null, at);
             }
-          } else if (!done.has(c)) { done.add(c); gl.symbolWin(tl, c, grid[c], at); }
+          } else if (!done.has(c) && !quiet) { done.add(c); gl.symbolWin(tl, c, grid[c], at); }
           else tl.to(gl.cell[c], { s: 1.12, duration: 0.12, yoyo: true, repeat: 1, ease: 'power1.out' }, at);
         });
         // kwota linii: przy ostatnim symbolu linii, potem leci do licznika
@@ -363,7 +369,7 @@
         const last = w.cells[w.cells.length - 1], x0 = ox + (Math.floor(last / 5) + 0.5) * cw, y0 = oy + ((last % 5) + 0.5) * ch;
         const el = document.createElement('div');
         el.className = 'nv-amt';
-        el.style.cssText = `left:${x0}px;top:${y0}px;color:${col}`;
+        el.style.cssText = `left:${x0}px;top:${y0}px;color:${quiet ? '#cfc6b8' : col}`;
         el.textContent = `+${fmt(amt)}`;
         wrap.appendChild(el);
         G2.set(el, { xPercent: -50, yPercent: -50, opacity: 0, scale: 0.3 });
@@ -377,7 +383,8 @@
       tl.to(groups, { opacity: 0.85, duration: 0.25 }, t + hold + 0.5);
       tl.call(() => {
         $$('.nv-amt', view).forEach((e) => e.remove());
-        winEl.innerHTML = `<span class="zl-wsum">${n} ${n === 1 ? 'linia' : n < 5 ? 'linie' : 'linii'}: <b>${fmt(ev.amount)} ŻK</b></span>`;
+        const lines = `${n} ${n === 1 ? 'linia' : n < 5 ? 'linie' : 'linii'}`;
+        winEl.innerHTML = quiet ? `<span class="dim">${lines} – zwrot: <b>${fmt(ev.amount)} ŻK</b></span>` : `<span class="zl-wsum">${lines}: <b>${fmt(ev.amount)} ŻK</b></span>`;
       }, null, t + hold + 0.75);
       return tl.to({}, { duration: 0.35 });
     }
@@ -558,18 +565,30 @@
 
     /** Koniec rundy: saldo, napis, ostatnie wyniki. r: bet, cost, buy, payout, capped, user, hadFree. */
     async function finish(r) {
-      setUser(r.user);
       const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 100× stawki)
-      const title = bigTitle(paidX);
+      const ev = seq ? seq.events.resultEvent(r) : null;
+      // WebGL: wielka wygrana / zwykła wygrana w scenie. Próg 'none' (wypłata ≤ koszt) – bez świętowania, tylko cicha kwota.
+      if (ev && gl && player && s3d?.bigwin && ev.tier !== 'none') {
+        player.setTurbo(fast.checked);
+        await player.play([ev]);
+        if (!alive) return r;
+        setUser(r.user);
+        winEl.innerHTML = `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>`;
+        G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, true);
+        return r;
+      }
+      setUser(r.user);
+      const title = ev ? (['none', 'small'].includes(ev.tier) ? '' : seq.events.TIERS.find((x) => x.id === ev.tier).name) : bigTitle(paidX);
       if (r.payout > r.cost) s3d?.react(title ? 'bigwin' : 'win');
       if (title) {
         Sound.play('bigwin');
         overlay(`<div class="zl-ov-t">${title}</div><div class="zl-ov-amt">${coin()}${fmt(r.payout)} ŻK</div><small>${String(Math.round(paidX * 100) / 100).replace('.', ',')}× ${r.buy ? 'ceny bonusu' : 'stawki'}${r.capped ? ' – maksymalna wygrana!' : ''}</small>`, 'big');
         await wait(2600); hideOver();
-      } else if (r.payout > 0) {
-        G.resultPop(stage, { mult: r.payout / r.cost, payout: r.payout, kind: r.payout >= r.cost ? 'win' : 'push' });
-      } else if (!r.hadFree) Sound.play('lose');
-      winEl.innerHTML = r.payout > 0 ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>` : `<span class="dim">Bez wygranej</span>`;
+      } else if (r.payout > r.cost) {
+        G.resultPop(stage, { mult: r.payout / r.cost, payout: r.payout, kind: 'win' });
+      } else if (!r.hadFree && !r.payout) Sound.play('lose');
+      winEl.innerHTML = r.payout > r.cost ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>`
+        : r.payout > 0 ? `<span class="dim">Zwrot: <b>${fmt(r.payout)} ŻK</b></span>` : `<span class="dim">Bez wygranej</span>`;
       G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, r.payout > r.cost);
       return r;
     }

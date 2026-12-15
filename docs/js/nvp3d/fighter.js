@@ -7,8 +7,10 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { mergeGeometries } from '../../vendor/three/addons/BufferGeometryUtils.js';
 
-export const CLIPS = ['idle', 'taunt', 'punch', 'hit', 'dodge', 'ko', 'victory', 'cheer'];
-const LOOP = new Set(['idle']);
+export const CLIPS = ['idle', 'taunt', 'punch', 'hit', 'dodge', 'ko', 'victory', 'cheer', 'dance', 'despair'];
+/** Gdy model .glb nie ma klipu – zastępczy (taniec → radość, rozpacz → zwykłe stanie). */
+const FALLBACK = { dance: 'cheer', despair: 'idle' };
+const LOOP = new Set(['idle', 'dance', 'despair']);   // klipy w pętli – grają, dopóki nie przyjdzie następny
 
 // ───────── wygląd zawodników ─────────
 export const LOOKS = {
@@ -195,6 +197,19 @@ const CLIP_FN = {
   victory: { dur: 1.9, fn: keyed(1.9, [[0, {}], [0.25, { y: -0.05, lk: 0.55, rk: 0.55, llx: 0.28, rlx: 0.28, sp: 0.22, laz: 0.5, raz: 0.5 }],
     [0.45, { y: 0.26, laz: 2.6, raz: 2.6, le: 0.15, re: 0.15, sp: -0.15, hx: -0.28, lk: 0.2, rk: 0.4 }], [0.68, { y: 0, laz: 2.7, raz: 2.7, le: 0.2, re: 0.2, sp: -0.1, hx: -0.2 }],
     [0.95, { laz: 2.5, raz: 2.75, le: 0.3, re: 1.2, sp: -0.08, hx: -0.15 }], [1.2, { laz: 2.6, raz: 2.7, le: 0.2, re: 0.2, sp: -0.1, hx: -0.2 }], [1.5, { laz: 2.6, raz: 2.6, le: 0.3, re: 0.3, hx: -0.15 }], [1.9, {}]]) },
+  // taniec (wielka wygrana, mój zawodnik): podskoki w rytm, biodra na boki, ręce na zmianę w górę
+  dance: { dur: 1.6, fn: (t) => {
+    const base = idle(t), b = Math.sin((t / 0.8) * Math.PI * 2), s = Math.sin((t / 1.6) * Math.PI * 2), hop = Math.abs(Math.sin((t / 0.4) * Math.PI));
+    return { ...base, y: 0.045 * hop, side: 0.11 * s, turn: 0.28 * s, sp: -0.06, spz: -0.1 * s, hx: -0.14, hz: -0.16 * s,
+      laz: 2.25 + 0.45 * b, raz: 2.25 - 0.45 * b, lax: 0.25, rax: 0.25, le: 0.9 + 0.7 * b, re: 0.9 - 0.7 * b,
+      lk: 0.32 * (1 - hop), rk: 0.32 * (1 - hop), llx: 0.12 * (1 - hop), rlx: 0.12 * (1 - hop), llz: 0.08, rlz: 0.08 };
+  } },
+  // rozpacz (wielka wygrana przeciwnika): ręce na głowie, kręci głową, zgarbiony
+  despair: { dur: 2, fn: (t) => {
+    const base = idle(t), sh = Math.sin((t / 0.67) * Math.PI * 2), s = Math.sin((t / 2) * Math.PI * 2);
+    return { ...base, y: -0.015, sp: 0.2, side: 0.03 * s, hx: 0.22, hy: 0.32 * sh, hz: 0.05 * sh,
+      lax: 2.45, rax: 2.45, laz: 0.55, raz: 0.55, le: 1.95, re: 1.95, lk: 0.16, rk: 0.16, llx: 0.06, rlx: 0.06 };
+  } },
   cheer: { dur: 2.4, fn: (t) => {
     const k = sm(clamp01(t / 0.25)) * sm(clamp01((2.4 - t) / 0.35)), base = idle(t);
     const hop = Math.abs(Math.sin(t * Math.PI / 0.4));
@@ -280,6 +295,7 @@ export async function gltfFighter(who, url, onProgress) {
     kind: 'glb', object, who,
     has: (n) => !!actions[n],
     play(name, { fade = 0.18, then = 'idle', hold = false } = {}) {
+      if (!actions[name] && actions[FALLBACK[name]]) name = FALLBACK[name];
       const a = actions[name] || actions.idle, n = actions[name] ? name : 'idle';
       const loop = LOOP.has(n);
       a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); a.clampWhenFinished = !loop;

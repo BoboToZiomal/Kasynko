@@ -65,7 +65,7 @@ function battleOf(sp) {
 }
 
 /** Zdarzenia jednego spinu (bazowego albo darmowego). keep = bębny żuli, które zostają (Chybice w bonusie). */
-function spinEvents(sp, { bet, free = null, keep = [] }) {
+function spinEvents(sp, { bet, free = null, keep = [], quiet = false }) {
   const ev = [];
   const heroes = heroList(sp);
   ev.push({ type: 'spinStart', free });
@@ -74,7 +74,8 @@ function spinEvents(sp, { bet, free = null, keep = [] }) {
   if (fresh.length) ev.push({ type: 'wilds', list: fresh });
   const battle = battleOf(sp);
   if (battle) ev.push({ type: 'battle', ...battle });
-  if (sp.wins && sp.wins.length) ev.push({ type: 'lineWins', wins: sp.wins, x: Number(sp.x), bet, amount: Math.floor(bet * Number(sp.x)) });
+  // quiet: wygrana z linii nie przekracza kosztu spinu (w rzeczywistości strata albo zwrot) – linie bez świętowania
+  if (sp.wins && sp.wins.length) ev.push({ type: 'lineWins', wins: sp.wins, x: Number(sp.x), bet, amount: Math.floor(bet * Number(sp.x)), quiet });
   return ev;
 }
 
@@ -82,7 +83,7 @@ function spinEvents(sp, { bet, free = null, keep = [] }) {
 export function fromBase(r) {
   const ev = [];
   if (r.base) {
-    ev.push(...spinEvents(r.base, { bet: r.bet }));
+    ev.push(...spinEvents(r.base, { bet: r.bet, quiet: !r.pending && !(Number(r.payout || 0) > Number(r.cost || r.bet)) }));
     const sc = Number(r.base.sc || 0);
     if (Number(r.scatterX) > 0) {
       ev.push({ type: 'scatter', count: sc, x: Number(r.scatterX), bet: r.bet, amount: Math.floor(r.bet * Number(r.scatterX)),

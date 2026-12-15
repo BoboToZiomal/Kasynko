@@ -20,6 +20,7 @@ export class Player {
     this.onPhase = onPhase;
     this.master = null;
     this.labels = [];
+    this.seeking = false;
   }
   setTurbo(on) { this.turbo = !!on; if (this.master) this.master.timeScale(this.turbo ? TURBO : 1); }
   /** Buduje oś czasu spinu z listy zdarzeń. Zwraca master (jeszcze wstrzymany). */
@@ -32,8 +33,17 @@ export class Player {
       master.addLabel(label);
       this.labels.push({ label, type: ev.type, time: master.duration() });
       master.call(() => this.onPhase?.(ev, i));
-      const sub = h ? h(ev, { turbo: this.turbo, reduced: this.reduced, index: i, events }) : null;
-      if (sub) master.add(sub);
+      const sub = h ? h(ev, { turbo: this.turbo, reduced: this.reduced, index: i, events, seeking: () => this.seeking }) : null;
+      if (sub) {
+        const at = master.duration();
+        master.add(sub, at);
+        // etykiety „stop…” w środku fazy (np. końcowa kwota wielkiej wygranej) – dodatkowe miejsca, w których ląduje pominięcie
+        Object.entries(sub.labels || {}).filter(([n]) => n.startsWith('stop')).sort((a, b) => a[1] - b[1]).forEach(([n, lt]) => {
+          const l = `${label}:${n}`;
+          master.addLabel(l, at + lt);
+          this.labels.push({ label: l, type: ev.type, time: at + lt });
+        });
+      }
     });
     master.addLabel('end');
     master.timeScale(this.turbo ? TURBO : 1);
@@ -61,10 +71,13 @@ export class Player {
   skip(all = false) {
     const m = this.master;
     if (!m) return;
-    if (all) { m.progress(1); return; }
+    if (all) { this.seeking = true; try { m.progress(1); } finally { this.seeking = false; } return; }
     const t = m.time();
     const next = this.labels.map((l) => m.labels[l.label]).find((lt) => lt > t + 1e-6);
-    m.seek(next ?? m.duration(), false);   // false = wywołaj po drodze .call() – stan końcowy fazy jest kompletny
+    // false = wywołaj po drodze .call() – stan końcowy fazy jest kompletny; seeking = true mówi prezenterowi,
+    // żeby nie odpalał po drodze jednorazowych efektów (dźwięki, wybuchy), tylko ustawiał stan
+    this.seeking = true;
+    try { m.seek(next ?? m.duration(), false); } finally { this.seeking = false; }
   }
   /** Przerwanie (np. wyjście z gry): oś czasu znika, a obietnica play() się kończy – kod czekający na nią nie wisi. */
   stop() { const res = this._res; this._res = null; if (this.master) { this.master.kill(); this.master = null; } res?.(); }

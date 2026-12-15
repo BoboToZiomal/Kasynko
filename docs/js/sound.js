@@ -172,6 +172,23 @@ const Sound = (() => {
     },
     coins: () => [0, 0.05, 0.11, 0.16, 0.23, 0.3].forEach((d, i) => tone(2400 + (i % 3) * 300, 0.06, { type: 'triangle', vol: 0.08, delay: d, attack: 0.002 })),
     error: () => tone(190, 0.16, { type: 'square', vol: 0.05, filter: 700 }),
+    // wielka wygrana: fanfara przy wejściu na próg (0 duża … 4 max) – każdy próg wyżej, dłużej i bogaciej
+    bigTier: (lvl = 0) => {
+      const root = [392, 440, 494, 523, 587][Math.min(4, lvl)], ch = [1, 1.26, 1.5, 2];
+      const n = 3 + Math.min(4, lvl);
+      for (let i = 0; i < n; i++) tone(root * ch[i % 4] * (i >= 4 ? 2 : 1), 0.2 + lvl * 0.03, { type: 'triangle', vol: 0.13, delay: i * 0.075 });
+      [1, 1.26, 1.5].forEach((m) => tone(root * m / 2, 0.75 + lvl * 0.15, { type: 'sawtooth', vol: 0.035 + lvl * 0.008, filter: 1600 + lvl * 500, attack: 0.03, delay: n * 0.075 }));
+      if (lvl >= 2) hiss(0.5, { freq: 7000, q: 0.5, vol: 0.05 + lvl * 0.01, delay: n * 0.075 });
+      if (lvl >= 3) tone(55 * (1 + lvl / 8), 0.6, { type: 'sine', vol: 0.25, slide: 40 });
+    },
+    // wielka wygrana: końcowa kwota – akord + brzęk monet
+    bigEnd: (lvl = 0) => {
+      const root = [523, 587, 659, 698, 784][Math.min(4, lvl)];
+      [1, 1.26, 1.5, 2].forEach((m, i) => tone(root * m, 0.9 + lvl * 0.2, { type: 'triangle', vol: 0.12, delay: i * 0.04, attack: 0.01 }));
+      [0, 0.06, 0.13, 0.19, 0.27, 0.34, 0.42].forEach((d, i) => tone(2300 + (i % 4) * 350, 0.07, { type: 'triangle', vol: 0.07, delay: 0.15 + d, attack: 0.002 }));
+    },
+    // moneta odbija się od dołu ekranu (cichy brzęk)
+    clink: (v = 1) => tone(2600 + Math.random() * 1400, 0.05, { type: 'triangle', vol: 0.025 + 0.03 * v, attack: 0.002 }),
   };
 
   let lastTick = 0;
@@ -180,7 +197,7 @@ const Sound = (() => {
       if (!enabled || !S[name]) return;
       const a = ac();
       if (!a) return;
-      if (name === 'tick' || name === 'fret' || name === 'peg') { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; }
+      if (name === 'tick' || name === 'fret' || name === 'peg' || name === 'clink') { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; }
       try { S[name](...args); } catch { /* dźwięk nie jest krytyczny */ }
     },
     /** Dźwięk z opóźnieniem w ms (np. do animacji rozdawania kart). */
