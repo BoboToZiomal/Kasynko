@@ -111,13 +111,14 @@ async function buildAtlas(SYM) {
 }
 const uvOf = (slot) => [(slot % COLS) / COLS, 1 - (Math.floor(slot / COLS) + 1) / ROWS, 1 / COLS, 1 / ROWS];
 
+const FADE = { value: 1 };                                 // wspólna przezroczystość bębnów (przygaszenie na czas walki)
 function atlasMaterial(map, additive = false) {
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: map } },
+    uniforms: { map: { value: map }, uFade: FADE },
     vertexShader: `attribute vec4 aUv; attribute vec4 aTint; varying vec2 vUv; varying vec4 vTint;
       void main() { vUv = aUv.xy + uv * aUv.zw; vTint = aTint; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying vec4 vTint;
-      void main() { vec4 c = texture2D(map, vUv); gl_FragColor = vec4(c.rgb * vTint.rgb, c.a * vTint.a); if (gl_FragColor.a < 0.004) discard; }`,
+    fragmentShader: `uniform sampler2D map; uniform float uFade; varying vec2 vUv; varying vec4 vTint;
+      void main() { vec4 c = texture2D(map, vUv); gl_FragColor = vec4(c.rgb * vTint.rgb, c.a * vTint.a * uFade); if (gl_FragColor.a < 0.004) discard; }`,
     transparent: true, depthTest: false, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
 }
@@ -198,7 +199,7 @@ export async function createReels({ renderer, SYM, reduced = false }) {
     g.fillStyle = v; g.fillRect(0, 0, 256, 256);
   }
   const bgT = new THREE.CanvasTexture(bgC); bgT.colorSpace = THREE.SRGBColorSpace;
-  const bg = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: bgT, depthTest: false, depthWrite: false, toneMapped: false }));
+  const bg = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: bgT, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
   bg.renderOrder = 0; scene.add(bg);
   // poświata napięcia na bębnie
   const glowT = TX.glow([[0, 'rgba(255,255,255,.9)'], [0.6, 'rgba(255,255,255,.25)'], [1, 'rgba(255,255,255,0)']]);
@@ -275,8 +276,10 @@ export async function createReels({ renderer, SYM, reduced = false }) {
   }
 
   /** Rysowanie jednej klatki (wołane przez scenę przed renderem bębnów). */
+  const view = { fade: 1 };                                // 1 = bębny normalnie, ~0 = przez planszę widać scenę (walka)
   function update(dt) {
     stepParts(dt);
+    FADE.value = view.fade; bg.material.opacity = view.fade;
     sym.begin(); deco.begin(); fx.begin(); fxAdd.begin();
     reels.forEach((R, r) => {
       R.speed = dt > 0 ? Math.abs(R.p - R.prevP) / dt : 0; R.prevP = R.p;
@@ -315,7 +318,7 @@ export async function createReels({ renderer, SYM, reduced = false }) {
       const pw = Math.min(cw * 1.4, (gh * 0.62) / PORTRAIT) * cd.sx, ph = pw * PORTRAIT;
       cd.pm.position.set((r + 0.5) * cw, -(gh * 0.53) - cd.y + (gh * (1 - cd.sy)) * 0.4, 0);
       cd.pm.scale.set(pw, ph * cd.sy, 1);
-      cd.bgm.material.opacity = cd.a; cd.pm.material.opacity = cd.a;
+      cd.bgm.material.opacity = cd.a * view.fade; cd.pm.material.opacity = cd.a * view.fade;
     });
   }
   function layout(w, h) {
@@ -420,7 +423,7 @@ export async function createReels({ renderer, SYM, reduced = false }) {
   function cardPulse(r) { const cd = cards[r]; if (!cd.g.visible) return gsap.timeline(); return gsap.timeline().to(cd, { sx: 1.08, sy: 1.04, duration: 0.12 }).to(cd, { sx: 1, sy: 1, duration: 0.4, ease: 'elastic.out(1,0.4)' }); }
 
   return {
-    scene, cam, update, layout, setGrid, showCard, cards, cell, spinTL, wildsTL, symbolWin, dimTL, cardPulse, sparks,
+    scene, cam, update, layout, setGrid, showCard, cards, cell, spinTL, wildsTL, symbolWin, dimTL, cardPulse, sparks, view,
     get busy() { return parts.length > 0; },
     /** Stan do testów: symbole widoczne w oknie (5 × 5) i czy bębny stoją. */
     visible() {

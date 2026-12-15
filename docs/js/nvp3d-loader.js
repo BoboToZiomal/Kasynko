@@ -5,7 +5,7 @@
 'use strict';
 
 const NvP3D = (() => {
-  const VER = '111';                              // zwiększaj razem z ?v= w index.html
+  const VER = '112';                              // zwiększaj razem z ?v= w index.html
   let seq = null, dbg = null;
   const url = (f) => new URL(`js/nvp3d/${f}?v=${VER}`, document.baseURI).href;
   const once = (get, set, f) => get() || set(import(url(f)).catch((e) => { set(null); throw e; }));

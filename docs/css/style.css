@@ -2733,3 +2733,24 @@ html { background: var(--bg); }
 .nv-amt { position: absolute; left: 0; top: 0; z-index: 7; pointer-events: none; white-space: nowrap; font-family: Anton, Impact, sans-serif; font-size: clamp(15px, 3vw, 24px); line-height: 1;
   padding: 4px 9px; border-radius: 9px; background: rgba(14,9,6,.88); box-shadow: 0 0 0 2px currentColor, 0 4px 14px rgba(0,0,0,.6); }
 @media (prefers-reduced-motion: reduce) { .glreels .nv-heroreel.land .nv-hr-badge { animation-duration: .2s; } }
+
+/* Drezdenko kontra Chybice – BITKA w scenie 3D (etap 3): plansza przygasa, nad postaciami mnożniki, komiksowe napisy */
+.nv-arena .nv-board, .s3d .nv-name { transition: opacity .35s ease; }
+.nv-arena.fight-on .nv-board { opacity: .1; }
+.nv-arena.fight-on .nv-name { opacity: 0; }
+.nv-fight { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
+.nv-flab { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; margin: 0; translate: -50% -100%; will-change: transform; }
+.nv-fname { font-family: Anton, Impact, sans-serif; font-size: clamp(13px, 1.6vw, 17px); color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.8); }
+.nv-flab.drezdenko .nv-fname { color: #9be27a; } .nv-flab.chybice .nv-fname { color: #ffb23d; }
+.nv-fchips { display: flex; gap: 6px; }
+.nv-fchip { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: clamp(20px, 3vw, 32px); line-height: 1; padding: 4px 10px; border-radius: 10px; background: #ffd23d; color: #1a0a10;
+  box-shadow: 0 0 0 3px #1a0a10, 0 6px 16px rgba(0,0,0,.55); }
+.nv-flab.champ .nv-fchip { background: linear-gradient(180deg, #fff3a0, #ffc21d); box-shadow: 0 0 0 3px #1a0a10, 0 0 26px rgba(255,210,61,.9); font-size: clamp(26px, 4vw, 44px); }
+.nv-fword { position: absolute; left: 0; top: 0; translate: -50% -50%; white-space: nowrap; font-family: Anton, Impact, sans-serif; line-height: 1; letter-spacing: 1px;
+  color: #ffd23d; -webkit-text-stroke: 3px #1a0a10; paint-order: stroke fill; text-shadow: 4px 5px 0 #1a0a10; }
+.nv-fword.go { font-size: clamp(40px, 7vw, 72px); color: #ff5a3d; }
+.nv-fword.pow { font-size: clamp(26px, 4vw, 42px); color: #fff3b0; }
+.nv-fword.miss { font-size: clamp(20px, 2.6vw, 28px); color: #9be7ff; -webkit-text-stroke-width: 2px; text-shadow: 3px 3px 0 #1a0a10; }
+.nv-fword.ko { font-size: clamp(64px, 12vw, 130px); color: #ff3a2a; -webkit-text-stroke-width: 5px; text-shadow: 6px 8px 0 #1a0a10, 0 0 40px rgba(255,80,40,.6); }
+.nv-fstar { position: absolute; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; background: #fff3b0;
+  clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); filter: drop-shadow(0 0 4px #ffb23d); }

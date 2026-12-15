@@ -294,6 +294,12 @@
         }));
         return tl;
       },
+      // BITKA: walka w scenie 3D; zwycięzca i mnożniki wyłącznie z odpowiedzi serwera (ev z sekwencera)
+      battle: (ev, ctx) => s3d.battle(ev, {
+        turbo: ctx.turbo, mine: SIDE_OF[ev.winner] === curSide,
+        sound: (n, v) => Sound.play(n, v),
+        onBoard: () => battleToBoard(ev),
+      }),
       lineWins: (ev) => winsTL(ev),
       scatter: (ev) => {
         const tl = seq.gsap.timeline();
@@ -303,6 +309,17 @@
         return tl.to({}, { duration: 1 });
       },
     };
+    /** Wynik walki na planszy (jak w wersji 2D): bęben zwycięzcy ma mnożnik walki, pozostałe bębny żuli ×1. */
+    function battleToBoard(ev) {
+      for (const f of ev.fighters) {
+        const el = heroEl(f.reel), badge = el && $('.nv-hr-badge', el), champ = f.reel === ev.reel;
+        if (heroes[f.reel]) heroes[f.reel].mult = champ ? ev.total : 1;
+        if (!badge) continue;
+        $('b', badge).textContent = champ ? ev.total : 1;
+        badge.classList.toggle('zero', !champ);
+        if (champ) { el.classList.add('champ'); badge.classList.remove('pump'); void badge.offsetWidth; badge.classList.add('pump'); gl?.cardPulse(f.reel).play(); }
+      }
+    }
     /** Wygrane linie: świecąca linia rysuje się po kolei, symbole podskakują (każdy po swojemu), reszta przygasa,
         kwota linii wyskakuje przy ostatnim symbolu i leci do licznika. Licznik kończy DOKŁADNIE na kwocie z serwera. */
     function winsTL(ev) {
@@ -373,7 +390,10 @@
       else await spinReels(sp.grid, heroesOf(sp));
       if (!alive) return useGl;
       afterReels?.();
-      if (sp.battle) await fight(sp);
+      if (sp.battle) {
+        if (useGl && s3d.battle) await player.play(evs.filter((e) => e.type === 'battle'));
+        else await fight(sp);
+      }
       if (!alive) return useGl;
       if (useGl) { const post = evs.filter((e) => POST.has(e.type)); if (post.length) await player.play(post); }
       else await showWins(sp, bet);
