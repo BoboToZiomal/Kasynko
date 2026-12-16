@@ -192,4 +192,10 @@ export function win({ payout, bet, cost, el = null, capped = false, maxX = 0, bi
 }
 
 /** Stan do testów (?debug / demo): liczniki cząsteczek, FPS, jakość. */
+/** Przygotowanie nakładki w wolnej chwili (gra właśnie się otworzyła): płótno i shadery gotowe przed pierwszym efektem. */
+export function warm() {
+  if (off()) return;
+  const run = () => { if (!off()) ov()?.warm(); };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1500 }); else setTimeout(run, 400);
+}
 export function stats() { return peekOverlay()?.stats() || null; }

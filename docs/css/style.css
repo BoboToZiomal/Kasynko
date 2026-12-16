@@ -2941,5 +2941,5 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 @keyframes pickGlint { 0% { filter: brightness(1.9) saturate(1.2); } 100% { filter: none; } }
 .pick-x { position: fixed; z-index: 90; pointer-events: none; visibility: hidden; white-space: nowrap; font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums;
   color: #ff8aa0; text-shadow: 0 1px 0 #4a0614, 0 0 12px rgba(255,90,122,.6); }
-.pick-x.tower { color: #ffd23d; text-shadow: 0 1px 0 #6b3a00, 0 0 12px rgba(255,190,60,.55); }
+.pick-x.gold { color: #ffd23d; text-shadow: 0 1px 0 #6b3a00, 0 0 12px rgba(255,190,60,.55); }
 .tower-devil { transform-origin: 50% 80%; }

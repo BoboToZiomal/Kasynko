@@ -17,6 +17,7 @@ const BIG = () => LOADER()?.BIG || 15;
  * Zwraca { roll(r, ctx) → Promise (po wylądowaniu – wtedy gra pokazuje saldo i historię), celebrate(r, ctx), reset() }.
  */
 export function createDice({ stage, rail, marker, val, read }) {
+  LOADER()?.load?.()?.then((m) => m?.warm?.()).catch(() => {});   // nakładka gotowa przed pierwszym efektem
   marker.classList.add('fxd');                       // ruch prowadzi GSAP, nie przejście CSS
   const trail = document.createElement('div');
   trail.className = 'dice-trail';

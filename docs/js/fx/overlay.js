@@ -83,6 +83,20 @@ export function overlay(opts = {}) {
     /** Natychmiastowe sprzątnięcie wszystkich efektów (np. wyjście z gry). */
     clear() { fx.clear(); fx.state.pile = false; holdUntil = 0; stop(); },
     get running() { return ticking; },
+    /** Kompiluje shadery z góry (w wolnej chwili po wejściu do gry), żeby pierwszy efekt nie przycinał. */
+    warm() {
+      try {
+        renderer.compile(fx.scene, fx.cam);
+        // tekstury (dym, iskry, monety) też na kartę graficzną od razu – inaczej pierwszy wybuch czeka na ich wgranie
+        fx.scene.traverse((o) => {
+          for (const m of [].concat(o.material || [])) {
+            for (const t of [m.map, m.matcap, ...Object.values(m.uniforms || {}).map((u) => u?.value)]) if (t?.isTexture) renderer.initTexture(t);
+          }
+        });
+        // jedna pusta klatka z widocznym płótnem: przeglądarka zakłada warstwę kompozycji teraz, nie przy pierwszym efekcie
+        if (!ticking) { canvas.hidden = false; renderer.render(fx.scene, fx.cam); requestAnimationFrame(() => requestAnimationFrame(() => { if (!ticking) { renderer.clear(); canvas.hidden = true; } })); }
+      } catch { /* tylko optymalizacja */ }
+    },
     stats() { return { ...fx.stats(), running: ticking, fps: Math.round(fps.value), minFps: fps.min === Infinity ? null : Math.round(fps.min), quality: LEVELS[gov.level].id, pixelRatio: renderer.getPixelRatio() }; },
   };
   return inst;

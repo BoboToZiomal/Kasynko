@@ -15,6 +15,7 @@ const xTxt = (m) => String((Math.round(Number(m) * 100) / 100).toFixed(2)).repla
  * { stage, board (siatka pól), kind: 'mines' | 'tower', pill (element z mnożnikiem / wypłatą – podskakuje), devil (Wieża) }.
  */
 export function createPicks({ stage, board, kind, pill = null, devil = null }) {
+  LOADER()?.load?.()?.then((m) => m?.warm?.()).catch(() => {});   // nakładka gotowa przed pierwszym efektem
   board.classList.add('fxp');                       // animację odsłaniania prowadzi GSAP, nie CSS
   const color = kind === 'mines' ? '#ff5a7a' : '#ffd23d';
   const f = () => (LOADER()?.fast(`dk.${kind}.fast`) ? 0.4 : 1);
@@ -27,7 +28,7 @@ export function createPicks({ stage, board, kind, pill = null, devil = null }) {
     if (!tag) { tag = document.createElement('div'); tag.className = 'pick-x'; document.body.appendChild(tag); }
     const [x, y] = center(el);
     tag.textContent = xTxt(mult);
-    tag.classList.toggle('tower', kind === 'tower');
+    tag.classList.toggle('gold', kind === 'tower');   // nie „tower” – ta klasa to plansza wieży w CSS
     gsap.killTweensOf(tag);
     gsap.timeline()
       .fromTo(tag, { left: x, top: y - el.offsetHeight * 0.35, xPercent: -50, yPercent: -50, autoAlpha: 0, scale: 0.6 },
@@ -101,5 +102,5 @@ export function createPicks({ stage, board, kind, pill = null, devil = null }) {
     });
   }
 
-  return { reveal, boom, cascade, collect, reset() { if (tag) gsap.set(tag, { autoAlpha: 0 }); } };
+  return { reveal, boom, cascade, collect, reset() { if (tag) { gsap.killTweensOf(tag); tag.remove(); tag = null; } } };   // wyjście z gry: etykieta znika ze strony
 }
