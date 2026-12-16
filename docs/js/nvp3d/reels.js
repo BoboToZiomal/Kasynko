@@ -39,6 +39,9 @@ async function drawSvg(g, svg, x, y, size, { drop = [] } = {}) {
     t.remove(); return o;
   });
   drop.forEach((sel) => root.querySelectorAll(sel).forEach((n) => n.remove()));
+  // jawny rozmiar: bez width/height Safari (iPhone) bierze dla obrazka SVG domyślne 300×150 i drawImage spłaszcza symbol w poziomie
+  const px = String(Math.max(1, Math.round(size)));
+  root.setAttribute('width', px); root.setAttribute('height', px);
   const img = await svgImage(new XMLSerializer().serializeToString(root));
   g.drawImage(img, x, y, size, size);
   const k = size / 100;
