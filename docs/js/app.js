@@ -533,7 +533,7 @@ const App = (() => {
         ${codeForm('w-code')}
         <p class="muted" style="font-size:14px;margin:12px 0 0">${chipsInfo()}</p>`,
       onMount(modal, close) {
-        $$('[data-bonus]', modal).forEach((b) => (b.onclick = async () => { await claimBonus(b.dataset.bonus); close(); }));
+        $$('[data-bonus]', modal).forEach((b) => (b.onclick = async () => { await claimBonus(b.dataset.bonus, b); close(); }));
         window.Ads?.bindReward(modal, close);
         wireCodeForm(modal, 'w-code', close);
       },
@@ -614,10 +614,17 @@ const App = (() => {
     };
   }
 
-  async function claimBonus(kind = 'daily') {
+  /** Środek elementu w pikselach okna (zapamiętany przed zamknięciem okna / przerysowaniem karty). */
+  const ptOf = (el) => { const r = el?.getBoundingClientRect?.(); return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; };
+  /** Odebrana kwota: żetony lecą z przycisku do salda (wspólny silnik efektów). */
+  const giftCoins = (from, amount) => { if (typeof FX !== 'undefined' && amount > 0) FX.toBalance({ from, amount, n: 8 }); };
+
+  async function claimBonus(kind = 'daily', btn = null) {
+    const from = ptOf(btn);
     try {
       const r = await api('/bonus/' + kind, {});
       setUser(r.user);
+      giftCoins(from, r.amount);
       Sound.play('bonus');
       toast(`Odebrano ${BONUS_NAMES[kind].toLowerCase()}: ${fmt(r.amount)} ŻK`, 'ok');
       if (state.route === 'promotions') render();
@@ -660,8 +667,13 @@ const App = (() => {
 
   // ───────────────────────── saldo ─────────────────────────
   function setUser(user) {
-    const prev = state.user?.balance, prevAch = state.user?.ach?.n;
+    const prev = state.user?.balance, prevAch = state.user?.ach?.n, prevVip = state.user?.vip?.index;
     state.user = user;
+    // awans VIP (ten sam gracz, wyższy poziom) – po chwili, żeby nie zdradzić wyniku przed końcem animacji gry
+    if (user?.vip && prevVip != null && Number(user.vip.index) > Number(prevVip) && typeof FX !== 'undefined') {
+      const v = user.vip;
+      setTimeout(() => FX.vipUp(v), 2200);
+    }
     if (user?.ach && prevAch !== undefined && user.ach.n > prevAch && typeof Social !== "undefined") Social.achUnlocked();
     state.shownBalance = null;
     const from = balNow ?? prev;
@@ -1432,8 +1444,10 @@ const App = (() => {
     btn.onclick = async () => {
       btn.disabled = true;
       try {
+        const from = ptOf(btn);
         const r = await api('/rakeback', {});
         setUser(r.user);
+        giftCoins(from, r.amount);
         Sound.play('bonus');
         toast(`Rakeback: +${fmt(r.amount)} ŻK`, 'ok');
         rakebackCard(host, r.rakeback);
@@ -1479,7 +1493,7 @@ const App = (() => {
         ${vipTable()}
       </div>`;
     $$('[data-login]', view).forEach((b) => b.addEventListener('click', () => authModal('login')));
-    $$('[data-bonus]', view).forEach((b) => b.addEventListener('click', () => claimBonus(b.dataset.bonus)));
+    $$('[data-bonus]', view).forEach((b) => b.addEventListener('click', () => claimBonus(b.dataset.bonus, b)));
     rakebackCard($('#rb-card', view));
     wireCodeForm(view, 'p-code');
     window.Ads?.bindReward(view, () => { if (location.hash === '#/promotions') promotionsView(view); });

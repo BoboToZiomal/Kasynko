@@ -537,7 +537,7 @@
       if (!me) return;
       setTimeout(() => {
         if (!alive) return;
-        if (me.place === 1) G.resultPop(stage, { mult: t.mult, payout: t.prize, kind: 'win', note: 'Wygrałeś turniej!' });
+        if (me.place === 1) G.resultPop(stage, { mult: t.mult, payout: t.prize, bet: t.buyin ?? null, kind: 'win', note: 'Wygrałeś turniej!' });
         else G.resultPop(stage, { mult: 0, payout: 0, kind: 'lose', note: `${me.place}. miejsce` });
       }, 1800);
     }

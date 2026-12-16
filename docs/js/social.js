@@ -203,6 +203,7 @@ const Social = (() => {
   /** Konfetti (bez bibliotek) – krótka eksplozja z punktu. */
   function confetti(x, y, n = 70, colors = ['#f6c544', '#ff5a6e', '#00e701', '#5ab0ff', '#c86bff', '#fff']) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (typeof FX !== 'undefined') { if (!FX.enabled()) return; if (FX.reduced()) n = Math.round(n * 0.35); }   // ustawienie „Efekty” z profilu
     for (let i = 0; i < n; i++) {
       const c = document.createElement('i');
       c.className = 'confetti';
@@ -220,8 +221,11 @@ const Social = (() => {
   }
   async function claim(code, btn) {
     try {
+      const br = btn?.getBoundingClientRect?.();
       const r = await api('/achievements/claim', code ? { code } : {});
-      coinBurst(btn);
+      // żetony z przycisku do salda: wspólny silnik efektów, a gdy efekty wyłączone – nic (stare monetki tylko bez silnika)
+      if (typeof FX !== 'undefined') { if (br?.width) FX.toBalance({ from: { x: br.left + br.width / 2, y: br.top + br.height / 2 }, amount: r.amount, n: 8 }); }
+      else coinBurst(btn);
       Sound.play('coins');
       setTimeout(() => setUser(r.user), 700);
       toast(`Odebrano ${zkc(r.amount)} za ${r.claimed === 1 ? 'osiągnięcie' : `osiągnięcia (${r.claimed})`}`, 'ok');

@@ -38,6 +38,23 @@ FX.win({ payout: r.payout, bet: r.bet, el: stageEl });
 - `maxX`: maksymalny mnożnik gry.
 - `big: false`: bez ekranu wielkiej wygranej.
 
+Gry, które pokazują wynik przez wspólne `resultPop(host, { mult, payout, kind, bet })` (js/games.js),
+dostają to automatycznie, razem z żetonami lecącymi do salda. Opcje `resultPop`:
+
+- `bet`: stawka albo koszt (domyślnie `payout / mult`).
+- `fx: false`: gra ma własną oprawę wygranej (Drezdenko).
+
+Jeśli `kind` to `'win'`, a wypłata ≤ stawki, okienko zmienia się samo na „zwrot” (`push`): bez świętowania.
+
+## Interfejs (lekki moduł `hud.js`: GSAP, bez three.js)
+
+- `FX.toBalance({ from, payout, bet })`: żetony ŻK lecą z miejsca wygranej do salda w nagłówku. Ich liczba rośnie
+  z mnożnikiem. Przy saldzie pojawia się „+kwota”.
+- `FX.toBalance({ from, amount, n })`: to samo dla bonusu, rakebacku i nagrody za osiągnięcie.
+  `from` to element albo `{ x, y }`.
+- `FX.vipUp({ level, index, bonusMult, next, nextBonusMult })`: ekran awansu VIP. Jest jednorazowy, bez pętli,
+  i czeka, aż skończy się ekran wielkiej wygranej. Odpala go samo `setUser()`, gdy serwer zwróci wyższy poziom VIP.
+
 ## Pojedyncze efekty
 
 Wszystkie zwracają Promise.
@@ -71,4 +88,5 @@ Wszystkie zwracają Promise.
 | `overlay.js` | Jedna przezroczysta warstwa WebGL nad stroną. Renderuje tylko w trakcie efektu i ma automatyczną jakość według FPS. |
 | `quality.js` | Regulator jakości: rozdzielczość, cienie, liczba cząsteczek. Używają go też ruletka 3D i Drezdenko. |
 | `bigwin.js` | Oś czasu ekranu wielkiej wygranej (GSAP). |
+| `hud.js` | Żetony do salda, „+kwota”, ekran awansu VIP (pula elementów DOM, GSAP). |
 | `demo.js` | Strona testowa, działa tylko na localhost z `?fx-demo=1`. |

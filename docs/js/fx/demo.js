@@ -25,6 +25,7 @@ export async function mount() {
       <div class="fx-demo-sub">Efekty</div>
       <div class="fx-demo-row">${btn('rain', 'Deszcz monet')}${btn('fw', 'Fajerwerki')}${btn('boom', 'Wybuch')}${btn('boom2', 'Duży wybuch')}${btn('sparks', 'Iskry')}
         ${btn('shake', 'Wstrząs')}${btn('flash', 'Błysk')}${btn('conf', 'Konfetti')}${btn('count', 'Licznik')}${btn('clear', 'Wyczyść')}</div>
+      <div class="fx-demo-row">${btn('bal', 'Żetony do salda')}${btn('bal50', 'Do salda 50×')}${btn('vip', 'Awans VIP')}</div>
       <div class="fx-demo-count">Licznik: <span id="fx-demo-cnt">0,00</span> ŻK</div>
       <pre class="fx-demo-stats" id="fx-demo-stats"></pre>
     </div>`;
@@ -50,6 +51,9 @@ export async function mount() {
     conf: () => E.confetti({ n: 160 }),
     count: () => E.counter(q('#fx-demo-cnt'), 0, 123456, { duration: 2 }),
     clear: () => E.clear(),
+    bal: () => FX.toBalance({ from: document.querySelector('#view .game-stage'), amount: 5000, n: 8 }),
+    bal50: () => FX.toBalance({ from: document.querySelector('#view .game-stage'), payout: 50000, bet: 1000 }),
+    vip: () => FX.vipUp({ level: 'Diablik', index: 1, bonusMult: 1.5, next: 'Czart', nextBonusMult: 2 }),
   };
   WINS.forEach(([, x], i) => { A['w' + i] = () => E.win({ payout: Math.round(BET * x), bet: BET, capped: x >= 10000 }).then((t) => console.info('[fx-demo] próg:', t)); });
   box.addEventListener('click', (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a && A[a]) A[a](); });

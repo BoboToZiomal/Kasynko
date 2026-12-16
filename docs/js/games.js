@@ -76,7 +76,15 @@ const Games = (() => {
   }
 
   let popTimer;
-  function resultPop(host, { mult, payout, kind, lines = null, note = '', silent = false }) {
+  /**
+   * Okienko wyniku rundy + wspólne efekty wygranej (js/fx): monety i iskry rosnące z mnożnikiem, od 15× ekran
+   * wielkiej wygranej, potem żetony lecą do salda. Wypłata ≤ stawki to zwrot, nie wygrana – bez świętowania.
+   * bet – stawka/koszt (domyślnie payout / mult); fx: false – gra ma własną oprawę wygranej (Drezdenko).
+   */
+  function resultPop(host, { mult, payout, kind, lines = null, note = '', silent = false, bet = null, fx = true }) {
+    const stake = bet ?? (mult > 0 ? payout / mult : 0);
+    if (kind === 'win' && !(payout > stake + 1e-6)) kind = 'push';
+    const fxOn = fx && kind === 'win' && typeof FX !== 'undefined' && FX.enabled();
     clearPop(host);
     const el = document.createElement('div');
     el.className = `result-pop ${kind}`;
@@ -86,7 +94,9 @@ const Games = (() => {
       ${lines && lines.length ? `<div class="lines">${lines.join('')}</div>` : ''}`;
     host.append(el);
     clearTimeout(popTimer);
-    if (!silent) Sound.play(kind === 'lose' ? 'lose' : kind === 'push' ? 'push' : mult >= 10 ? 'bigwin' : 'win');
+    // od progu wielkiej wygranej dźwięk gra ekran efektów (fanfara progów) – bez podwójnej fanfary
+    if (!silent && !(fxOn && payout >= stake * FX.BIG)) Sound.play(kind === 'lose' ? 'lose' : kind === 'push' ? 'push' : mult >= 10 ? 'bigwin' : 'win');
+    if (fxOn) FX.win({ payout, bet: stake, el: host }).then(() => FX.toBalance({ from: host, payout, bet: stake }));
     popTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, lines && lines.length ? 4500 : 2800);
   }
   const clearPop = (host) => $$('.result-pop', host).forEach((e) => e.remove());
@@ -935,12 +945,10 @@ const Games = (() => {
       const won = r.payout > 0;
       const wins = rouletteBreakdown(r.number, payload.map((b) => ({ ...b, amount: Math.round(b.amount * 100) }))).filter((x) => x.won);
       resultPop($('#r-stage'), {
-        mult: r.payout / r.bet, payout: r.payout, kind: r.payout > r.bet ? 'win' : won ? 'push' : 'lose',
+        mult: r.payout / r.bet, payout: r.payout, bet: r.bet, kind: r.payout > r.bet ? 'win' : won ? 'push' : 'lose',
         note: wins.length && payload.length > 1 ? `łącznie za ${fmt(r.bet)} ŻK` : '',
         lines: wins.slice(0, 4).map(bdRow),
       });
-      // efekty wygranej (wspólny silnik): monety i iskry rosnące z mnożnikiem, od 15× ekran wielkiej wygranej; nic przy wypłacie ≤ stawki
-      if (typeof FX !== 'undefined') FX.win({ payout: r.payout, bet: r.bet, el: $('.roulette-stage', view) });
       pushRecent($('#r-stage'), String(r.number), r.payout > r.bet, 'n-' + r.color, wheel.animated);
     };
   });

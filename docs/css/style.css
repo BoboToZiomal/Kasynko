@@ -1319,8 +1319,8 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .ach-pop.out { transform: translate(-50%, 30px) scale(.95); opacity: 0; transition-duration: .35s; }
 .ap-rays { position: absolute; left: 50%; top: 92px; width: 420px; height: 420px; margin: -210px 0 0 -210px; pointer-events: none; opacity: .35;
   background: repeating-conic-gradient(from 0deg, var(--rc) 0 8deg, transparent 8deg 22deg); -webkit-mask: radial-gradient(circle, #000 10%, transparent 62%); mask: radial-gradient(circle, #000 10%, transparent 62%);
-  animation: ap-spin 14s linear infinite; }
-@keyframes ap-spin { to { transform: rotate(360deg); } }
+  animation: ap-swing 2.6s cubic-bezier(.2,.7,.3,1) both; }
+@keyframes ap-swing { from { transform: rotate(-50deg); opacity: 0; } to { transform: rotate(0); opacity: .35; } }   /* jednorazowo, bez pętli */
 .ap-x { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); z-index: 1; }
 .ap-x:hover { background: rgba(255,255,255,.08); color: var(--text); }
 .ap-x svg { width: 16px; height: 16px; }
@@ -2881,3 +2881,27 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 .fx-demo button.on { background: #f6c544; color: #1a0a0e; }
 .fx-demo-count { margin-top: 8px; }
 .fx-demo-stats { margin: 6px 0 0; white-space: pre-wrap; word-break: break-all; color: #aaa; font-size: 11px; }
+
+/* ── efekty interfejsu (js/fx/hud.js): żetony do salda, „+kwota”, awans VIP ── */
+.fx-fly { position: fixed; left: -12px; top: -12px; width: 24px; height: 24px; z-index: 3002; pointer-events: none; visibility: hidden; will-change: transform;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,.5)) drop-shadow(0 0 6px rgba(255,200,80,.35)); }
+.fx-fly svg { width: 100%; height: 100%; display: block; }
+.fx-plus { position: fixed; z-index: 3002; pointer-events: none; visibility: hidden; white-space: nowrap; font-weight: 800; font-size: 13px; color: #ffd23d;
+  text-shadow: 0 1px 0 #6b3a00, 0 0 10px rgba(255,190,60,.45); font-variant-numeric: tabular-nums; }
+.wallet .bal { transform-origin: 30% 50%; }
+.fx-vip { position: fixed; inset: 0; z-index: 2900; display: grid; place-items: center; padding: 16px; cursor: pointer; }
+.fx-vip-dim { position: absolute; inset: 0; background: radial-gradient(60% 60% at 50% 45%, rgba(80,10,25,.55), rgba(8,3,6,.82)); visibility: hidden; }
+.fx-vip-card { position: relative; width: min(380px, 100%); padding: 26px 22px 22px; text-align: center; border-radius: 22px; overflow: hidden; visibility: hidden;
+  background: radial-gradient(120% 80% at 50% 0%, rgba(246,197,68,.28), transparent 70%), linear-gradient(180deg, #3a1e26, #1a0e13);
+  box-shadow: inset 0 0 0 2px #f6c544, 0 24px 60px rgba(0,0,0,.65), 0 0 60px rgba(246,197,68,.25); }
+.fx-vip-rays { position: absolute; left: 50%; top: 118px; width: 520px; height: 520px; margin: -260px 0 0 -260px; pointer-events: none; opacity: .4; visibility: hidden;
+  background: repeating-conic-gradient(from 0deg, #f6c544 0 7deg, transparent 7deg 20deg);
+  -webkit-mask: radial-gradient(circle, #000 8%, transparent 60%); mask: radial-gradient(circle, #000 8%, transparent 60%); }
+.fx-vip-k { position: relative; font-size: 13px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: #ffd23d; }
+.fx-vip-medal { position: relative; width: 132px; height: 132px; margin: 8px auto 4px; filter: drop-shadow(0 6px 18px rgba(0,0,0,.5)) drop-shadow(0 0 22px rgba(246,197,68,.4)); }
+.fx-vip-medal svg { width: 100%; height: 100%; display: block; }
+.fx-vip-name { position: relative; font-family: var(--display); font-size: 38px; line-height: 1.05; letter-spacing: .02em;
+  background: linear-gradient(180deg, #fff6c8, #f6c544 55%, #c47a10); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.fx-vip-sub { position: relative; color: var(--muted); font-size: 14px; font-weight: 600; margin: 6px 0 16px; }
+.fx-vip-ok { position: relative; min-width: 140px; }
+.fx-vip.lite .fx-vip-rays { display: none; }

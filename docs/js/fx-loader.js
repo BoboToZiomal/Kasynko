@@ -29,6 +29,11 @@ const FX = (() => {
   let mod = null;
   const url = (f) => new URL(`js/fx/${f}?v=${VER}`, document.baseURI).href;
   const load = () => (mod ||= import(url('index.js')).catch((e) => { mod = null; throw e; }));
+  // lekki moduł interfejsu (żetony do salda, awans VIP): tylko GSAP, bez three.js – także poza grami
+  let hud = null;
+  const loadHud = () => (hud ||= import(url('hud.js')).catch((e) => { hud = null; throw e; }));
+  const callHud = (name) => (...a) => (level() === 'off' ? Promise.resolve(null)
+    : loadHud().then((m) => m[name](...a)).catch((e) => { console.warn('Efekty:', e?.message || e); return null; }));
   /** Wywołanie funkcji modułu po załadowaniu; błąd ładowania nie psuje gry (efekt po prostu się nie pokaże). */
   const call = (name) => (...a) => (level() === 'off' && name !== 'counter' ? Promise.resolve(null)
     : load().then((m) => m[name](...a)).catch((e) => { console.warn('Efekty:', e?.message || e); return null; }));
@@ -39,7 +44,10 @@ const FX = (() => {
     return q.get('fx-demo') === '1';
   }
   // zmiana strony: trwające efekty znikają razem z grą
-  window.addEventListener('hashchange', () => { if (mod) mod.then((m) => m.clear()).catch(() => {}); });
+  window.addEventListener('hashchange', () => {
+    if (mod) mod.then((m) => m.clear()).catch(() => {});
+    if (hud) hud.then((m) => m.clear()).catch(() => {});
+  });
   if (demoAllowed()) {
     const run = () => import(url('demo.js')).then((m) => m.mount()).catch((e) => console.warn('Demo efektów:', e));
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
@@ -47,6 +55,8 @@ const FX = (() => {
 
   return {
     VER, LEVELS,
+    /** Próg ekranu wielkiej wygranej (×) – ten sam co „Duża” w js/fx/tiers.js. */
+    BIG: 15,
     level, setLevel, turbo, setTurbo, fast,
     /** Tryb lekki albo wyłączony (bez wstrząsów, błysków, ruchów kamery) – także dla gier z własną sceną 3D. */
     reduced: () => level() !== 'full',
@@ -57,7 +67,12 @@ const FX = (() => {
     get loaded() { return !!mod; },
     win: call('win'), bigWin: call('bigWin'), coinRain: call('coinRain'), fireworks: call('fireworks'),
     explosion: call('explosion'), sparks: call('sparks'), shake: call('shake'), flash: call('flash'),
-    confetti: call('confetti'), counter: call('counter'), clear: () => (mod ? mod.then((m) => m.clear()) : Promise.resolve()),
+    confetti: call('confetti'), counter: call('counter'),
+    /** Żetony lecące do salda: { from, payout, bet } albo { from, amount } (bonus). */
+    toBalance: callHud('toBalance'),
+    /** Ekran awansu VIP: { level, index, bonusMult, next, nextBonusMult }. */
+    vipUp: callHud('vipUp'),
+    clear: () => (mod ? mod.then((m) => m.clear()) : Promise.resolve()),
     demoAllowed,
   };
 })();
