@@ -995,16 +995,19 @@ const Games = (() => {
     const dealBtn = $('#bj-deal');
     const actBtns = $$('.bj-actions .btn');
     let prev = { dealer: 0, hands: [], hidden: false };
-    let busy = false;
+    let busy = false, lastTot = [];
     const timers = [];
-    onLeave(() => timers.forEach(clearTimeout));
+    // oprawa kart (js/fx/games/cards.js: rozdanie z buta, obrót 3D, wynik ręki); bez niej – animacje CSS
+    let C = null;
+    if (typeof FX !== 'undefined') FX.game('cards').then((m) => { if (m && dealBtn.isConnected) C = m.createCards({ table: $('.bj-table', view), key: 'blackjack' }); });
+    onLeave(() => { timers.forEach(clearTimeout); C?.reset(); });
 
     function draw(game, fresh) {
       if (!game) return;
       $('#bj-msg').classList.add('hidden');
       if (fresh) prev = { dealer: 0, hands: [], hidden: false };
       let k = 0;
-      const step = 560;
+      const step = C?.fast() ? 340 : 560;
       const revealFrom = prev.hidden && game.phase === 'done' ? 1 : prev.dealer;
       // Kolejność rozdawania: najpierw karty gracza, potem krupiera (przy rozdaniu naprzemiennie).
       const handsHtml = game.hands.map((h, hi) => {
@@ -1036,7 +1039,15 @@ const Games = (() => {
       $('#bj-player').innerHTML = `<div class="bj-hands">${handsHtml}</div>`;
       const newCount = fresh ? game.hands[0].cards.length + game.dealer.cards.length : playerNew + Math.max(0, game.dealer.cards.length - revealFrom);
       prev = { dealer: game.dealer.cards.length, hands: game.hands.map((h) => h.cards.length), hidden: game.phase === 'player' };
-      return newCount * step + 350;
+      const wait = newCount * step + 350;
+      // z oprawą: zmienione sumy (i napis wyniku) dopiero po wylądowaniu kart – bez zdradzania wyniku przed czasem
+      const tots = $$('#bj-stage .bj-total');
+      if (C && newCount && !fresh) tots.forEach((t, i) => { if (lastTot[i] !== t.textContent) t.classList.add('fx-hold'); });
+      else if (C && fresh) tots.forEach((t) => t.classList.add('fx-hold'));
+      lastTot = tots.map((t) => t.textContent);
+      C?.run($('#bj-stage'));   // po ukryciu sum: run() mierzy karty (przeliczenie stylów), sumy nie mogą mignąć
+      if (C) timers.push(setTimeout(() => $$('#bj-stage .bj-total.fx-hold').forEach((t) => t.classList.remove('fx-hold')), Math.max(0, wait - 300)));
+      return wait;
     }
 
     function controls(game) {
@@ -1053,6 +1064,15 @@ const Games = (() => {
         busy = false;
         controls(game);
         if (game.phase === 'done') {
+          // wynik na kartach: blackjack – złoto, wygrana – zieleń, fura – czerwień (także fura krupiera)
+          if (C) {
+            $$('#bj-player .bj-hand').forEach((el, i) => {
+              const res = game.hands[i]?.result;
+              const kind = res === 'blackjack' ? 'bj' : res === 'win' ? 'win' : res === 'bust' ? 'bust' : res === 'lose' ? 'lose' : null;
+              if (kind) C.mark($$('.pcard', el), kind);
+            });
+            if (game.dealer.total > 21) C.mark($$('#bj-dealer .pcard'), 'bust');
+          }
           setUser(user);
           const kind = game.payout > game.totalBet ? 'win' : game.payout === game.totalBet && game.payout > 0 ? 'push' : 'lose';
           resultPop($('#bj-stage'), { mult: game.payout / game.totalBet, payout: game.payout, kind });

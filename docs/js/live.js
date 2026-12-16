@@ -2001,11 +2001,14 @@
       $('#mb-status').className = `live-status ${st.phase === 'playing' && turn?.mine ? 'myturn' : st.phase}`;
     }
     const statusTimer = setInterval(drawStatus, 200);
-    onLeave(() => clearInterval(statusTimer));
+    // oprawa kart (js/fx/games/cards.js: rozdanie z buta, obrót 3D); bez niej – animacje CSS
+    let C = null;
+    if (typeof FX !== 'undefined') FX.game('cards').then((m) => { if (m && stage.isConnected) C = m.createCards({ table: $('.bj-table', stage) || stage, key: 'live_blackjack' }); });
+    onLeave(() => { clearInterval(statusTimer); C?.reset(); });
 
     const RES = G.RESULT_TXT;
     const SHORT = { win: 'Wygr.', blackjack: 'BJ', push: 'Remis', lose: 'Przegr.', bust: 'Fura' };   // dla dwóch rąk po splicie
-    const STEP = 400;
+    let STEP = 400;
 
     function handHtml(s, h, idx, k) {
       const keyId = `${s.seat}-${idx}`;
@@ -2017,9 +2020,11 @@
         return G.cardHtml(c, isNew ? 'deal' : '', delay);
       }).join('');
       const resCls = h.result ? (h.result === 'win' || h.result === 'blackjack' ? 'win' : h.result === 'push' ? 'push' : 'lose') : '';
+      // wynik na kartach (stały wygląd – stół odświeża się co sekundę, więc bez animacji)
+      const cardsRes = h.result === 'blackjack' ? 'res-bj' : h.result === 'win' ? 'res-win' : h.result === 'bust' ? 'res-bust' : '';
       const active = st.phase === 'playing' && st.turnSeat === s.seat && s.hands.length > 1 && s.activeHand === idx + 1;
       return `<div class="mb-hand ${active ? 'active' : ''}">
-        <div class="bj-cards">${cards}</div>
+        <div class="bj-cards ${cardsRes}">${cards}</div>
         <div class="bj-total ${resCls}">${h.result ? (s.hands.length > 1 ? SHORT[h.result] : RES[h.result]) + ' · ' : ''}${h.soft && h.total < 21 && !h.result ? `${h.total - 10}/${h.total}` : h.total}</div>
         ${s.hands.length > 1 ? `<div class="mb-hbet">${fmt(h.bet)}${h.doubled ? ' ×2' : ''}</div>` : ''}
       </div>`;
@@ -2032,6 +2037,7 @@
       if (!d.length || d.length < shown.dealer || (shown.d0 && d[0] !== shown.d0)) shown = { dealer: 0, hidden: false, hands: {} };
       shown.d0 = d[0] || null;
       const k = { n: 0 };
+      STEP = C?.fast() ? 260 : 400;
       const seatsHtml = [];
       for (let n = 1; n <= st.maxSeats; n++) {
         const s = st.seats.find((x) => x.seat === n);
@@ -2064,9 +2070,10 @@
         return G.cardHtml(c, isNew ? (flip ? 'flip' : 'deal') : '', delay);
       }).join('');
       $('#mb-dealer').innerHTML = st.dealer.cards.length
-        ? `<div class="bj-cards">${dealerHtml}</div><div class="bj-total">Krupier · ${st.dealer.total}</div>`
+        ? `<div class="bj-cards ${st.phase === 'results' && st.dealer.total > 21 ? 'res-bust' : ''}">${dealerHtml}</div><div class="bj-total">Krupier · ${st.dealer.total}</div>`
         : '<div class="mb-empty-dealer">Krupier czeka na rozdanie</div>';
       seatsEl.innerHTML = seatsHtml.join('');
+      C?.run(stage);
       shown.dealer = st.dealer.cards.length;
       shown.hidden = st.dealer.cards.includes('??');
       for (const s of st.seats) s.hands.forEach((h, i) => { shown.hands[`${s.seat}-${i}`] = h.cards.length; });
