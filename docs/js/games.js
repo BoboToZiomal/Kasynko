@@ -1376,7 +1376,7 @@ const Games = (() => {
     // oprawa rzutu (js/fx/games/dice.js, GSAP); bez niej – dotychczasowa animacja CSS
     let pres = null;
     const presReady = typeof FX !== 'undefined' ? FX.game('dice').then((m) => {
-      if (m && view.isConnected) pres = m.createDice({ stage: $('#d-stage'), rail: $('#d-rail'), marker: $('#d-marker'), val: $('#d-roll-val'), read: $('#d-read') });
+      if (m && $('#d-stage')) pres = m.createDice({ stage: $('#d-stage'), rail: $('#d-rail'), marker: $('#d-marker'), val: $('#d-roll-val'), read: $('#d-read') });
     }) : Promise.resolve();
     onLeave(() => pres?.reset());
 
@@ -1392,7 +1392,7 @@ const Games = (() => {
         if (pres) {
           // wynik z serwera → przelot kostki → saldo i historia po wylądowaniu → efekty wygranej
           await pres.roll(r, { mode, target });
-          if (!view.isConnected) return;
+          if (!btn.isConnected) { setUser(r.user); return; }   // wyjście w trakcie rzutu
           setUser(r.user);
           pushRecent($('#d-stage'), r.roll.toFixed(2), r.payout > r.bet);
           pres.celebrate(r);
@@ -1741,6 +1741,10 @@ const Games = (() => {
     const range = $('#mn-range'), btn = $('#mn-btn'), rand = $('#mn-rand'), grid = $('#mn-grid'), stage = $('#mn-stage');
     range.value = store.get('mines.count', 3);
     let game = null, busy = false, shown = new Set();
+    // oprawa odkrywania (js/fx/games/picks.js); bez niej – dotychczasowe animacje CSS
+    let P = null;
+    if (typeof FX !== 'undefined') FX.game('picks').then((m) => { if (m && grid.isConnected) P = m.createPicks({ stage, board: grid, kind: 'mines', pill: $('#mn-profit').parentElement }); });
+    onLeave(() => P?.reset());
 
     const running = () => game?.status === 'running';
     function drawSetup() {
@@ -1793,14 +1797,21 @@ const Games = (() => {
       $('#mn-bet').disabled = run;
     }
 
-    function finished(r) {
-      setUser(r.user);
+    const tileAt = (i) => grid.querySelector(`.mt[data-i="${i}"]`);
+    async function finished(r) {
       if (r.game.status === 'cashed') {
-        resultPop(stage, { mult: Number(r.game.multiplier), payout: r.game.payout, kind: r.game.payout >= r.game.bet ? 'win' : 'push' });
-        pushRecent(stage, fmtX2(r.game.multiplier), true);
+        // wypłata: zebrane klejnoty rozbłyskują po kolei, potem saldo, wynik i wspólne efekty wygranej
+        // reszta planszy wjeżdża od razu (bez mignięcia pełnej planszy przed kaskadą)
+        if (P) { P.cascade($$('.mt.dim', grid)); await P.collect((r.game.revealed || []).map(tileAt).filter(Boolean)); }
+        if (!grid.isConnected) { setUser(r.user); return; }   // wyjście w trakcie: saldo i tak się aktualizuje
+        setUser(r.user);
+        resultPop(stage, { mult: Number(r.game.multiplier), payout: r.game.payout, bet: r.game.bet, kind: r.game.payout > r.game.bet ? 'win' : 'push' });
+        pushRecent(stage, fmtX2(r.game.multiplier), r.game.payout > r.game.bet);
       } else if (r.game.status === 'lost') {
+        setUser(r.user);
         Sound.play('bomb');
-        stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
+        if (P) { P.boom(tileAt(r.game.hit)); P.cascade($$('.mt.dim', grid), tileAt(r.game.hit)); }
+        else { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
       }
     }
 
@@ -1811,15 +1822,18 @@ const Games = (() => {
         const r = await api(path, body);
         game = r.game;
         draw();
-        if (path.endsWith('/reveal') && game && game.status !== 'lost') Sound.play('gem', game.safe);
+        if (path.endsWith('/reveal') && game && game.status !== 'lost') {
+          Sound.play('gem', game.safe);
+          P?.reveal(tileAt(body.tile), { step: game.safe, mult: game.multiplier });
+        }
         if (path.endsWith('/start')) Sound.play('chip');
-        if (game && game.status !== 'running') finished(r);
+        if (game && game.status !== 'running') await finished(r);
         return r;
       } catch (e) {
         toast(e.message, 'err');
         return null;
       } finally {
-        busy = false; setButtons();
+        busy = false; if (grid.isConnected) setButtons();
       }
     }
 
@@ -1911,6 +1925,11 @@ const Games = (() => {
     if (!TOWER_DIFFS[diffSel.value]) diffSel.value = 'medium';
     let game = null, busy = false, shownLevel = 0;
     const running = () => game?.status === 'running';
+    // oprawa wspinaczki (js/fx/games/picks.js); bez niej – dotychczasowe animacje CSS
+    let P = null;
+    if (typeof FX !== 'undefined') FX.game('picks').then((m) => { if (m && tower.isConnected) P = m.createPicks({ stage, board: tower, kind: 'tower', pill: $('#tw-profit').parentElement, devil: $('.tower-devil', view) }); });
+    onLeave(() => P?.reset());
+    const tileAt = (r, c) => tower.querySelector(`.tw-tile[data-r="${r}"][data-c="${c}"]`);
 
     function draw() {
       const g = game;
@@ -1971,24 +1990,33 @@ const Games = (() => {
         const r = await api(path, body);
         game = r.game;
         draw();
-        if (path.endsWith('/pick') && game.status !== 'lost') Sound.play('gem', game.level * 2);
+        const picks = game.picks || [];
+        if (path.endsWith('/pick') && game.status !== 'lost') {
+          Sound.play('gem', game.level * 2);
+          P?.reveal(tileAt(picks.length - 1, picks[picks.length - 1]), { step: game.level, mult: game.multiplier });
+        }
         if (path.endsWith('/start')) Sound.play('chip');
         if (game.status === 'cashed') {
+          // wypłata: żetony zebrane na kolejnych piętrach rozbłyskują od dołu, potem saldo, wynik i efekty wygranej
+          if (P) { P.cascade($$('.tw-tile.dim', tower)); await P.collect(picks.map((c, row) => tileAt(row, c)).filter(Boolean)); }
+          if (!tower.isConnected) { setUser(r.user); return r; }
           setUser(r.user);
-          resultPop(stage, { mult: Number(game.multiplier), payout: game.payout, kind: game.payout >= game.bet ? 'win' : 'push' });
-          pushRecent(stage, fmtX2(game.multiplier), true);
+          resultPop(stage, { mult: Number(game.multiplier), payout: game.payout, bet: game.bet, kind: game.payout > game.bet ? 'win' : 'push' });
+          pushRecent(stage, fmtX2(game.multiplier), game.payout > game.bet);
         } else if (game.status === 'lost') {
           setUser(r.user);
           pushRecent(stage, '0,00×', false);
           Sound.play('bomb');
-          stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
+          const hit = tileAt(picks.length - 1, picks[picks.length - 1]);
+          if (P) { P.boom(hit); P.cascade($$('.tw-tile.dim', tower), hit); }
+          else { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
         }
         return r;
       } catch (e) {
         toast(e.message, 'err');
         return null;
       } finally {
-        busy = false; setButtons();
+        busy = false; if (tower.isConnected) setButtons();
       }
     }
 

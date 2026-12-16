@@ -26,7 +26,7 @@ export function createDice({ stage, rail, marker, val, read }) {
   const rv = read?.querySelector('.dr-val'), rt = read?.querySelector('.dr-tag');
   const die = marker.querySelector('.die');
   let pos = null;                                    // ostatnia pozycja kostki (0–100)
-  let tl = null, tagTl = null;
+  let tl = null, tagTl = null, settle = null;   // settle: przerwany rzut (wyjście z gry) i tak kończy Promise
   const plus = document.createElement('div');
   plus.className = 'dice-plus';
   marker.appendChild(plus);
@@ -38,7 +38,7 @@ export function createDice({ stage, rail, marker, val, read }) {
 
   /** Rzut: kostka jedzie od poprzedniej pozycji do wyniku z serwera; Promise po wylądowaniu. */
   function roll(r, { mode, target }) {
-    tl?.kill(); tagTl?.kill();
+    tl?.kill(); tagTl?.kill(); settle?.();
     const lv = level(), f = fast() ? 0.36 : 1;
     const to = Number(r.roll);
     const from = pos ?? (parseFloat(val.textContent) || 50);
@@ -84,6 +84,7 @@ export function createDice({ stage, rail, marker, val, read }) {
       if (k !== last && st.p !== to) { last = k; snd('tick', 0.35); }
     });
     return new Promise((res) => {
+      settle = res;
       tl.call(() => {
         pos = to;
         paint(to);
@@ -134,6 +135,6 @@ export function createDice({ stage, rail, marker, val, read }) {
   return {
     roll: (r, ctx) => { modeNow = ctx.mode; return roll(r, ctx); },
     celebrate,
-    reset() { tl?.kill(); tagTl?.kill(); },
+    reset() { tl?.kill(); tagTl?.kill(); settle?.(); settle = null; },
   };
 }
