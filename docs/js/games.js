@@ -1136,6 +1136,7 @@ const Games = (() => {
 
   route('slots', (view) => {
     const pt = state.config.slotsPaytable;
+    const init = [0, 1, 2].map(() => [randSym(), randSym(), randSym()]);
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
@@ -1162,7 +1163,7 @@ const Games = (() => {
             <div class="slot-machine">
               <div class="slot-title">SIÓDEMKI</div>
               <div class="reels" id="reels">
-                ${[0, 1, 2].map(() => `<div class="reel"><div class="reel-strip">${[randSym(), randSym(), randSym()].map((s) => `<div class="sym">${SYM[s]}</div>`).join('')}</div></div>`).join('')}
+                ${init.map((col) => `<div class="reel"><div class="reel-strip">${col.map((s) => `<div class="sym">${SYM[s]}</div>`).join('')}</div></div>`).join('')}
                 <div class="payline"></div>
               </div>
             </div>
@@ -1174,13 +1175,26 @@ const Games = (() => {
 
     const getBet = wireBet(view, 'sl-bet', 'slots');
     const fast = $('#sl-fast');
-    fast.checked = store.get('slots.fast', false);
+    // szybkie kręcenie: własny przełącznik gry, a dopóki gracz go nie ruszy – ustawienie z profilu
+    fast.checked = typeof FX !== 'undefined' ? FX.fast('dk.slots.fast') : store.get('slots.fast', false);
     fast.onchange = () => store.set('slots.fast', fast.checked);
     const btn = $('#sl-spin'), stage = $('#sl-stage');
     let spinning = false, mode = 'manual', auto = null, alive = true;
     const timers = [];
-    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); });
-    const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, ms)));
+    // bębny WebGL (js/fx/games/slots.js); bez WebGL albo przy efektach wyłączonych – bębny CSS jak dotąd
+    let GL = null;
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('slots').then((m) => {
+      if (!m || !alive || spinning) return;
+      GL = m.createSlots({ reels: $('#reels'), grid: init });
+      if (!GL) return;
+      $('#reels').fxReels = GL;                    // podgląd stanu bębnów (testy, diagnostyka)
+      const ic = m.icons(44);
+      $$('.paytable .pt-sym', view).forEach((el, i) => { el.innerHTML = pt[i].combo.map((s) => (s === 'any' ? '<b class="pt-any">✱</b>' : `<img src="${ic[s]}" alt="">`)).join(''); });
+    }).catch(() => {});
+    // oczekiwania kończą się też przy wyjściu z gry (spin dokańcza się bez animacji i aktualizuje saldo)
+    const pend = new Set();
+    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); pend.forEach((f) => f()); pend.clear(); GL?.dispose(); GL = null; });
+    const wait = (ms) => new Promise((res) => { pend.add(res); timers.push(setTimeout(() => { pend.delete(res); res(); }, ms)); });
 
     $$('#sl-mode button').forEach((b) => (b.onclick = () => {
       if (auto) return;
@@ -1209,6 +1223,7 @@ const Games = (() => {
       spinning = true; setBtn();
       clearPop(stage);
       $('#reels').classList.remove('win');
+      GL?.clear();
       let r;
       try {
         r = await api('/games/slots/spin', { amount: getBet() / 100 });
@@ -1219,31 +1234,34 @@ const Games = (() => {
       showBalance(r.user.balance - r.payout);
       Sound.play('reelStart');
       const reels = $$('#reels .reel');
-      const symH = $('.sym', reels[0]).offsetHeight;
-      const quick = fast.checked;
-      let maxT = 0;
-      reels.forEach((reel, i) => {
-        const strip = $('.reel-strip', reel);
-        const current = $$('.sym', strip).slice(0, 3).map((e) => e.innerHTML);
-        const fillers = Array.from({ length: (quick ? 10 : 24) + i * (quick ? 4 : 8) }, () => SYM[randSym()]);
-        const final = r.grid[i].map((s) => SYM[s]);
-        const all = [...final, ...fillers, ...current];
-        strip.style.transition = 'none';
-        strip.innerHTML = all.map((h) => `<div class="sym">${h}</div>`).join('');
-        strip.style.transform = `translateY(-${(all.length - 3) * symH}px)`;
-        void strip.offsetHeight;
-        const dur = (quick ? 0.7 : 1.7) + i * (quick ? 0.25 : 0.55);
-        maxT = Math.max(maxT, dur);
-        strip.style.transition = `transform ${dur}s cubic-bezier(.12,.72,.2,1.04)`;
-        strip.style.transform = 'translateY(0)';
-        timers.push(setTimeout(() => Sound.play('reelStop'), dur * 1000 - 40));
-      });
-      // tykanie bębnów w trakcie kręcenia
-      const tickEnd = performance.now() + maxT * 1000 - 250;
-      const tick = () => { if (alive && performance.now() < tickEnd) { Sound.play('tick', 0.6); timers.push(setTimeout(tick, quick ? 60 : 85)); } };
-      tick();
-      await wait(maxT * 1000 + 120);
-      if (!alive) return null;
+      if (GL) await spinGL(r);
+      else {
+        const symH = $('.sym', reels[0]).offsetHeight;
+        const quick = fast.checked;
+        let maxT = 0;
+        reels.forEach((reel, i) => {
+          const strip = $('.reel-strip', reel);
+          const current = $$('.sym', strip).slice(0, 3).map((e) => e.innerHTML);
+          const fillers = Array.from({ length: (quick ? 10 : 24) + i * (quick ? 4 : 8) }, () => SYM[randSym()]);
+          const final = r.grid[i].map((s) => SYM[s]);
+          const all = [...final, ...fillers, ...current];
+          strip.style.transition = 'none';
+          strip.innerHTML = all.map((h) => `<div class="sym">${h}</div>`).join('');
+          strip.style.transform = `translateY(-${(all.length - 3) * symH}px)`;
+          void strip.offsetHeight;
+          const dur = (quick ? 0.7 : 1.7) + i * (quick ? 0.25 : 0.55);
+          maxT = Math.max(maxT, dur);
+          strip.style.transition = `transform ${dur}s cubic-bezier(.12,.72,.2,1.04)`;
+          strip.style.transform = 'translateY(0)';
+          timers.push(setTimeout(() => Sound.play('reelStop'), dur * 1000 - 40));
+        });
+        // tykanie bębnów w trakcie kręcenia
+        const tickEnd = performance.now() + maxT * 1000 - 250;
+        const tick = () => { if (alive && performance.now() < tickEnd) { Sound.play('tick', 0.6); timers.push(setTimeout(tick, quick ? 60 : 85)); } };
+        tick();
+        await wait(maxT * 1000 + 120);
+      }
+      if (!alive) { setUser(r.user); return null; }
       reels.forEach((reel, i) => {
         const strip = $('.reel-strip', reel);
         strip.style.transition = 'none';
@@ -1252,11 +1270,28 @@ const Games = (() => {
       setUser(r.user);
       if (r.won) {
         $('#reels').classList.add('win');
+        // podświetlenie wygrywających symboli: trzy takie same – cała linia, inaczej dwie wiśnie
+        GL?.win(r.line.every((s) => s === r.line[0]) ? [[0, 1], [1, 1], [2, 1]] : r.line.map((s, i) => (s === 'cherry' ? [i, 1] : null)).filter(Boolean), r.multiplier);
         resultPop(stage, { mult: r.multiplier, payout: r.payout, kind: r.payout > r.bet ? 'win' : 'push' });
       }
       pushRecent(stage, r.won ? `${String(r.multiplier).replace('.', ',')}×` : '0×', r.payout > r.bet);
       spinning = false; setBtn();
       return r;
+    }
+
+    /** Kręcenie na bębnach WebGL – te same czasy co bębny CSS; gdy dwa pierwsze symbole na linii są takie same,
+        trzeci bęben kręci się dłużej (tylko oprawa – wynik jest już znany). */
+    async function spinGL(r) {
+      const quick = fast.checked;
+      const durs = [0, 1, 2].map((i) => (quick ? 0.7 : 1.7) + i * (quick ? 0.25 : 0.55));
+      const steps = [0, 1, 2].map((i) => (quick ? 10 : 24) + i * (quick ? 4 : 8));
+      const antic = r.grid[0][1] === r.grid[1][1];
+      if (antic) { durs[2] += quick ? 0.45 : 1.0; steps[2] += quick ? 6 : 14; }
+      const tickEnd = performance.now() + durs[2] * 1000 - 250;
+      const tick = () => { if (alive && performance.now() < tickEnd) { Sound.play('tick', 0.6); timers.push(setTimeout(tick, quick ? 60 : 85)); } };
+      tick();
+      await GL.spin(r.grid, { durs, steps, antic, onStop: () => { if (alive) Sound.play('reelStop'); } });
+      if (alive) await wait(120);
     }
 
     async function runAuto() {
