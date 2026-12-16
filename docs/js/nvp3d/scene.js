@@ -24,7 +24,7 @@ const DIM = 0.72;                       // jasność zawodnika, za którym nie s
  *   band – prostokąt płótna, D/C – „okienka” zawodników (stopy na dolnej krawędzi), grid – siatka bębnów (rysowana
  *   w drugim przebiegu, gdy podano symbole SYM), center – czy środek sceny jest odsłonięty.
  */
-export async function createScene(container, { side = 'drezdenko', anchors, reduced = false, onProgress = () => {}, models = 'assets/nvp/', SYM = null } = {}) {
+export async function createScene(container, { side = 'drezdenko', anchors, reduced = false, onProgress = () => {}, models = 'assets/nvp/', SYM = null, fxScale = () => 1 } = {}) {
   onProgress(0.5, 'Budowanie sceny');
   await TX.fontsReady();
   const mobile = matchMedia('(pointer: coarse)').matches || innerWidth < 900;
@@ -273,7 +273,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   ro.observe(container);
   (anchors.observe || []).forEach((el) => el && ro.observe(el));
 
-  fx = createFx({ reduced, particles: () => gov.settings.particles });
+  fx = createFx({ reduced, particles: () => gov.settings.particles * fxScale() });   // efekty wyłączone w profilu → bez monet
   bonus = createBonus({ act, get fx() { return fx; }, U, hemi, container, reduced, get side() { return WHO[cur]; }, gridCenter, render: () => { if (!ticking) render(); } });
   applyQuality(gov.settings);
   if (SYM) {

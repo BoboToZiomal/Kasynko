@@ -1803,6 +1803,38 @@ const App = (() => {
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   // ───────────────────────── profil ─────────────────────────
+  /** Ustawienia efektów (silnik js/fx/, zapis na tym urządzeniu): poziom efektów i szybkie animacje. */
+  function fxSettingsHtml() {
+    if (typeof FX === 'undefined') return '';
+    return `<div class="section"><div class="section-head"><h2>${I.star}Efekty i animacje</h2></div>
+      <div class="card fx-set">
+        <div class="field" style="margin:0"><label>Efekty wygranych</label>
+          <div class="seg" id="pf-fx"><button type="button" data-l="full">Pełne</button><button type="button" data-l="lite">Lekkie</button><button type="button" data-l="off">Wyłączone</button></div></div>
+        <label class="check"><input type="checkbox" id="pf-turbo"> Szybkie animacje <span class="dim">(ok. 3× krótsze)</span></label>
+        <p class="dim" style="font-size:13px;margin:0" id="pf-fx-note"></p>
+      </div></div>`;
+  }
+  function wireFxSettings(view) {
+    const seg = $('#pf-fx', view), turbo = $('#pf-turbo', view), note = $('#pf-fx-note', view);
+    if (!seg) return;
+    const NOTE = {
+      full: 'Monety, fajerwerki, wybuchy, wstrząsy i błyski przy wygranych.',
+      lite: 'Mniej cząsteczek, bez wstrząsów i błysków – spokojniej dla oczu i słabszego telefonu.',
+      off: 'Bez efektów – sam wynik i kwota.',
+    };
+    const btns = [...seg.querySelectorAll('button')];
+    const paint = () => {
+      const l = FX.level();
+      btns.forEach((b) => b.classList.toggle('active', b.dataset.l === l));
+      turbo.checked = FX.turbo();
+      const sys = matchMedia('(prefers-reduced-motion: reduce)').matches ? ' System ma włączone ograniczanie ruchu – domyślnie „Lekkie”.' : '';
+      note.textContent = NOTE[l] + sys + ' Ustawienie dotyczy tego urządzenia.';
+    };
+    btns.forEach((b) => { b.onclick = () => { FX.setLevel(b.dataset.l); paint(); }; });
+    turbo.onchange = () => { FX.setTurbo(turbo.checked); paint(); };
+    paint();
+  }
+
   async function profileView(view) {
     if (!requireLogin()) { view.innerHTML = '<div class="card">Zaloguj się, aby zobaczyć profil.</div>'; return; }
     try { const { user } = await api('/me'); if (user) setUser(user); } catch { /* ignoruj */ }
@@ -1818,6 +1850,7 @@ const App = (() => {
       </div>
       <div class="section"><div class="section-head"><h2>${I.star}Odznaki</h2><a class="btn btn-sm" href="#/achievements">Wszystkie</a></div><div id="pf-badges"></div></div>
       <div class="section"><div class="section-head"><h2>${I.crown}Postęp VIP</h2></div>${vipCard(u)}</div>
+      ${fxSettingsHtml()}
       <div class="section" style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn" id="pf-ava">${I.camera}${u.av ? 'Zmień avatar' : 'Dodaj avatar'}</button>
         ${u.av ? '<button class="btn btn-ghost" id="pf-ava-del">Usuń avatar</button>' : ''}
@@ -1829,6 +1862,7 @@ const App = (() => {
         <button class="btn btn-ghost" id="pf-logout">${I.logout}Wyloguj</button>
       </div>
       <p class="dim" style="font-size:13px">Konto założone ${new Date(u.createdAt).toLocaleDateString('pl-PL')}.</p>`;
+    wireFxSettings(view);
     $('#pf-pass').onclick = passwordModal;
     const pick = () => Social.avatarModal(() => profileView(view));
     $('#pf-ava').onclick = pick;

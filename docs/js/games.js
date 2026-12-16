@@ -485,7 +485,9 @@ const Games = (() => {
     const reveal = box.querySelector('.w3-reveal');
     stage.prepend(box);
     let impl = null, old = null, dead = false, rest = null, ui3 = null;
-    const ready = Roulette3D.mount(box, { label: 'Koło ruletki' })
+    // „Szybkie animacje” z profilu (silnik efektów): krótsze losowanie, wynik ten sam
+    const fast = typeof FX !== 'undefined' && FX.turbo();
+    const ready = Roulette3D.mount(box, { label: 'Koło ruletki', ...(fast ? { spinMs: 2600 } : {}) })
       .then((r) => {
         if (dead) { r.dispose(); return null; }
         impl = r;
@@ -937,6 +939,8 @@ const Games = (() => {
         note: wins.length && payload.length > 1 ? `łącznie za ${fmt(r.bet)} ŻK` : '',
         lines: wins.slice(0, 4).map(bdRow),
       });
+      // efekty wygranej (wspólny silnik): monety i iskry rosnące z mnożnikiem, od 15× ekran wielkiej wygranej; nic przy wypłacie ≤ stawki
+      if (typeof FX !== 'undefined') FX.win({ payout: r.payout, bet: r.bet, el: $('.roulette-stage', view) });
       pushRecent($('#r-stage'), String(r.number), r.payout > r.bet, 'n-' + r.color, wheel.animated);
     };
   });

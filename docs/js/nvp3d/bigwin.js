@@ -6,14 +6,12 @@
    Tap/spacja (Player.skip): skok do końcowej kwoty (etykieta „stopFinal”), drugi raz – zakończenie („stopOut”).
    Efekty jednorazowe (dźwięk, wybuchy, fajerwerki) nie odpalają się podczas przewijania – tylko stan (napis, kwota). */
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
-import { tierSteps } from './events.js';
+import { TIERS, tierSteps } from '../fx/tiers.js';
 
-const WORDS = { duza: 'DUŻA', mega: 'MEGA', epicka: 'EPICKA', diabelska: 'DIABELSKA', max: 'MAKSYMALNA' };
-const RAY = { duza: '#ffc83a', mega: '#ff9a1e', epicka: '#d466ff', diabelska: '#ff3b3b', max: '#fff3b0' };
-const FW = {
-  duza: ['#ffd23d', '#fff1b8'], mega: ['#ff9a1e', '#ffd23d', '#ff5a8a'], epicka: ['#d466ff', '#5ab4ff', '#ffd23d'],
-  diabelska: ['#ff3b3b', '#ff9a1e', '#ffd23d'], max: ['#fff3b0', '#5ab4ff', '#ff5a8a', '#4cd964', '#d466ff', '#ffd23d'],
-};
+// napisy, kolory promieni i fajerwerków progów – wspólne dla całej strony (js/fx/tiers.js)
+const WORDS = Object.fromEntries(TIERS.map((t) => [t.id, t.word]));
+const RAY = Object.fromEntries(TIERS.map((t) => [t.id, t.color]));
+const FW = Object.fromEntries(TIERS.map((t) => [t.id, t.fw]));
 const RATE = [14, 26, 46, 76, 120];            // monety na sekundę (przy pełnej jakości)
 const SEG = [3.0, 2.4, 2.4, 2.6, 3.0];         // czas nabijania licznika w każdym progu (s)
 const fmtX = (v) => `×${(Math.round(v * 100) / 100).toLocaleString('pl-PL', { maximumFractionDigits: 2 })}`;

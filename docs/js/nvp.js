@@ -139,7 +139,8 @@
     const getBet = G.wireBet(view, 'nv-bet', 'nvp');
     const gridEl = $('#nv-grid'), linesEl = $('#nv-lines'), over = $('#nv-over'), winEl = $('#nv-win'), stage = $('#nv-stage'), arena = $('#nv-arena');
     const btn = $('#nv-spin'), buyBtn = $('#nv-buy'), fast = $('#nv-fast');
-    fast.checked = G.store.get('nvp.fast', false);
+    // szybkie animacje: przełącznik gry, a jeśli gracz go nie ruszał – ustawienie „Szybkie animacje” z profilu (silnik efektów)
+    fast.checked = typeof FX !== 'undefined' ? FX.fast('dk.nvp.fast') : G.store.get('nvp.fast', false);
     fast.onchange = () => G.store.set('nvp.fast', fast.checked);
     // ── muzyka i warstwy dźwięku (nvp-audio.js); całość idzie za globalnym przyciskiem dźwięku strony ──
     const A = typeof NvPAudio !== 'undefined' ? NvPAudio : null;
@@ -208,7 +209,9 @@
 
     // ── scena 3D (three.js): miasteczko i zawodnicy. Bez WebGL2 albo przy błędzie zostaje wersja 2D. ──
     let s3d = null;
-    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // tryb lekki: ograniczony ruch w systemie albo efekty „lekkie / wyłączone” w profilu (bez wstrząsów, mniej cząsteczek)
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches || (typeof FX !== 'undefined' && FX.reduced());
+    const fxOff = () => typeof FX !== 'undefined' && !FX.enabled();
     /** Okienka zawodników na stronie (scena stawia w nich postacie 3D): od góry okienka do napisu z imieniem. */
     function anchors() {
       const a = arena.getBoundingClientRect();
@@ -237,7 +240,7 @@
       };
       prog(0.1, 'Ładowanie sceny');
       NvP3D.loadScene()
-        .then((m) => { if (!alive) return null; prog(0.4); return m.createScene(arena, { side: curSide, anchors, reduced: reducedMotion, onProgress: prog, SYM }); })
+        .then((m) => { if (!alive) return null; prog(0.4); return m.createScene(arena, { side: curSide, anchors, reduced: reducedMotion, onProgress: prog, SYM, fxScale: () => (fxOff() ? 0 : 1) }); })
         .then((sc) => {
           if (!sc) return;
           if (!alive) { sc.dispose(); return; }

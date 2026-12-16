@@ -4,32 +4,15 @@
    i liczba spinów pochodzą wyłącznie z serwera. Jedyne „obliczenia” to czysto wizualne decyzje
    (np. na którym bębnie budować napięcie, który próg wielkiej wygranej pokazać). */
 
-/** Progi wielkich wygranych (× stawka). Pokazujemy je tylko, gdy wypłata > koszt spinu. */
-export const TIERS = [
-  { id: 'max', min: 10000, name: 'MAKSYMALNA WYGRANA' },
-  { id: 'diabelska', min: 500, name: 'DIABELSKA WYGRANA' },
-  { id: 'epicka', min: 100, name: 'EPICKA WYGRANA' },
-  { id: 'mega', min: 40, name: 'MEGA WYGRANA' },
-  { id: 'duza', min: 15, name: 'DUŻA WYGRANA' },
-];
+/** Progi wielkich wygranych (× stawka) – wspólne dla całej strony (js/fx/tiers.js). Pokazujemy je tylko, gdy wypłata > koszt spinu. */
+import { TIERS, tierOf as tierOfFx, tierSteps } from '../fx/tiers.js';
+export { TIERS, tierSteps };
 /**
  * Próg wygranej. payout/bet/cost w groszach (tak jak z serwera).
  * - wypłata ≤ koszt (strata albo zwrot) → 'none': żadnego świętowania, tylko cicha informacja o kwocie
  * - wypłata > koszt, ale < 15× stawki → 'small': zwykła wygrana
  */
-export function tierOf(payout, bet, cost = bet, capped = false) {
-  if (!(payout > cost)) return 'none';
-  if (capped) return 'max';
-  const x = payout / bet;
-  for (const t of TIERS) if (x >= t.min) return t.id;
-  return 'small';
-}
-/** Progi, przez które przechodzi licznik big win (od najniższego do docelowego) – do nabijania kwoty. */
-export function tierSteps(tier) {
-  const order = ['duza', 'mega', 'epicka', 'diabelska', 'max'];
-  const i = order.indexOf(tier);
-  return i < 0 ? [] : order.slice(0, i + 1).map((id) => TIERS.find((t) => t.id === id));
-}
+export const tierOf = (payout, bet, cost = bet, capped = false) => tierOfFx(payout, bet, cost, { capped });
 
 const COUNT_S = (cells) => cells.reduce((a, s) => a + (s === 'S' ? 1 : 0), 0);
 /**
