@@ -2965,3 +2965,8 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 .bj-cards.res-bust .pcard { filter: saturate(.55) brightness(.8); box-shadow: 0 0 0 2px rgba(237,65,99,.85), 0 4px 10px rgba(0,0,0,.4); }
 .bj-total { transition: opacity .25s; }
 .bj-total.fx-hold { opacity: 0; }
+
+/* ───────── Oprawa Przeprawy (js/fx/games/cross.js): żar ulicy rośnie z każdym pasem (bez pulsowania) ───────── */
+.cx-stage.fxx .cx-road::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 3;
+  background: radial-gradient(ellipse at 50% 120%, rgba(255,70,20,.55), transparent 60%), radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(160,10,30,.6) 100%);
+  opacity: calc(var(--cx-heat, 0) * .85); transition: opacity .6s ease; }
