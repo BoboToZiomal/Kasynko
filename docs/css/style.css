@@ -2978,3 +2978,8 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 .reels.gl.win .payline { animation: none; transition: background .3s, box-shadow .3s; }
 .paytable .pt-sym img { width: 22px; height: 22px; vertical-align: middle; margin-right: 1px; }
 .paytable .pt-sym .pt-any { font-weight: 700; color: var(--muted, #b9a); padding: 0 4px; }
+
+/* ───── Premium FX: Kuźnia i Ustawka – złote monety lecące do licznika wygranej ───── */
+.fx-flycoin { position: fixed; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; z-index: 60; pointer-events: none;
+  background: radial-gradient(circle at 36% 32%, #fff6c0 0%, #f5c02a 45%, #a8740c 100%); border: 2px solid #6a4204; outline: 2px dashed rgba(106, 66, 4, .55); outline-offset: -8px;
+  box-shadow: 0 0 10px rgba(255, 200, 60, .7), inset 0 -2px 0 rgba(90, 50, 0, .45); will-change: transform; }

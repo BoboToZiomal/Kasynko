@@ -96,8 +96,10 @@ const Games = (() => {
     clearTimeout(popTimer);
     // od progu wielkiej wygranej dźwięk gra ekran efektów (fanfara progów) – bez podwójnej fanfary
     if (!silent && !(fxOn && payout >= stake * FX.BIG)) Sound.play(kind === 'lose' ? 'lose' : kind === 'push' ? 'push' : mult >= 10 ? 'bigwin' : 'win');
-    if (fxOn) FX.win({ payout, bet: stake, el: host }).then(() => FX.toBalance({ from: host, payout, bet: stake }));
+    // Promise: koniec efektu wygranej (przy wielkiej wygranej – po ekranie progów); gry mogą na niego poczekać
+    const done = fxOn ? FX.win({ payout, bet: stake, el: host }).then(() => { FX.toBalance({ from: host, payout, bet: stake }); }) : Promise.resolve();
     popTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, lines && lines.length ? 4500 : 2800);
+    return done.catch(() => {});
   }
   const clearPop = (host) => $$('.result-pop', host).forEach((e) => e.remove());
 

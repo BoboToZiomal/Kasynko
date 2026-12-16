@@ -126,11 +126,17 @@
     const getBet = G.wireBet(view, 'kz-bet', 'forge');
     const gridEl = $('#kz-grid'), heatEl = $('#kz-heat'), badgeEl = $('#kz-badges'), over = $('#kz-over'), winEl = $('#kz-win'), stage = $('#kz-stage');
     const btn = $('#kz-spin'), fast = $('#kz-fast');
-    fast.checked = G.store.get('forge.fast', false);
+    // szybkie animacje: własny przełącznik gry, a dopóki gracz go nie ruszy – ustawienie z profilu
+    fast.checked = typeof FX !== 'undefined' ? FX.fast('dk.forge.fast') : G.store.get('forge.fast', false);
     fast.onchange = () => G.store.set('forge.fast', fast.checked);
     let alive = true, busy = false, mode = 'manual', auto = null, grid = Array.from({ length: 30 }, randSym), heat = new Array(30).fill(0), pendingBonus = false;
+    let lastUser = null;                                   // saldo z ostatniej odpowiedzi serwera (wyjście w trakcie animacji)
     const timers = [];
-    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); });
+    // oprawa (js/fx/games/cascade.js): iskry, nabijanie kwoty, żar, młot i monety, bonus; bez niej – dotychczasowe animacje
+    let X = null;
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('cascade').then((m) => { if (m && alive) X = m.createCascade({ game: 'forge', board: $('.kz-gridwrap', view), win: winEl }); }).catch(() => {});
+    const fxBig = () => typeof FX !== 'undefined' && FX.enabled();
+    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); X?.reset(); if (lastUser) setUser(lastUser); });
     const T = (ms) => (fast.checked ? ms * 0.45 : ms);
     const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, T(ms))));
     const updBuy = () => { for (const k in BUY) $(`#kz-c-${k}`).textContent = ` · ${fmt(getBet() * BUY[k])} ŻK`; };
@@ -147,7 +153,7 @@
         hCells[i].dataset.l = v >= 2 ? Math.min(7, Math.log2(v)) : 0;
         bCells[i].className = `kz-b${v >= 2 ? ' on' : ''}`;
         bCells[i].textContent = v >= 2 ? `×${v}` : '';
-        if (anim && v !== was && v >= 1) { bCells[i].classList.add('up'); hCells[i].classList.add('up'); }
+        if (anim && v !== was && v >= 1) { bCells[i].classList.add('up'); hCells[i].classList.add('up'); if (v > was) X?.heat(hCells[i], v); }
       });
       heat = [...m];
     }
@@ -183,9 +189,11 @@
       Sound.play('gem', Math.min(12, run.n++ * 2));
       winEl.innerHTML = step.wins.map((w) => `<span class="zl-wtag">${w.n}× ${esc(NAMES[w.s])}${w.mult >= 2 ? ` <i class="kz-mt">×${w.mult}</i>` : ''} <b>${fmt(Math.floor(bet * w.x))}</b></span>`).join('') +
         `<span class="zl-wsum">Razem: <b>${fmt(Math.floor(bet * run.x))} ŻK</b></span>`;
+      X?.total($('.zl-wsum b', winEl), Math.floor(bet * run.x));
       await wait(800);
       const rem = new Set(step.removed);
       cells().forEach((c, i) => { if (rem.has(i)) c.animate([{ transform: 'scale(1)', opacity: 1, filter: 'brightness(1)' }, { transform: 'scale(1.3)', opacity: 0, filter: 'brightness(2.5)' }], { duration: T(260), fill: 'forwards' }); });
+      X?.burst(cells().filter((c, i) => rem.has(i)), x);
       Sound.play('click');
       setHeat(step.m, true);
       await wait(300);
@@ -209,10 +217,13 @@
       const cs = cells();
       grid.forEach((s, i) => { if (s === 'H') { cs[i].classList.remove('strike'); void cs[i].offsetWidth; cs[i].classList.add('strike'); } });
       Sound.play('punch', 5);
+      X?.strike(cs.filter((c, i) => grid[i] === 'H'));
       await wait(450);
       let k = 0;
       grid.forEach((s, i) => { if (s[0] === 'C') { timers.push(setTimeout(() => { if (!alive) return; cs[i].classList.add('grab'); Sound.play('coinIn' in Sound ? 'coinIn' : 'cashout'); }, T(k++ * 140))); } });
-      await wait(k * 140 + 300);
+      // złote monety lecą z pól do licznika wygranej
+      if (X) await Promise.all([X.coins(cs.filter((c, i) => grid[i][0] === 'C')), wait(k * 140 + 300)]);
+      else await wait(k * 140 + 300);
       winEl.innerHTML = `<span class="zl-wsum">${sp.ham > 1 ? `${sp.ham} młoty × ` : 'Młot zbiera '}monety: <b class="gold">${fmt(Math.floor(bet * sp.coins))}</b>${sp.ham > 1 ? ` = <b>${fmt(Math.floor(bet * sp.coinX))} ŻK</b>` : ' ŻK'}</span>`;
       await wait(900);
     }
@@ -221,6 +232,7 @@
 
     /** Jeden spin: spadanie, kaskady, młot. Zwraca wygraną spinu (× stawka). */
     async function playSpin(sp, bet) {
+      X?.resetTotal();
       await dropOut();
       setHeat(sp.mStart);
       await dropIn(sp.grid);
@@ -239,10 +251,14 @@
     const bigWinTitle = (x) => (x >= 100 ? 'PIEKIELNY ŻAR!' : x >= 50 ? 'MEGA KUCIE!' : x >= 20 ? 'GORĄCO!' : '');
 
     async function finish(r) {
-      setUser(r.user);
+      setUser(r.user); lastUser = null;
       const paidX = r.payout / r.cost;
       const title = bigWinTitle(paidX);
-      if (title) {
+      if (fxBig() && r.payout > 0) {
+        // wspólne progi (Duża od 15× … Diabelska): ekran wielkiej wygranej z silnika efektów, mniejsze – monety i iskry
+        if (r.capped) Sound.play('bigwin');
+        await G.resultPop(stage, { mult: paidX, payout: r.payout, kind: r.payout > r.cost ? 'win' : 'push', bet: r.cost, note: r.capped ? 'Maksymalna wygrana!' : r.buy ? 'ceny bonusu' : '' });
+      } else if (title) {
         Sound.play('bigwin');
         overlay(`<div class="zl-ov-t">${title}</div><div class="zl-ov-amt">${coin()}${fmt(r.payout)} ŻK</div><small>${num(paidX)}× ${r.buy ? 'ceny bonusu' : 'stawki'}${r.capped ? ' – maksymalna wygrana!' : ''}</small>`, 'big');
         await wait(2600); hideOver();
@@ -273,6 +289,7 @@
       overlay(resumed
         ? `<div class="zl-ov-t">${TIER[t].toUpperCase()} TRWA</div><div>Wracamy do przerwanego bonusu</div><small>${TIER_DESC[t]}</small>`
         : `<div class="zl-ov-t">${TIER[t].toUpperCase()}!</div><div>${st.buy ? 'Kupiony bonus' : 'Pieczęcie złamane'} – <b>${st.fsStart} darmowych spinów</b></div><small>${TIER_DESC[t]}</small>`, `intro t${t}`);
+      X?.intro();
       await wait(2300); hideOver();
       setHeat(st.last ? st.last.m : new Array(30).fill(t === 3 ? 2 : t === 2 ? 1 : 0));
       let k = st.step || 0;
@@ -283,15 +300,17 @@
           if (!alive) return null;
           const n = await nextFree();
           if (!n) return null;
+          lastUser = n.user;
           const sp = n.spin;
           showBalance(n.user.balance - n.added);
           $('#kz-fs b').textContent = `${k + 1} / ${k + 1 + sp.left}`;
           await playSpin(sp, st.bet);
           showBalance(n.user.balance);
           k++;
-          if (sp.retrig) { Sound.play('bonus'); overlay('<div class="zl-ov-t small">+5 SPINÓW!</div><div>Kolejne pieczęcie w ogniu</div>', 'retrig'); await wait(1300); hideOver(); }
+          if (sp.retrig) { Sound.play('bonus'); overlay('<div class="zl-ov-t small">+5 SPINÓW!</div><div>Kolejne pieczęcie w ogniu</div>', 'retrig'); X?.retrig(); await wait(1300); hideOver(); }
           if (n.done) {
             overlay(`<div class="zl-ov-t">KUŹNIA WYGASA</div><div>Wygrana z bonusu: <b>${fmt(Math.floor(n.final.bet * n.final.freeX))} ŻK</b></div>`, 'outro');
+            X?.resetTotal(); X?.total($('b', over), Math.floor(n.final.bet * n.final.freeX));
             await wait(2000); hideOver();
             setHud(null, 0);
             setHeat(new Array(30).fill(0));
@@ -307,7 +326,8 @@
       let r;
       try { r = await api('/games/forge/spin', { amount: bet / 100, buy: buy || null }); }
       catch (e) { toast(e.message, 'err'); return null; }
-      if (!alive) return null;
+      lastUser = r.user;
+      if (!alive) { setUser(r.user); return null; }
       showBalance(r.user.balance - r.payout);
       G.clearPop(stage);
       Sound.play(buy ? 'bonus' : 'reelStart');
@@ -315,6 +335,7 @@
         await playSpin(r.base, r.bet);
         if (r.tier) {
           cells().forEach((c, i) => { if (grid[i] === 'S') c.classList.add('win'); });
+          X?.scatter(cells().filter((c, i) => grid[i] === 'S'));
           winEl.innerHTML = `<span class="zl-wsum">${r.base.sc}× Pieczęć – bonus <b class="gold">${TIER[r.tier]}</b>!</span>`;
           await wait(1100);
         }
