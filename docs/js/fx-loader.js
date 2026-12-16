@@ -31,6 +31,7 @@ const FX = (() => {
   const load = () => (mod ||= import(url('index.js')).catch((e) => { mod = null; throw e; }));
   // lekki moduł interfejsu (żetony do salda, awans VIP): tylko GSAP, bez three.js – także poza grami
   let hud = null;
+  const games = {};
   const loadHud = () => (hud ||= import(url('hud.js')).catch((e) => { hud = null; throw e; }));
   const callHud = (name) => (...a) => (level() === 'off' ? Promise.resolve(null)
     : loadHud().then((m) => m[name](...a)).catch((e) => { console.warn('Efekty:', e?.message || e); return null; }));
@@ -70,6 +71,9 @@ const FX = (() => {
     confetti: call('confetti'), counter: call('counter'),
     /** Żetony lecące do salda: { from, payout, bet } albo { from, amount } (bonus). */
     toBalance: callHud('toBalance'),
+    /** Oprawa konkretnej gry (js/fx/games/<nazwa>.js) – ładowana zawsze, także przy wyłączonych efektach
+        (sama animacja gry zostaje, wyłączają się tylko efekty). Promise modułu albo null przy błędzie. */
+    game: (name) => (games[name] ||= import(url('games/' + name + '.js')).catch((e) => { delete games[name]; console.warn('Oprawa gry:', e?.message || e); return null; })),
     /** Ekran awansu VIP: { level, index, bonusMult, next, nextBonusMult }. */
     vipUp: callHud('vipUp'),
     clear: () => (mod ? mod.then((m) => m.clear()) : Promise.resolve()),

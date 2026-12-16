@@ -2905,3 +2905,31 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 .fx-vip-sub { position: relative; color: var(--muted); font-size: 14px; font-weight: 600; margin: 6px 0 16px; }
 .fx-vip-ok { position: relative; min-width: 140px; }
 .fx-vip.lite .fx-vip-rays { display: none; }
+
+/* ── Kości: oprawa rzutu (js/fx/games/dice.js) ── */
+.dice-marker.fxd { transition: none; }
+.dice-marker.fxd .die { will-change: transform; }
+.dice-read { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 18px auto -14px; min-height: 64px; }
+.dice-read .dr-val { font-family: var(--display); font-size: 46px; line-height: 1; letter-spacing: .02em; font-variant-numeric: tabular-nums; color: var(--muted);
+  transition: color .25s, text-shadow .25s; }
+.dice-read .dr-tag { min-height: 18px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.dice-read.rolling .dr-val { color: var(--text); }
+.dice-read.win .dr-val { color: var(--green); text-shadow: 0 0 22px rgba(47,208,138,.45); }
+.dice-read.win .dr-tag { color: var(--green); }
+.dice-read.lose .dr-val { color: var(--red); }
+.dice-read.lose .dr-tag { color: var(--red); opacity: .8; }
+.dice-read.near .dr-tag { color: var(--gold); opacity: 1; }
+.dice-trail { position: absolute; top: 50%; height: 16px; margin-top: -8px; border-radius: 99px; pointer-events: none; z-index: 1; visibility: hidden;
+  background: linear-gradient(90deg, rgba(255,210,61,0), rgba(255,210,61,.55) 70%, rgba(255,245,200,.95));
+  box-shadow: 0 0 14px rgba(255,190,60,.55); }
+.dice-trail.rev { background: linear-gradient(270deg, rgba(255,210,61,0), rgba(255,210,61,.55) 70%, rgba(255,245,200,.95)); }
+.dice-ring { position: absolute; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; pointer-events: none; z-index: 1; visibility: hidden;
+  border: 3px solid #fff; }
+.dice-ring.win { border-color: var(--green); box-shadow: 0 0 16px rgba(47,208,138,.7); }
+.dice-ring.lose { border-color: var(--red); box-shadow: 0 0 12px rgba(237,65,99,.5); }
+.dice-plus { position: absolute; left: 50%; bottom: 100%; margin-bottom: 26px; translate: -50% 0; white-space: nowrap; pointer-events: none; visibility: hidden;
+  font-weight: 800; font-size: 17px; color: #ffd23d; text-shadow: 0 1px 0 #6b3a00, 0 0 12px rgba(255,190,60,.55); font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .dice-read { margin: 12px auto -10px; min-height: 56px; }
+  .dice-read .dr-val { font-size: 40px; }
+}

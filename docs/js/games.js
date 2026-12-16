@@ -1295,6 +1295,7 @@ const Games = (() => {
             <div class="seg" id="d-mode"><button data-m="under">Poniżej</button><button data-m="over">Powyżej</button></div></div>
           <div class="profit-line"><span>Wygrana przy trafieniu</span><span id="d-profit"></span></div>
           <button class="btn btn-green btn-lg btn-block" id="d-roll">${I.dice}Rzuć</button>
+          <label class="check"><input type="checkbox" id="d-fast"> Szybkie animacje</label>
           <p class="dim" style="font-size:13px;margin:0">Serwer losuje liczbę od 0,00 do 99,99. Przewaga kasyna: 1%.</p>
         </div>
         <div class="game-stage" id="d-stage">
@@ -1310,6 +1311,7 @@ const Games = (() => {
                 </div>
               </div>
               <div class="dice-labels"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+              <div class="dice-read" id="d-read" aria-live="polite"><span class="dr-val">–</span><span class="dr-tag"></span></div>
             </div>
             <div class="dice-stats">
               <div class="field" style="margin:0"><label>Mnożnik</label><div class="input-wrap"><input class="input" id="d-mult" type="number" step="0.0001" min="1.0102" max="49.5"><span class="suffix muted" style="font-weight:700">×</span></div></div>
@@ -1367,6 +1369,17 @@ const Games = (() => {
     $('#d-bet').addEventListener('input', () => sync());
     sync();
 
+    // szybkie animacje: własny przełącznik gry, a dopóki gracz go nie ruszy – ustawienie z profilu
+    const fastEl = $('#d-fast');
+    fastEl.checked = typeof FX !== 'undefined' ? FX.fast('dk.dice.fast') : store.get('dice.fast', false);
+    fastEl.onchange = () => store.set('dice.fast', fastEl.checked);
+    // oprawa rzutu (js/fx/games/dice.js, GSAP); bez niej – dotychczasowa animacja CSS
+    let pres = null;
+    const presReady = typeof FX !== 'undefined' ? FX.game('dice').then((m) => {
+      if (m && view.isConnected) pres = m.createDice({ stage: $('#d-stage'), rail: $('#d-rail'), marker: $('#d-marker'), val: $('#d-roll-val'), read: $('#d-read') });
+    }) : Promise.resolve();
+    onLeave(() => pres?.reset());
+
     const btn = $('#d-roll');
     let busy = false;
     btn.onclick = async () => {
@@ -1375,6 +1388,16 @@ const Games = (() => {
       try {
         Sound.play('dice');
         const r = await api('/games/dice/roll', { amount: getBet() / 100, target, mode });
+        await presReady;
+        if (pres) {
+          // wynik z serwera → przelot kostki → saldo i historia po wylądowaniu → efekty wygranej
+          await pres.roll(r, { mode, target });
+          if (!view.isConnected) return;
+          setUser(r.user);
+          pushRecent($('#d-stage'), r.roll.toFixed(2), r.payout > r.bet);
+          pres.celebrate(r);
+          return;
+        }
         Sound.later(1050, r.won ? 'win' : 'lose');
         const m = $('#d-marker'), val = $('#d-roll-val');
         const from = parseFloat(val.textContent.replace(',', '.')) || 50;
