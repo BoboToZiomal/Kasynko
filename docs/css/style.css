@@ -3008,3 +3008,21 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 .dr-stage.fxx .dr-drill::after { content: ''; position: absolute; left: 50%; bottom: -14%; width: 120%; height: 42%; transform: translateX(-50%);
   border-radius: 50%; pointer-events: none; opacity: var(--dr-heat, 0); mix-blend-mode: screen;
   background: radial-gradient(closest-side, rgba(255, 220, 140, .95), rgba(255, 110, 30, .6) 45%, rgba(255, 40, 10, 0) 100%); }
+
+/* ── Premium FX: Giełda i Giełda 24/7 – byk i diabeł-niedźwiedź, alarm krachu ── */
+.sx-beasts { position: absolute; right: 16px; top: 70px; transform: translateY(-50%); display: flex; gap: 8px; z-index: 2; pointer-events: none; }
+.sx-beast { width: 68px; height: 68px; opacity: .8; transition: opacity .5s, filter .5s, transform .5s; }
+.sx-beast svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.sx-beast .st { fill: rgba(235,255,240,.85); opacity: 0; }
+.sx-beasts[data-m="up"] .bull { opacity: 1; transform: scale(1.1); filter: drop-shadow(0 0 10px rgba(61,220,132,.65)); }
+.sx-beasts[data-m="up"] .bear { opacity: .35; transform: scale(.9); filter: grayscale(.7); }
+.sx-beasts[data-m="down"] .bear { opacity: 1; transform: scale(1.1); filter: drop-shadow(0 0 10px rgba(255,59,85,.7)); }
+.sx-beasts[data-m="down"] .bull { opacity: .35; transform: scale(.9); filter: grayscale(.7); }
+.sx-alarm { display: none; opacity: 0; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 3;
+  box-shadow: inset 0 0 0 3px rgba(255,40,70,.9), inset 0 0 90px 12px rgba(255,20,50,.5);
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(255,0,40,.2)); }
+.fxx .sx-boom { animation: none; }
+@media (max-width: 640px) {
+  .sx-beasts { right: 10px; gap: 4px; }
+  .sx-beast { width: 46px; height: 46px; }
+}

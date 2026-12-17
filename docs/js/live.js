@@ -1120,6 +1120,11 @@
     let st = null, ticks = [], round = null, busy = false, raf = 0, shown = 0, histKey = '';
     let crashView = null;          // { ticks, price, at } – ostatnia runda do pokazania krachu
     let myCost = null;             // ile miałem w akcjach w poprzednim stanie (do komunikatu o krachu)
+    // oprawa: świecąca linia, byk i diabeł-niedźwiedź, alarm krachu, deszcz monet (bez niej – dawny wykres)
+    let FXS = null, alive = true, strong = 0;
+    const sxStage = $('.stock-stage', view);
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('stock').then((m) => { if (m && alive) { FXS = m.createStock({ stage: sxStage, canvas, priceEl }); sxStage.fxStock = FXS; } }).catch(() => {});
+    onLeave(() => { alive = false; FXS?.dispose(); FXS = null; });
 
     const pctVal = (el, max) => {
       const v = parseFloat(String(el.value).replace(',', '.'));
@@ -1167,7 +1172,7 @@
       hi += span * 0.2; lo = Math.max(0, lo - span * 0.12);
       const head = $('.st-head', view);
       const padL = w < 500 ? 44 : 58, padR = w < 500 ? 66 : 78, padB = 34;
-      const padT = Math.min(h * 0.45, head ? head.offsetTop + head.offsetHeight + 14 : 140);
+      const padT = Math.min(h * 0.45, Math.max(head ? head.offsetTop + head.offsetHeight + 14 : 140, FXS ? FXS.bottom() + 22 : 0));
       const dur = Math.max(30000, (tEnd - t0) * 1.12);
       const X = (t) => padL + ((t - t0) / dur) * (w - padL - padR);
       const Y = (v) => h - padB - ((v - lo) / (hi - lo)) * (h - padT - padB);
@@ -1193,7 +1198,8 @@
       ctx.beginPath();
       T.forEach(([t, v], i) => { if (i === 0) ctx.moveTo(X(t), Y(v)); else ctx.lineTo(X(t), Y(v)); });
       ctx.lineTo(X(tEnd), Y(last));
-      if (showCrash) ctx.lineTo(X(tEnd) + 4, Y(0));
+      if (showCrash) { const f = FXS ? FXS.crashFall() : 1; ctx.lineTo(X(tEnd) + 4 * f, Y(last * (1 - f))); }
+      if (FXS) FXS.glowStroke(ctx, col, 2.5);
       ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
       ctx.lineTo(X(tEnd), h - padB); ctx.lineTo(X(T[0][0]), h - padB); ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, h - padB);
@@ -1207,8 +1213,9 @@
         ctx.fillStyle = '#ffd54a'; ctx.font = '700 12px Rubik, Arial, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
         ctx.fillText(`${mine.buys > 1 ? 'Średni kurs zakupu' : 'Twój zakup'} ${fmtP(mine.buy)}`, padL + 6, by - 4);
       }
-      if (showCrash) return;
+      if (showCrash) { FXS?.mark(X(tEnd), Y(last)); return; }
       const hx = X(tEnd), hy = Y(last);
+      if (FXS) FXS.headGlow(ctx, hx, hy, col);
       ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.fillStyle = col;
       ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
       ctx.fillRect(w - padR + 4, hy - 11, padR - 8, 22);
@@ -1225,15 +1232,18 @@
       const now = srvNow();
       const crashing = crashView && now - crashView.at < 4500;
       const bet = betting();
-      if (wasBetting === true && !bet) Sound.play('launch');
+      if (wasBetting === true && !bet) { Sound.play('launch'); FXS?.bell(); }
       wasBetting = bet;
       if (crashing) {
         priceEl.textContent = fmtP(crashView.price); priceEl.className = 'cr-mult crashed';
         chgEl.textContent = '';
+        FXS?.setMood(-1);
         setCenter(`<div class="sx-boom">KRACH!</div><div class="dim">przy kursie ${fmtP(crashView.price)}</div>${crashView.lost ? `<div class="sx-lost">Twoje akcje za ${fmt(crashView.lost)} ŻK przepadły</div>` : ''}`);
         return;
       }
+      FXS?.rise();
       if (bet) {
+        FXS?.setMood(0); strong = 0;
         const left = st.startAt - now, c = secs(left);
         if (c !== lastCount && c <= 3 && c > 0) Sound.play('countdown');
         lastCount = c;
@@ -1255,6 +1265,14 @@
         priceEl.className = `cr-mult ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`;
         chgEl.textContent = `${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2).replace('.', ',')}%`;
         chgEl.className = `st-chg ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`;
+        if (FXS) {
+          // trend z ostatnich ~4 s (10 ticków); mocny ruch (ok. ±9%) – reakcja byka albo diabła-niedźwiedzia
+          const m = Math.log(c / ticks[Math.max(0, n - 11)][1]) / 0.1;
+          FXS.setMood(m);
+          const sd = Math.abs(m) >= 0.9 ? Math.sign(m) : 0;
+          if (sd && sd !== strong) { FXS.react(sd); FXS.burst(sd, 0.8); }
+          strong = Math.abs(m) < 0.5 ? 0 : sd || strong;
+        }
       }
     }
     raf = requestAnimationFrame(frame);
@@ -1330,10 +1348,14 @@
       // krach zabrał moje akcje albo auto-sprzedaż je sprzedała
       if (myCost && !mine && !r.sold && !r.refunded) {
         const t = r.done.find((x) => x.mine && x.auto);
-        if (t) G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, kind: t.payout >= t.bet ? 'win' : 'push', note: t.auto === 'tp' ? 'Auto-sprzedaż: zysk' : 'Auto-sprzedaż: strata' });
+        if (t && t.payout > t.bet) FXS?.profit(t.payout / t.bet);
+        if (t) G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, bet: t.bet, kind: t.payout >= t.bet ? 'win' : 'push', note: t.auto === 'tp' ? 'Auto-sprzedaż: zysk' : 'Auto-sprzedaż: strata' });
         else if (prevRound !== null && r.round !== prevRound && crashView) { crashView.lost = myCost; Sound.later(250, 'lose'); }
       }
-      if (prevRound !== null && r.round !== prevRound && lastRoundSeen !== r.round) Sound.play('bomb');
+      if (prevRound !== null && r.round !== prevRound && lastRoundSeen !== r.round) {
+        Sound.play('bomb');
+        if (crashView && srvNow() - crashView.at < 3000) FXS?.crash({ mine: !!crashView.lost });
+      }
       lastRoundSeen = r.round;
       if (mine && (firstApply || !myCost)) { tpIn.value = mine.tp ?? ''; slIn.value = mine.sl ?? ''; }
       myCost = mine ? mine.cost : null; firstApply = false;
@@ -1368,7 +1390,8 @@
           const r = await load('/live/stock/sell', { part: a === 'half' ? 0.5 : 1 });
           if (r.refunded) toast(`Zakup wycofany – ${fmt(r.refunded)} ŻK wróciło na saldo`, 'ok');
           const s = r.sold;
-          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, kind: s.payout >= s.amount ? 'win' : 'push', note: s.full ? 'Sprzedane' : 'Sprzedana połowa' });
+          if (s && s.payout > s.amount) FXS?.profit(s.payout / s.amount);
+          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, bet: s.amount, kind: s.payout >= s.amount ? 'win' : 'push', note: s.full ? 'Sprzedane' : 'Sprzedana połowa' });
         } else if (a === 'auto') {
           await load('/live/stock/auto', { tp: pctVal(tpIn, 100000), sl: pctVal(slIn, 99) });
           toast('Auto-sprzedaż zmieniona', 'ok');
@@ -1486,6 +1509,11 @@
     let st = null, ticks = [], hist = [], split = null, busy = false, raf = 0, shown = 0, built = false;
     let btnKey = '', cardKey = '', tabKey = '', rank = null, rankAt = 0;
     const names = {};
+    // oprawa: świecąca linia, byk i diabeł-niedźwiedź (trend 5 min, wyniki plotek), alarm likwidacji, deszcz monet
+    let FXS = null, alive = true;
+    const gxStage = $('.s24-stage', view);
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('stock').then((m) => { if (m && alive) { FXS = m.createStock({ stage: gxStage, canvas, priceEl }); gxStage.fxStock = FXS; } }).catch(() => {});
+    onLeave(() => { alive = false; FXS?.dispose(); FXS = null; });
 
     const pctVal = (el, max) => {
       const v = parseFloat(String(el.value).replace(',', '.'));
@@ -1631,6 +1659,9 @@
       }).join('') : '<div class="empty" style="padding:14px">Na razie cisza na rynku – nowa plotka pojawia się średnio co ok. 2 minuty.</div>');
       updateNewsTimes();
       if (fresh && st.news.some((n) => !old.has(`${n.id}:${n.done}`) && n.done)) Sound.play('chip');
+      // wynik plotki dla oglądanego wykresu: byk albo diabeł-niedźwiedź reaguje, iskry przy kursie
+      const hit = fresh && st.news.find((n) => n.done && !old.has(`${n.id}:${n.done}`) && (vw === 'WIG' || (n.syms || []).includes(vw)));
+      if (hit && FXS) { FXS.react(hit.up ? 1 : -1, { force: true }); FXS.burst(hit.up ? 1 : -1, Math.min(1.6, 0.6 + Number(hit.size || 0) / 4)); }
     }
     function updateNewsTimes() {
       $$('#gx-news .gx-nt').forEach((el) => { el.textContent = `${secsAgo(Number(el.dataset.at))} temu`; });
@@ -1696,7 +1727,7 @@
       hi += span * 0.18; lo -= span * 0.12;
       const head = $('.st-head', view);
       const padL = w < 500 ? 44 : 58, padR = w < 500 ? 66 : 78, padB = 34;
-      const padT = Math.min(h * 0.45, head ? head.offsetTop + head.offsetHeight + 14 : 140);
+      const padT = Math.min(h * 0.45, Math.max(head ? head.offsetTop + head.offsetHeight + 14 : 140, FXS ? FXS.bottom() + 22 : 0));
       const X = (t) => padL + ((t - t0) / (range * 1000)) * (w - padL - padR);
       const Y = (v) => h - padB - ((v - lo) / (hi - lo)) * (h - padT - padB);
       ctx.font = '600 12px Rubik, Arial, sans-serif'; ctx.lineWidth = 1;
@@ -1744,6 +1775,7 @@
       ctx.beginPath();
       vis.forEach(([t, v], i) => { if (i === 0) ctx.moveTo(X(t), Y(v)); else ctx.lineTo(X(t), Y(v)); });
       ctx.lineTo(X(now), Y(last));
+      if (FXS) FXS.glowStroke(ctx, col, range > 300 ? 2 : 2.5);
       ctx.strokeStyle = col; ctx.lineWidth = range > 300 ? 2 : 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
       ctx.lineTo(X(now), h - padB); ctx.lineTo(X(vis[0][0]), h - padB); ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, h - padB);
@@ -1768,6 +1800,7 @@
         }
       }
       const hx = X(now), hy = Y(last);
+      if (FXS) FXS.headGlow(ctx, hx, hy, col);
       ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.fillStyle = col;
       ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
       ctx.fillRect(w - padR + 4, hy - 11, padR - 8, 22);
@@ -1926,7 +1959,8 @@
           const [sym] = k.split(':');
           const t = r.trades.find((x) => x.mine && x.sym === sym && x.auto);
           if (t) {
-            G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, kind: t.payout >= t.bet ? 'win' : 'push',
+            if (t.auto === 'liq') FXS?.liquidated(); else if (t.payout > t.bet) FXS?.profit(t.payout / t.bet);
+            G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, bet: t.bet, kind: t.payout >= t.bet ? 'win' : 'push',
               note: t.auto === 'liq' ? `${sym}: likwidacja` : t.auto === 'tp' ? `${sym}: auto-sprzedaż z zyskiem` : `${sym}: auto-sprzedaż ze stratą` });
           }
         }
@@ -1934,6 +1968,8 @@
       prevMine = now; justClosed.clear();
       syncAuto(false);
       renderQuotes(); renderNews(); renderHead(); renderSide(); renderTab(); renderRecent();
+      const vq = vw === 'WIG' ? r.index : quote(vw);
+      FXS?.setMood((vq?.ch5 ?? 0) / 1.5);
       if (m === 'reset') refresh();
     }
 
@@ -1966,7 +2002,8 @@
           if (part >= 1) justClosed.add(`${p.sym}:${p.side}`);
           const r = await load('/live/stock24/close', { sym: p.sym, side: p.side, part });
           const s = r.sold;
-          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, kind: s.payout >= s.amount ? 'win' : 'push', note: `${s.sym}: ${s.full ? 'sprzedane' : 'sprzedana połowa'}` });
+          if (s && s.payout > s.amount) FXS?.profit(s.payout / s.amount);
+          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, bet: s.amount, kind: s.payout >= s.amount ? 'win' : 'push', note: `${s.sym}: ${s.full ? 'sprzedane' : 'sprzedana połowa'}` });
         } else if (a === 'auto') {
           const p = myPos(tsym);
           if (!p) return;
