@@ -15,11 +15,11 @@
      bigWin({ multiplier, amount } | { payout, bet })  ekran wielkiej wygranej z progami; Promise po zakończeniu
    Ustawienia (FX.level(): pełne / lekkie / wyłączone, FX.turbo()) czyta z js/fx-loader.js. */
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
-import { TIERS, ORDER, tierOf, tierSteps, tierIndex, intensity } from './tiers.js';
+import { TIERS, ORDER, tierOf, tierSteps, tierIndex, intensity, coinsFor } from './tiers.js';
 import { overlay, peekOverlay } from './overlay.js';
 import { bigWinTL } from './bigwin.js';
 
-export { gsap, TIERS, ORDER, tierOf, tierSteps, tierIndex, intensity };
+export { gsap, TIERS, ORDER, tierOf, tierSteps, tierIndex, intensity, coinsFor };
 
 const LOADER = () => (typeof FX !== 'undefined' ? FX : null);                  // globalne FX z fx-loader.js
 const level = () => LOADER()?.level() || 'full';
@@ -152,7 +152,7 @@ export function bigWin({ payout, bet, amount, multiplier, cost, capped = false, 
   tier = tier || tierOf(payout, bet, cost ?? bet, { capped, maxX });
   if (tierIndex(tier) < 0 || off()) return Promise.resolve(tier);
   if (current) clear();
-  const B = bigWinTL({ payout, bet, tier }, {
+  const B = bigWinTL({ payout, bet, cost: cost ?? bet, tier }, {
     ov: ov(), rect: rectOf(el), lite: lite(), turbo: turbo(), fmt: money,
     sound: snd, shake: (s, d) => shake(s, { duration: d }), flash,
   });
@@ -183,7 +183,7 @@ export function win({ payout, bet, cost, el = null, capped = false, maxX = 0, bi
   const o = ov(), R = rectOf(el), k = intensity(payout, bet, cost ?? bet);
   if (o) {
     o.fx.reset(); o.fx.state.pile = false;
-    o.fx.burst(Math.round(4 + 40 * k), R.left + R.width / 2, R.top + R.height, { power: 0.55 + 0.4 * k, spread: 0.35 + 0.25 * k });
+    o.fx.burst(coinsFor(payout, bet, cost ?? bet), R.left + R.width / 2, R.top + R.height, { power: 0.55 + 0.4 * k, spread: 0.35 + 0.25 * k });
     o.fx.sparks(R.left + R.width / 2, R.top + R.height * 0.45, { n: Math.round(10 + 50 * k), color: '#ffd23d' });
     if (k > 0.3) o.fx.firework(R.left + R.width * (0.3 + Math.random() * 0.4), R.top + R.height * 0.25, '#ffd23d', Math.round(40 + 60 * k));
     o.wake(2.5);

@@ -135,7 +135,7 @@
       if (mode !== 'lobby') {                            // pole stawki budujemy raz – odświeżanie nie kasuje wpisanej kwoty
         mode = 'lobby'; side._k = null;
         side.innerHTML = `
-          ${G.betField('sp-bet', store.get('bet.spin', 10))}
+          ${G.betField('sp-bet', 'spin')}
           <button class="btn btn-green btn-lg btn-block" id="sp-join">${I.spade}Graj</button>
           <div class="field" style="margin:0"><label>Czekające stoły</label><div class="sp-waits" id="sp-waits"></div></div>
           <div class="field" style="margin:0"><label>Mnożnik puli (dla zwycięzcy)</label>
@@ -147,7 +147,7 @@
         $('#sp-waits').onclick = (e) => {
           const b = e.target.closest('.sp-wait');
           if (!b) return;
-          $('#sp-bet').value = b.dataset.b; store.set('bet.spin', +b.dataset.b);
+          $('#sp-bet').value = b.dataset.b; G.stake.set(+b.dataset.b);
           act('/spin/join', { amount: +b.dataset.b });
         };
       }

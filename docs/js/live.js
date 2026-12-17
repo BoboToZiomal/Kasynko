@@ -526,10 +526,9 @@
     const chipStack = new Map();          // pole → kolejne żetony położone w tej rundzie (do zdejmowania prawym przyciskiem)
     let sendTimer = 0, sending = false;
 
-    let chip = G.store.get('chip', 100);
-    if (!G.CHIPS.some((c) => c.v === chip)) chip = 100;
+    let chip = G.stake.chip('live_roulette');     // wspólna ostatnia stawka
     const drawChipBtns = () => $$('.chip-btn[data-v]', view).forEach((b) => b.classList.toggle('active', +b.dataset.v === chip));
-    $$('.chip-btn[data-v]', view).forEach((b) => (b.onclick = () => { chip = +b.dataset.v; G.store.set('chip', chip); drawChipBtns(); }));
+    $$('.chip-btn[data-v]', view).forEach((b) => (b.onclick = () => { chip = +b.dataset.v; G.stake.set(chip / 100); drawChipBtns(); }));
     drawChipBtns();
 
     const mineConfirmed = () => (st?.bets || []).filter((b) => b.mine).reduce((a, b) => a + b.amount, 0);
@@ -833,7 +832,7 @@
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
-          ${G.betField('cr-bet', G.store.get('bet.crash', 1))}
+          ${G.betField('cr-bet', 'crash')}
           <div class="field" style="margin:0"><label for="cr-auto">Auto-wypłata <span class="dim">puste = wyłączona</span></label>
             <div class="input-wrap"><input class="input" id="cr-auto" type="number" inputmode="decimal" min="1.01" max="1000" step="0.01" placeholder="np. 2,00" value="${esc(G.store.get('crash.auto', ''))}"><span class="suffix muted" style="font-weight:700">×</span></div></div>
           <button class="btn btn-green btn-lg btn-block" id="cr-btn">${I.rocket}Graj</button>
@@ -1101,7 +1100,7 @@
       <div class="game-shell">
         <div class="game-side">
           <div id="sx-pos-card" class="sx-card" hidden></div>
-          ${G.betField('sx-bet', G.store.get('bet.stock', 1))}
+          ${G.betField('sx-bet', 'stock')}
           <div class="sx-auto">
             <div class="label">Auto-sprzedaż <span class="dim">(puste = wyłączona)</span></div>
             <div class="sx-auto-row">
@@ -1484,7 +1483,7 @@
             <div class="seg gx-side" id="gx-side"><button type="button" data-s="long">▲ Na wzrost</button><button type="button" data-s="short">▼ Na spadek</button></div>
           </div>
           <div id="gx-pos-card" class="sx-card" hidden></div>
-          ${G.betField('gx-bet', S.get('bet.stock24', 1))}
+          ${G.betField('gx-bet', 'stock24')}
           <div class="sx-auto">
             <div class="label">Auto-sprzedaż <span class="dim">(puste = wyłączona)</span></div>
             <div class="sx-auto-row">
@@ -2049,7 +2048,7 @@
         <div class="game-side">
           <div class="live-status" id="mb-status"><div class="ls-text">Łączenie…</div><div class="ls-bar"><i id="mb-bar"></i></div></div>
           <div class="mb-hint" id="mb-hint">${I.spade}<span><b>Kliknij wolne miejsce</b> przy stole, aby usiąść.</span></div>
-          ${G.betField('mb-bet', G.store.get('bet.live_blackjack', 10))}
+          ${G.betField('mb-bet', 'live_blackjack')}
           <button class="btn btn-green btn-lg btn-block" id="mb-betbtn" disabled>${I.spade}Postaw zakład</button>
           <div class="bj-actions">
             <button class="btn" data-a="hit" disabled>Dobierz</button>
@@ -2107,15 +2106,35 @@
     const RES = G.RESULT_TXT;
     const SHORT = { win: 'Wygr.', blackjack: 'BJ', push: 'Remis', lose: 'Przegr.', bust: 'Fura' };   // dla dwóch rąk po splicie
     let STEP = 400;
+    // Kolejka rozdania liczona w czasie (nie w odświeżeniach): każda nowa karta dostaje stałą chwilę startu.
+    // Stół odświeża się co sekundę – wcześniej przerysowanie w trakcie rozdania pokazywało od razu karty,
+    // które jeszcze czekały na swoją kolej, i całe rozdanie wyglądało na ok. 2× szybsze.
+    let dealAt = new Map(), queueEnd = 0, staticKey = '';
+    const DEAL_MS = 700;                                   // ile trwa lot jednej karty (karta w locie nie jest przerysowywana)
+    /** Klasa i opóźnienie animacji karty o kluczu id; kind: 'deal' | 'flip'. Nowa karta trafia na koniec kolejki. */
+    function cardAnim(id, kind, k) {
+      const now = performance.now();
+      let at = dealAt.get(id);
+      if (at === undefined) {
+        at = Math.max(now, queueEnd);
+        queueEnd = at + STEP;
+        dealAt.set(id, at);
+        k.fresh = true;
+        Sound.later(at - now, kind === 'flip' ? 'flip' : 'card');
+      }
+      k.end = Math.max(k.end, at + STEP);
+      if (at > now) { k.pending = true; return { cls: kind, delay: at - now }; }
+      if (now - at < DEAL_MS) k.flying = true;
+      return { cls: '', delay: 0 };
+    }
 
     function handHtml(s, h, idx, k) {
       const keyId = `${s.seat}-${idx}`;
       const before = shown.hands[keyId] ?? 0;
       const cards = h.cards.map((c, i) => {
-        const isNew = i >= before;
-        const delay = isNew ? (k.n++) * STEP : 0;
-        if (isNew) Sound.later(delay, 'card');
-        return G.cardHtml(c, isNew ? 'deal' : '', delay);
+        if (i < before && !dealAt.has(`${keyId}-${i}`)) return G.cardHtml(c, '', 0);     // karta sprzed wejścia na stronę
+        const a = cardAnim(`${keyId}-${i}`, 'deal', k);
+        return G.cardHtml(c, a.cls, a.delay);
       }).join('');
       const resCls = h.result ? (h.result === 'win' || h.result === 'blackjack' ? 'win' : h.result === 'push' ? 'push' : 'lose') : '';
       // wynik na kartach (stały wygląd – stół odświeża się co sekundę, więc bez animacji)
@@ -2132,9 +2151,9 @@
       // Nowe rozdanie poznajemy po kartach krupiera (numer rundy zmienia się już przy wynikach,
       // więc nie nadaje się do tego – inaczej karty "rozdawały się" drugi raz razem z dźwiękiem).
       const d = st.dealer.cards;
-      if (!d.length || d.length < shown.dealer || (shown.d0 && d[0] !== shown.d0)) shown = { dealer: 0, hidden: false, hands: {} };
+      if (!d.length || d.length < shown.dealer || (shown.d0 && d[0] !== shown.d0)) { shown = { dealer: 0, hidden: false, hands: {} }; dealAt = new Map(); queueEnd = 0; }
       shown.d0 = d[0] || null;
-      const k = { n: 0 };
+      const k = { end: performance.now(), fresh: false, pending: false, flying: false };
       STEP = C?.fast() ? 260 : 400;
       const seatsHtml = [];
       for (let n = 1; n <= st.maxSeats; n++) {
@@ -2161,21 +2180,31 @@
       }
       // krupier: karty po kartach graczy; odkrycie zakrytej karty = odwrócenie
       const dealerHtml = st.dealer.cards.map((c, i) => {
-        const flip = shown.hidden && i === 1 && c !== '??';
-        const isNew = i >= shown.dealer || flip;
-        const delay = isNew ? (k.n++) * STEP : 0;
-        if (isNew) Sound.later(delay, flip ? 'flip' : 'card');
-        return G.cardHtml(c, isNew ? (flip ? 'flip' : 'deal') : '', delay);
+        // odkrycie zakrytej karty to osobna animacja (klucz d-1-flip), zwykła karta krupiera – d-i
+        const flip = (shown.hidden || dealAt.has('d-1-flip')) && i === 1 && c !== '??';
+        if (!flip && i < shown.dealer && !dealAt.has(`d-${i}`)) return G.cardHtml(c, '', 0);
+        const a = cardAnim(flip ? 'd-1-flip' : `d-${i}`, flip ? 'flip' : 'deal', k);
+        return G.cardHtml(c, a.cls, a.delay);
       }).join('');
-      $('#mb-dealer').innerHTML = st.dealer.cards.length
+      const dealerBox = st.dealer.cards.length
         ? `<div class="bj-cards ${st.phase === 'results' && st.dealer.total > 21 ? 'res-bust' : ''}">${dealerHtml}</div><div class="bj-total">Krupier · ${st.dealer.total}</div>`
         : '<div class="mb-empty-dealer">Krupier czeka na rozdanie</div>';
-      seatsEl.innerHTML = seatsHtml.join('');
-      C?.run(stage);
+      const seatsBox = seatsHtml.join('');
+      // Bez zmian na stole (te same karty, sumy, zakłady) nie ruszamy DOM – trwające animacje lecą dalej.
+      // Przy zmianie przerysowujemy, ale karty w kolejce dostają resztę swojego opóźnienia, a karta w locie
+      // czeka na koniec lotu (przerysujemy ją przy następnym odświeżeniu).
+      const key = (dealerBox + '|' + seatsBox).replace(/ style="animation-delay:[\d.]+ms"/g, '').replace(/\b(deal|flip)\b/g, '').replace(/\s+/g, ' ').replace(/ "/g, '"');
+      const changed = key !== staticKey;
+      if (changed && !(k.flying && !k.fresh)) {
+        staticKey = key;
+        $('#mb-dealer').innerHTML = dealerBox;
+        seatsEl.innerHTML = seatsBox;
+        C?.run(stage);
+      }
       shown.dealer = st.dealer.cards.length;
       shown.hidden = st.dealer.cards.includes('??');
       for (const s of st.seats) s.hands.forEach((h, i) => { shown.hands[`${s.seat}-${i}`] = h.cards.length; });
-      return k.n * STEP;
+      return Math.max(0, k.end - performance.now());
     }
 
     function setButtons() {

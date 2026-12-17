@@ -5,6 +5,7 @@
    Tap/spacja (Player.skip): skok do etykiety „stopShown”/„stopFinal”, drugi raz – „stopOut”. Efekty jednorazowe
    (dźwięk, błysk, monety) nie odpalają się podczas przewijania. */
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
+import { coinsFor } from '../fx/tiers.js';
 
 const spinWord = (n) => (n === 1 ? 'DARMOWY SPIN' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'DARMOWE SPINY' : 'DARMOWYCH SPINÓW');
 const fmtX = (v) => `×${(Math.round(v * 100) / 100).toLocaleString('pl-PL', { maximumFractionDigits: 2 })}`;
@@ -198,7 +199,7 @@ export function createBonus(S) {
       if (seeking() || quiet) return;
       sound('coins'); U.cheer(0.8, 2);
       const gc = S.gridCenter();
-      S.fx.reset(); S.fx.burst(Math.min(30, 8 + Math.round(ev.freeX)), gc.cx, gc.H, { power: 0.8, spread: 0.5 });
+      S.fx.reset(); S.fx.burst(coinsFor(Number(ev.freeX) || 0, 1, 0), gc.cx, gc.H, { power: 0.8, spread: 0.5 });
     }, null, 0.35);
     let last = 0;
     tl.to(c, { v: ev.amount, duration: ev.amount > 0 ? 1.4 : 0.2, ease: 'power2.out', onUpdate: () => {

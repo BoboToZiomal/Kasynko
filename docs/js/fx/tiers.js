@@ -46,3 +46,22 @@ export function intensity(payout, bet, cost = bet) {
   const x = payout / bet;
   return Math.max(0.03, Math.min(1, Math.log(x) / Math.log(500)));
 }
+
+/**
+ * Ile monet/żetonów pokazać przy wygranej (przy pełnej jakości; słabsze urządzenia mnożą to przez swój współczynnik,
+ * a pule InstancedMesh i tak ograniczają liczbę naraz). Skala logarytmiczna mnożnika:
+ * ×2 → 4 · ×10 → 13 · ×100 → 100 · ×1000 → 600 (deszcz na cały ekran) · ×10 000 → 640 (sufit).
+ * Wypłata ≤ koszt → 0: przegrana i zwrot stawki nie sypią monetami.
+ */
+const COIN_PTS = [[2, 4], [10, 13], [100, 100], [1000, 600], [10000, 640]];
+export function coinsFor(payout, bet, cost = bet) {
+  payout = Number(payout); bet = Number(bet); cost = Number(cost);
+  if (!(payout > cost) || !(bet > 0)) return 0;
+  const x = payout / bet;
+  if (x <= 2) return Math.max(1, Math.round(4 * Math.log2(Math.max(1, x))));
+  for (let i = 1; i < COIN_PTS.length; i++) {
+    const [x0, n0] = COIN_PTS[i - 1], [x1, n1] = COIN_PTS[i];
+    if (x <= x1) return Math.round(n0 * Math.pow(n1 / n0, Math.log(x / x0) / Math.log(x1 / x0)));
+  }
+  return COIN_PTS[COIN_PTS.length - 1][1];
+}

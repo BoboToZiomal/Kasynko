@@ -85,13 +85,12 @@
     onLeave(() => { alive = false; timers.forEach(clearTimeout); clearInterval(poll); clearInterval(clock); C?.reset(); });
 
     // ───── żetony ─────
-    let chip = store.get('chip', 100);
-    if (!CHIPS.some((c) => c.v === chip)) chip = 100;
+    let chip = G.stake.chip('baccarat');          // wspólna ostatnia stawka
     const drawChips = () => $$('#bc-chips .chip-btn').forEach((b) => b.classList.toggle('active', +b.dataset.v === chip));
-    $$('#bc-chips .chip-btn').forEach((b) => (b.onclick = () => { chip = +b.dataset.v; store.set('chip', chip); drawChips(); }));
+    $$('#bc-chips .chip-btn').forEach((b) => (b.onclick = () => { chip = +b.dataset.v; G.stake.set(chip / 100); drawChips(); }));
     drawChips();
 
-    const bets = new Map(Object.entries(store.get('bac.bets', {})).filter(([k, v]) => SPOTS[k] && v > 0));
+    const bets = new Map(Object.entries(store.get('bac.bets.' + (state.user?.id ?? 'gosc'), {})).filter(([k, v]) => SPOTS[k] && v > 0));
     const hist = [];
     const sum = () => [...bets.values()].reduce((a, b) => a + b, 0);
     const spots = $('#bc-spots');
@@ -102,7 +101,7 @@
         if (v) el.insertAdjacentHTML('beforeend', `<span class="chip-on" style="--chip-c:${chipColor(v)}">${shortAmt(v)}</span>`);
       });
       $('#bc-total').innerHTML = amt(sum());
-      store.set('bac.bets', Object.fromEntries(bets));
+      store.set('bac.bets.' + (state.user?.id ?? 'gosc'), Object.fromEntries(bets));
     };
     const clearWon = () => $$('.bc-spot.won', spots).forEach((e) => e.classList.remove('won'));
     const room = () => {
@@ -177,14 +176,14 @@
       const road = shoe.road || [];
       const c = { P: 0, B: 0, T: 0, pp: 0, bp: 0 };
       road.forEach((r) => { c[r.w]++; if (r.pp) c.pp++; if (r.bp) c.bp++; });
-      $('#bc-counts').innerHTML = `<span class="rd p">G ${c.P}</span><span class="rd b">B ${c.B}</span><span class="rd t">R ${c.T}</span><span class="dim">pary ${c.pp} / ${c.bp}</span>`;
+      $('#bc-counts').innerHTML = `<span class="rd p">G ${c.P}</span><span class="rd b">B ${c.B}</span><span class="rd t">R ${c.T}</span><span class="rd n">pary ${c.pp}/${c.bp}</span>`;
       const el = $('#bc-road');
       const cell = innerWidth <= 640 ? 25 : 29;
       const cols = Math.max(Math.floor((el.clientWidth - 12) / cell) || 12, Math.ceil((road.length + 1) / 6));
       const cells = [];
       for (let i = 0; i < cols * 6; i++) {
         const r = road[i];
-        cells.push(r ? `<i class="bd ${r.w.toLowerCase()}" title="${WIN_TXT[r.w]} ${r.p}:${r.b}${r.n ? ' (naturalna)' : ''}">${r.w === 'T' ? r.p : r.w === 'P' ? r.p : r.b}${r.pp ? '<s class="pp"></s>' : ''}${r.bp ? '<s class="bp"></s>' : ''}</i>` : '<i></i>');
+        cells.push(r ? `<i class="bcb ${r.w.toLowerCase()}" title="${WIN_TXT[r.w]} ${r.p}:${r.b}${r.n ? ' (naturalna)' : ''}">${r.w === 'T' ? r.p : r.w === 'P' ? r.p : r.b}${r.pp ? '<s class="pp"></s>' : ''}${r.bp ? '<s class="bp"></s>' : ''}</i>` : '<i></i>');
       }
       el.style.setProperty('--cols', cols);
       el.innerHTML = cells.join('');

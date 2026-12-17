@@ -10,14 +10,44 @@ const Games = (() => {
     set(k, v) { try { localStorage.setItem('dk.' + k, JSON.stringify(v)); } catch { /* brak dostępu */ } },
   };
 
-  function betField(id, value) {
+  // ───────────────────────── wspólna stawka ─────────────────────────
+  // Ostatnia stawka gracza jest JEDNA dla wszystkich gier (dawniej każda gra pamiętała swoją pod dk.bet.<gra>,
+  // wspólnym dla wszystkich kont w przeglądarce i bez sprawdzania limitów – stąd np. 10 000 ŻK w Wiertłach).
+  // Klucz zależy od konta, a każda gra przy wejściu przycina ją do swoich limitów i salda.
+  // Nowy gracz / brak zapisanej stawki → minimum gry. Zapis tylko po zmianie przez gracza.
+  const stake = {
+    key: () => 'stake.' + (state.user?.id ?? 'gosc'),
+    get() { const v = Number(store.get(stake.key(), null)); return v > 0 && Number.isFinite(v) ? v : null; },
+    set(v) { v = Number(v); if (v > 0 && Number.isFinite(v)) store.set(stake.key(), Math.round(v * 100) / 100); },
+    /** Górna granica: limit gry, a u zalogowanego gracza także jego saldo (+ żetony specjalne tej gry), w ŻK. */
+    cap(game) {
+      const { maxBet } = limitsFor(game);
+      return state.user ? Math.min(maxBet, Math.floor(state.user.balance + (state.user.tokens?.[game] || 0)) / 100) : maxBet;
+    },
+    /** Stawka na wejście do gry (ŻK). */
+    initial(game) {
+      const { minBet } = limitsFor(game), v = stake.get();
+      if (v === null) return minBet;
+      return Math.max(minBet, Math.min(stake.cap(game), Math.round(v * 100) / 100));
+    },
+    /** Żeton (grosze) na wejście do gier z żetonami: największy nie większy niż stawka, inaczej najmniejszy. */
+    chip(game) {
+      const c = Math.round(stake.initial(game) * 100);
+      return CHIPS.reduce((best, x) => (x.v <= c ? x.v : best), CHIPS[0].v);
+    },
+  };
+
+  /** Pole stawki; game – klucz gry (limity i wspólna ostatnia stawka). */
+  function betField(id, game) {
+    const value = stake.initial(game);
     return `<div class="field" style="margin:0">
       <label for="${id}">Kwota zakładu</label>
       <div class="input-group">
-        <div class="input-wrap"><input class="input" id="${id}" type="number" inputmode="decimal" min="0" step="0.5" value="${value}"><span class="suffix">${coin()}</span></div>
+        <div class="input-wrap"><input class="input" id="${id}" type="number" inputmode="decimal" min="0" step="0.5" value="${value}" aria-describedby="${id}-warn"><span class="suffix">${coin()}</span></div>
         <button class="ig-btn" data-x="half" type="button">½</button>
         <button class="ig-btn" data-x="double" type="button">2×</button>
-      </div></div>`;
+      </div>
+      <div class="bet-warn hidden" id="${id}-warn" role="status"></div></div>`;
   }
 
   /** Przytrzymanie palcem (ok. 0,5 s) na polu wywołuje to samo co prawy przycisk – zdjęcie żetonu. */
@@ -43,23 +73,30 @@ const Games = (() => {
   }
 
   function wireBet(root, id, key) {
-    const input = $('#' + id, root);
-    const upd = () => {
-      const v = Number(input.value) || 0;
-      store.set('bet.' + key, v);
+    const input = $('#' + id, root), field = input.closest('.field'), note = $('#' + id + '-warn', root);
+    /** Ostrzeżenie: stawka powyżej 25% salda – podświetlone pole i „To X% Twojego salda”. */
+    const warn = () => {
+      if (!input.isConnected) return;
+      const v = Number(input.value) || 0, bal = state.user?.balance || 0;
+      const pct = bal > 0 ? (v * 100 * 100) / bal : 0;
+      const on = !!state.user && v > 0 && pct > 25;
+      field.classList.toggle('bet-high', on);
+      if (note) { note.classList.toggle('hidden', !on); note.textContent = on ? `To ${pct >= 1000 ? 'ponad 1000' : Math.round(pct)}% Twojego salda` : ''; }
     };
+    const upd = () => { stake.set(Number(input.value) || 0); warn(); };
     $$('.ig-btn', input.closest('.input-group')).forEach((b) => (b.onclick = () => {
       let v = Number(input.value) || 0;
       v = b.dataset.x === 'half' ? v / 2 : v * 2;
-      const { minBet, maxBet } = limitsFor(key);
-      // górna granica: limit gry, a u zalogowanego gracza także jego saldo (+ żetony specjalne tej gry)
-      const cap = state.user ? Math.min(maxBet, Math.floor(state.user.balance + (state.user.tokens?.[key] || 0)) / 100) : maxBet;
-      v = Math.max(minBet, Math.min(cap, Math.round(v * 100) / 100));
+      const { minBet } = limitsFor(key);
+      v = Math.max(minBet, Math.min(stake.cap(key), Math.round(v * 100) / 100));
       input.value = v;
       upd();
     }));
     input.oninput = upd;
-    upd();
+    warn();
+    // saldo zmienia się po każdej rundzie – ostrzeżenie liczymy na nowo
+    document.addEventListener('dk:user', warn);
+    onLeave(() => document.removeEventListener('dk:user', warn));
     return () => Math.round((Number(input.value) || 0) * 100);
   }
 
@@ -778,15 +815,14 @@ const Games = (() => {
     const hub = $('#hub-num');
     let spinning = false;
 
-    let chip = store.get('chip', 100);
-    if (!CHIPS.some((c) => c.v === chip)) chip = 100;
+    let chip = stake.chip('roulette');           // wspólna ostatnia stawka (np. 0,5 ŻK → żeton 0,5)
     const bets = new Map(); // klucz → setne ŻK
     const historyStack = [];
 
     const drawChips = () => {
       $$('#chips .chip-btn').forEach((b) => { const on = +b.dataset.v === chip; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
     };
-    $$('#chips .chip-btn').forEach((b) => (b.onclick = () => { chip = +b.dataset.v; store.set('chip', chip); drawChips(); }));
+    $$('#chips .chip-btn').forEach((b) => (b.onclick = () => { chip = +b.dataset.v; stake.set(chip / 100); drawChips(); }));
     drawChips();
     // wybrany żeton widoczny w przewijanym rzędzie (telefon)
     $('#chips .chip-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -972,7 +1008,7 @@ const Games = (() => {
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
-          ${betField('bj-bet', store.get('bet.blackjack', 10))}
+          ${betField('bj-bet', 'blackjack')}
           <button class="btn btn-green btn-lg btn-block" id="bj-deal">${I.spade}Rozdaj</button>
           <div class="bj-actions">
             <button class="btn" data-a="hit" disabled>Dobierz</button>
@@ -1143,7 +1179,7 @@ const Games = (() => {
       <div class="game-shell">
         <div class="game-side">
           <div class="seg" id="sl-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
-          ${betField('sl-bet', store.get('bet.slots', 1))}
+          ${betField('sl-bet', 'slots')}
           <div id="sl-auto" class="hidden" style="display:flex;flex-direction:column;gap:12px">
             <div class="field" style="margin:0"><label for="sl-count">Liczba spinów</label>
               <select class="select" id="sl-count">
@@ -1347,7 +1383,7 @@ const Games = (() => {
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
-          ${betField('d-bet', store.get('bet.dice', 1))}
+          ${betField('d-bet', 'dice')}
           <div class="field" style="margin:0"><label>Zakład na</label>
             <div class="seg" id="d-mode"><button data-m="under">Poniżej</button><button data-m="over">Powyżej</button></div></div>
           <div class="profit-line"><span>Wygrana przy trafieniu</span><span id="d-profit"></span></div>
@@ -1506,7 +1542,7 @@ const Games = (() => {
       <div class="game-shell">
         <div class="game-side">
           <div class="seg" id="pk-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
-          ${betField('pk-bet', store.get('bet.plinko', 1))}
+          ${betField('pk-bet', 'plinko')}
           <div class="field" style="margin:0"><label for="pk-risk">Poziom ryzyka</label>
             <select class="select" id="pk-risk">${Object.entries(PLINKO_RISKS).map(([k, r]) => `<option value="${k}">${r.name}</option>`).join('')}</select></div>
           <div class="field" style="margin:0"><label for="pk-rows">Rzędy</label>
@@ -1793,7 +1829,7 @@ const Games = (() => {
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
-          ${betField('mn-bet', store.get('bet.mines', 1))}
+          ${betField('mn-bet', 'mines')}
           <div class="field" style="margin:0">
             <label><span>Miny</span><span>Kryształy</span></label>
             <div class="range-box"><b id="mn-m">3</b><input type="range" id="mn-range" min="1" max="24" step="1" aria-label="Liczba min"><b id="mn-g">22</b></div>
@@ -1975,7 +2011,7 @@ const Games = (() => {
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
-          ${betField('tw-bet', store.get('bet.tower', 1))}
+          ${betField('tw-bet', 'tower')}
           <div class="field" style="margin:0"><label for="tw-diff">Poziom trudności</label>
             <select class="select" id="tw-diff">${Object.entries(TOWER_DIFFS).map(([k, d]) =>
               `<option value="${k}">${d.name} – ${d.cols} ${d.cols === 2 ? 'pola' : 'pola'}, ${d.traps} ${d.traps === 1 ? 'pułapka' : 'pułapki'}</option>`).join('')}</select></div>
@@ -2126,7 +2162,7 @@ const Games = (() => {
   return { PLINKO_RISKS, presetPanel, ROULETTE_PRESETS, plinkoLabel, longPress,
     symbolHtml, rouletteDetails, TOWER_DIFFS,
     // wspólne elementy dla gier wieloosobowych (live.js)
-    createWheel, WHEEL, boardHtml, buildHotspots, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,
+    stake, createWheel, WHEEL, boardHtml, buildHotspots, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,
     rouletteBreakdown, bdRow,
     betField, wireBet, gameFooter, limitsFor, resultPop, clearPop, pushRecent, store,
   };
