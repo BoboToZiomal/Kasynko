@@ -79,6 +79,13 @@
       ${G.gameFooter('Poker Spin', 'spin', ' wpisowego')}`;
     const side = $('#sp-side'), stage = $('#sp-stage'), tableEl = $('#sp-table'), center = $('#sp-center');
     const seatEls = $$('.sp-seat', stage);
+    // oprawa (js/fx/games/spinpk.js): lądowanie mnożnika, korona zwycięzcy, odpadnięcia – tylko prezentacja
+    let PK = null;
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') {
+      FX.game('spinpk').then((m) => { if (m && alive) { PK = m.createSpinFx({ stage, table: tableEl }); stage.fxSpin = PK; } }).catch(() => {});
+    }
+    onLeave(() => { PK?.dispose(); PK = null; });
+    const avaOf = (seat) => $(`.sp-seat-in[data-seat="${seat}"] .sp-ava`, stage);
 
     /** Wstawia HTML tylko wtedy, gdy treść naprawdę się zmieniła (key = wersja bez animacji). Zwraca true przy zmianie. */
     function put(el, key, html = key) {
@@ -470,7 +477,8 @@
         else {
           strip.children[target]?.classList.add('hit'); reel.classList.add('done', multCls(t.mult));
           Sound.play(t.mult >= 10 ? 'bigwin' : 'bonus');
-          if (t.mult >= 5 && typeof Social !== 'undefined' && Social.confetti) {
+          if (PK) PK.reel(reel, t.mult);
+          else if (t.mult >= 5 && typeof Social !== 'undefined' && Social.confetti) {
             const r = reel.getBoundingClientRect();
             Social.confetti(r.left + r.width / 2, r.top + r.height / 2, t.mult >= 100 ? 160 : t.mult >= 10 ? 100 : 50);
           }
@@ -534,6 +542,8 @@
       if (t.status !== 'finished' || finishedSeen === t.id) return;
       finishedSeen = t.id;
       const me = t.seats.find((s) => s.me);
+      const champ = t.seats.find((s) => s.place === 1);
+      if (champ) setTimeout(() => { if (alive) PK?.champion(avaOf(champ.seat), { me: !!champ.me }); }, 700);
       if (!me) return;
       setTimeout(() => {
         if (!alive) return;
@@ -551,7 +561,7 @@
         seatEls.forEach((el) => put(el, ''));
         put(center, `<div class="sp-lobby">${art()}<div><b>Poker Spin</b><div class="dim">Wybierz wpisowe i kliknij „Graj”.</div></div></div>`);
         put($('#sp-actions'), ''); put($('#sp-log'), '');
-        spunFor = null; prevT = null;
+        spunFor = null; prevT = null; PK?.reset();
         return;
       }
       if (t.status === 'waiting') waitingSide(t); else playSide(t);
@@ -561,6 +571,13 @@
       if (prevT && prevT.id !== t.id) { Object.keys(shown).forEach((k) => delete shown[k]); dealtHand = 0; }
       renderCenter(t);
       renderSeats(t);
+      if (prevT && prevT.id === t.id) {
+        for (const s of t.seats || []) {
+          const was = prevT.seats?.find((x) => x.seat === s.seat);
+          if (s.place > 1 && was && !was.place) PK?.eliminated(avaOf(s.seat));
+        }
+      }
+      if (prevT && prevT.id !== t.id) PK?.reset();
       if (prevT && prevT.id === t.id && prevT.button !== t.button) moveButton(btnFrom);
       if (t.status === 'playing') bubbles(t);
       if (t.status === 'playing' || t.status === 'finished') animateChips(t, prevBets);

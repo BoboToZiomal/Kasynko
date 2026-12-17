@@ -2127,6 +2127,7 @@ const Games = (() => {
     symbolHtml, rouletteDetails, TOWER_DIFFS,
     // wspólne elementy dla gier wieloosobowych (live.js)
     createWheel, WHEEL, boardHtml, buildHotspots, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,
+    rouletteBreakdown, bdRow,
     betField, wireBet, gameFooter, limitsFor, resultPop, clearPop, pushRecent, store,
   };
 })();

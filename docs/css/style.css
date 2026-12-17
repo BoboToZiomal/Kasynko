@@ -3030,3 +3030,53 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 /* ── Premium FX: Coin Pusher 3D – płótno three.js pod płótnem 2D (napisy, celowanie) ── */
 .cp-wrap.gl canvas.cp-gl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 .cp-wrap.gl #cp-canvas { position: relative; z-index: 1; }
+
+/* Premium FX – Ruletka na żywo: wspólna reakcja stołu (fx/games/crowd.js) */
+.crw { position: absolute; left: 50%; bottom: 12px; z-index: 5; transform: translateX(-50%); max-width: calc(100% - 20px); pointer-events: none; visibility: hidden;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 14px 9px; border-radius: 16px;
+  background: linear-gradient(180deg, rgba(20,6,10,.86), rgba(10,3,6,.92)); border: 1px solid rgba(246,197,68,.28); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.crw.t-big { border-color: rgba(255,213,74,.8); box-shadow: 0 0 0 1px rgba(255,213,74,.25), 0 0 28px rgba(255,190,60,.35), 0 10px 30px rgba(0,0,0,.45); }
+.crw.t-lose { border-color: rgba(227,38,79,.45); }
+.crw-head { font-size: 14px; color: #f3e7d6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.crw.t-big .crw-head b { color: #ffd54a; }
+.crw.t-win .crw-head b { color: #3ddc84; }
+.crw.t-lose .crw-head b { color: #ff5a78; }
+.crw-row { display: flex; gap: 10px; justify-content: center; }
+.crw-t { display: flex; flex-direction: column; align-items: center; width: 58px; }
+.crw-ava { position: relative; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--ac, #3a1520);
+  border: 2px solid rgba(255,255,255,.14); font-weight: 900; color: #fff; font-size: 15px; }
+.crw-t.me .crw-ava { border-color: #f6c544; box-shadow: 0 0 0 2px rgba(246,197,68,.35); }
+.crw-t.r-big .crw-ava { border-color: #ffd54a; box-shadow: 0 0 16px rgba(255,213,74,.7); }
+.crw-t.r-win .crw-ava { border-color: #3ddc84; }
+.crw-t.r-more .crw-ava { background: rgba(255,255,255,.08); font-size: 13px; }
+.crw-face { position: absolute; right: -7px; bottom: -6px; width: 22px; height: 22px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+.crw-crown { position: absolute; left: 50%; top: -15px; width: 26px; margin-left: -13px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); }
+.crw-nm { margin-top: 5px; font-size: 12px; color: #cdbfae; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crw-v { font-size: 12px; font-weight: 800; color: #8d7f73; white-space: nowrap; }
+.crw-t.r-win .crw-v { color: #3ddc84; }
+.crw-t.r-big .crw-v { color: #ffd54a; }
+.crw-t.r-push .crw-v { color: #d9a65a; }
+@media (max-width: 640px) {
+  .crw { bottom: 8px; padding: 6px 10px 7px; gap: 4px; }
+  .crw-head { font-size: 12px; }
+  .crw-row { gap: 6px; }
+  .crw-t { width: 46px; }
+  .crw-nm, .crw-v { font-size: 11px; }
+  .crw-ava { width: 32px; height: 32px; font-size: 13px; }
+  .crw-face { width: 18px; height: 18px; right: -6px; bottom: -5px; }
+  .crw-crown { width: 22px; margin-left: -11px; top: -13px; }
+}
+
+/* Premium FX – Poker Spin (fx/games/spinpk.js) */
+.spk-stamp { position: absolute; left: 50%; top: 100%; margin-top: 10px; transform: translateX(-50%); z-index: 4; pointer-events: none; white-space: nowrap;
+  display: flex; align-items: baseline; gap: 8px; padding: 5px 14px; border-radius: 10px; font-weight: 900; letter-spacing: .06em;
+  background: linear-gradient(180deg, #3a0a12, #1a0408); border: 2px solid #ff8a3d; color: #ffd0a8; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+.spk-stamp span { font-size: 20px; color: #fff; }
+.spk-stamp.t-big { border-color: #ffb03d; }
+.spk-stamp.t-mega { border-color: #ffd54a; color: #ffe9a0; box-shadow: 0 0 26px rgba(255,213,74,.5), 0 6px 20px rgba(0,0,0,.5); }
+.spk-stamp.t-devil { border-color: #ff3b2f; color: #ffd54a; background: linear-gradient(180deg, #6a0a12, #250408); box-shadow: 0 0 34px rgba(255,59,47,.6), 0 6px 20px rgba(0,0,0,.5); }
+.sp-center { position: relative; }
+.spk-crown { position: absolute; z-index: 6; width: var(--w, 40px); transform: translate(-50%, -78%); pointer-events: none; }
+.spk-crown svg { display: block; width: 100%; filter: drop-shadow(0 3px 4px rgba(0,0,0,.6)); }
+.spk-ring { position: absolute; left: 50%; top: 100%; width: 100%; aspect-ratio: 1; margin: -20% 0 0 -50%; border-radius: 50%; border: 2px solid #ffd54a; opacity: 0; }
+.crw.t-big .crw-row, .crw-row:has(.crw-crown) { padding-top: 9px; }

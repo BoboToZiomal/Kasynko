@@ -513,8 +513,12 @@
       ${G.gameFooter('Ruletka na żywo', 'live_roulette', ' (łącznie w rundzie)')}`;
 
     const { wheel, view: view3d } = liveWheel(view);   // koło three.js (albo dotychczasowe, gdy się nie da)
-    let alive = true;
-    onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); });
+    let alive = true, CROWD = null, crowdRound = null;
+    onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); CROWD?.dispose(); CROWD = null; });
+    // wspólna reakcja stołu na wynik (ten sam spis wyników u wszystkich graczy) – pasek u dołu widoku koła
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') {
+      FX.game('crowd').then((m) => { if (m && alive) { CROWD = m.createCrowd({ host: $('#lr-wheelview', view) }); $('#lr-stage').fxCrowd = CROWD; } }).catch(() => {});
+    }
     const board = $('#board'), stage = $('#lr-stage');
     let restSet = false;
     let st = null, preparedRound = null, spunRound = null, landedRound = null, poppedRound = null, backRound = null, histKey = '';
@@ -597,7 +601,8 @@
     onLeave(() => clearInterval(statusTimer));
 
     function drawResults() {
-      const res = st.phase === 'results' && st.results ? st.results : st.lastResults;
+      let res = st.phase === 'results' && st.results ? st.results : st.lastResults;
+      if (res && res.number == null) res = null;          // runda bez wylosowanego numeru (nikt nie grał) – bez „wypadło null”
       $('#lr-res-title').innerHTML = res ? (res === st.results ? `Wyniki rundy · wypadło ${App.numChip(res.number)}` : `Poprzednia runda · wypadło ${App.numChip(res.number)}`) : 'Wyniki';
       $('#lr-results').innerHTML = res ? resultsList(res.players) : '<div class="empty" style="padding:14px">Wyniki pojawią się po pierwszej rundzie.</div>';
       const key = (st.history || []).join(',');
@@ -627,7 +632,14 @@
       if (!st || !st.results || poppedRound === st.roundId || backRound !== st.roundId || st.phase === 'betting') return;
       poppedRound = st.roundId;
       const me = st.results.players.find((p) => p.mine);
-      if (me) G.resultPop(stage, { mult: me.payout / me.bet, payout: me.payout, kind: me.payout > me.bet ? 'win' : me.payout > 0 ? 'push' : 'lose' });
+      if (!me) return;
+      const mine = (st.bets || []).filter((b) => b.mine);
+      const wins = G.rouletteBreakdown ? G.rouletteBreakdown(st.number, mine).filter((x) => x.won) : [];
+      G.resultPop(stage, {
+        mult: me.payout / me.bet, payout: me.payout, bet: me.bet, kind: me.payout > me.bet ? 'win' : me.payout > 0 ? 'push' : 'lose',
+        note: wins.length && mine.length > 1 ? `łącznie za ${fmt(me.bet)} ŻK` : '',
+        lines: wins.slice(0, 4).map(G.bdRow),
+      });
     }
     /** Powrót z koła na planszę – i dopiero wtedy wynik gracza. */
     function backToBoard(roundId) {
@@ -637,7 +649,18 @@
       if (st && st.roundId === roundId && st.number !== null) markBoard(st.number);
       setTimeout(() => { if (alive) popResult(); }, 650);
     }
+    /** Wyniki tej rundy – albo już poprzedniej (lastResults), gdy karta nie nadążyła i serwer zaczął nową rundę. */
+    function crowdReact(roundId) {
+      if (!CROWD || crowdRound === roundId || !st) return;
+      const res = st.roundId === roundId ? st.results : st.roundId === roundId + 1 ? st.lastResults : null;
+      if (!res || res.number == null) return;
+      crowdRound = roundId;
+      CROWD.react({ number: res.number, players: res.players });
+    }
+    let ballDown = null;                 // runda, w której kulka już leży w kieszeni
     function landed(roundId, show = true) {
+      ballDown = roundId;
+      crowdReact(roundId);
       if (!alive || !st || st.roundId !== roundId) return;
       landedRound = roundId;
       G.pushRecent(stage, String(st.number), false, 'n-' + App.colorOf(st.number), wheel.animated);
@@ -668,6 +691,7 @@
           wheel.spin(st.number, remaining).then(() => landed(rid));
         } else { wheel.setRest(st.number); landed(rid, false); }
       }
+      if (ballDown !== null && crowdRound !== ballDown) crowdReact(ballDown);
       popResult();
     }
 
