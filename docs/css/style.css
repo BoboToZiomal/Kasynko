@@ -2998,3 +2998,13 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 .cr-tag { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; white-space: nowrap; font-weight: 800; font-size: 13px;
   padding: 4px 10px; border-radius: 999px; background: rgba(20, 8, 12, .82); border: 1px solid rgba(255, 255, 255, .18); color: #f3e9ea; }
 .cr-tag.mine { color: #2a1600; background: linear-gradient(180deg, #ffe27a, #f0b02a); border-color: #8a5a08; font-size: 14px; }
+
+/* Plinko 3D (premium FX): płótno sceny dokładnie na płótnie 2D, które przy 3D jest ukryte */
+.plinko-stage.fxx { position: relative; }
+.plinko-stage canvas.pk-gl { position: absolute; pointer-events: none; max-width: none; }
+.plinko-stage.gl #pk-canvas { visibility: hidden; }
+
+/* Wiertła (premium FX): żarzący się czubek świdra – jasność rośnie z głębokością (--dr-heat 0…1), bez pętli */
+.dr-stage.fxx .dr-drill::after { content: ''; position: absolute; left: 50%; bottom: -14%; width: 120%; height: 42%; transform: translateX(-50%);
+  border-radius: 50%; pointer-events: none; opacity: var(--dr-heat, 0); mix-blend-mode: screen;
+  background: radial-gradient(closest-side, rgba(255, 220, 140, .95), rgba(255, 110, 30, .6) 45%, rgba(255, 40, 10, 0) 100%); }

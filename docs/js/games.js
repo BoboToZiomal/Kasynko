@@ -1546,8 +1546,17 @@ const Games = (() => {
     let L = null;                                  // geometria planszy
     const timers = [];
     const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, ms)));
+    // oprawa 3D (kołki, żarząca się kulka, wybuchy w przegródkach) – przy włączonych efektach i z WebGL;
+    // bez niej zostaje plansza 2D
+    let GL = null, lastWinFx = 0;
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('plinko').then((m) => {
+      if (!m || !alive) return;
+      GL = m.createPlinko({ wrap, base: canvas });
+      if (GL) { wrap.fxPlinko = GL; if (L) GL.layout(L, pegX, pegY); draw(performance.now()); }
+    }).catch(() => {});
     onLeave(() => {
       alive = false; auto = null;
+      GL?.dispose(); GL = null;
       cancelAnimationFrame(raf); timers.forEach(clearTimeout); ro.disconnect();
       if (pending && state.user) setUser(state.user);           // pokaż prawdziwe saldo
     });
@@ -1566,6 +1575,7 @@ const Games = (() => {
       L = { dpr, s, h, top, cx: width / 2, width, height, n, pegR: Math.max(2, Math.min(s * 0.1, 4.6)), ballR: Math.max(4, Math.min(s * 0.24, 10)) };
       slotsEl.style.width = (s * (n + 1)) + 'px';
       slotsEl.style.setProperty('--slot-font', Math.max(10, Math.min(s * 0.42, 15)) + 'px');   // min. 10 px – czytelne także na telefonie
+      GL?.layout(L, pegX, pegY);
       drawSlots();
       draw(performance.now());
     }
@@ -1591,6 +1601,7 @@ const Games = (() => {
     // ── rysowanie ──
     function draw(now) {
       if (!L) return;
+      if (GL?.ok()) { GL.draw(balls.map((b) => ballPos(b, now)).filter(Boolean), glow, now); return; }
       ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
       ctx.clearRect(0, 0, L.width, L.height);
       for (let r = 0; r < L.n; r++) {
@@ -1623,7 +1634,7 @@ const Games = (() => {
       balls = balls.filter((b) => !b.landed);
       for (const b of balls) step(b, now);
       draw(now);
-      if (balls.length || glow.size) raf = requestAnimationFrame(loop);
+      if (balls.length || glow.size || GL?.busy()) raf = requestAnimationFrame(loop);
       setControls();
     }
     const kick = () => { if (!raf && alive) raf = requestAnimationFrame(loop); };
@@ -1654,6 +1665,7 @@ const Games = (() => {
       while (b.hit < hits) {                           // kolejne uderzenia w kołki
         const r = b.hit++;
         glow.set(r * 100 + b.rights[r] + 1, now);
+        GL?.hit(r, b.rights[r] + 1, pegX(r, b.rights[r] + 1), pegY(r), r / L.n);
         Sound.play('peg', r / L.n);
       }
       if (t >= FIRST_MS + L.n * STEP_MS) land(b);
@@ -1667,7 +1679,16 @@ const Games = (() => {
       if (state.user) { if (pending > 0) showBalance(state.user.balance - pending); else setUser(state.user); }
       const m = Number(b.r.multiplier);
       pushRecent(stage, `${plinkoLabel(m)}×`, m > 1);
+      // wybuch w przegródce (siła wg mnożnika); od 2× monety do salda, od 15× ekran wielkiej wygranej.
+      // Drobne wygrane przy wielu kulkach naraz nie przerywają się nawzajem (co najwyżej jedna na 0,7 s).
+      GL?.land(contact(b, L.n).x, m);
+      const big = m >= FX_BIG();
+      if (el && b.r.payout > b.r.bet && m >= 2 && typeof FX !== 'undefined' && FX.enabled() && (big || performance.now() - lastWinFx > 700)) {
+        lastWinFx = performance.now();
+        FX.win({ payout: b.r.payout, bet: b.r.bet, el }).then(() => { if (alive) FX.toBalance({ from: el, payout: b.r.payout, bet: b.r.bet }); });
+      }
     }
+    const FX_BIG = () => (typeof FX !== 'undefined' ? FX.BIG : 15);
 
     // ── sterowanie ──
     function setControls() {
