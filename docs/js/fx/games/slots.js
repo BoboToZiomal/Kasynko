@@ -390,8 +390,9 @@ export function createSlots({ reels, grid }) {
     while (active > 0) off();
     gsap.ticker.remove(frame);
     ro?.disconnect();
+    renderer.forceContextLoss?.();      // najpierw kontekst: po jego odzyskaniu kasowanie starych buforów sypie ostrzeżeniami
     cols.forEach((c) => { c.mesh?.geometry.dispose(); c.mat.dispose(); });
-    tex.dispose(); renderer.dispose(); renderer.forceContextLoss?.();
+    tex.dispose(); renderer.dispose();
     canvas.remove(); reels.classList.remove('gl');
   }
   /** Do testów: bieżący układ widoczny na bębnach (nazwy symboli). */

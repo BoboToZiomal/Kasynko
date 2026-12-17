@@ -2983,3 +2983,18 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 .fx-flycoin { position: fixed; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; z-index: 60; pointer-events: none;
   background: radial-gradient(circle at 36% 32%, #fff6c0 0%, #f5c02a 45%, #a8740c 100%); border: 2px solid #6a4204; outline: 2px dashed rgba(106, 66, 4, .55); outline-offset: -8px;
   box-shadow: 0 0 10px rgba(255, 200, 60, .7), inset 0 -2px 0 rgba(90, 50, 0, .45); will-change: transform; }
+
+/* Crash 3D (premium FX): płótno sceny nad wykresem, rozgrzewanie tła i licznika wg mnożnika, dymki wypłat */
+.crash-stage canvas.cr-gl { pointer-events: none; }
+.crash-stage.fxx::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s ease;
+  background: radial-gradient(ellipse at 78% 22%, rgba(255, 110, 30, .28), transparent 62%); }
+.crash-stage.fxx.h1::before { opacity: .45; }
+.crash-stage.fxx.h2::before { opacity: .8; }
+.crash-stage.fxx.h3::before { opacity: 1; background: radial-gradient(ellipse at 78% 22%, rgba(190, 90, 255, .3), rgba(255, 70, 30, .18) 40%, transparent 70%); }
+.crash-stage.fxx .cr-mult { transition: color .4s ease, text-shadow .4s ease; }
+.crash-stage.fxx.h1 .cr-mult:not(.crashed):not(.wait) { color: #ffd76a; text-shadow: 0 4px 22px rgba(255, 190, 60, .35); }
+.crash-stage.fxx.h2 .cr-mult:not(.crashed):not(.wait) { color: #ffab4a; text-shadow: 0 4px 26px rgba(255, 120, 30, .5); }
+.crash-stage.fxx.h3 .cr-mult:not(.crashed):not(.wait) { color: #ffe9ff; text-shadow: 0 0 28px rgba(200, 110, 255, .7), 0 4px 22px rgba(255, 80, 40, .5); }
+.cr-tag { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; white-space: nowrap; font-weight: 800; font-size: 13px;
+  padding: 4px 10px; border-radius: 999px; background: rgba(20, 8, 12, .82); border: 1px solid rgba(255, 255, 255, .18); color: #f3e9ea; }
+.cr-tag.mine { color: #2a1600; background: linear-gradient(180deg, #ffe27a, #f0b02a); border-color: #8a5a08; font-size: 14px; }

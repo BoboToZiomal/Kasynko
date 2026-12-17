@@ -830,8 +830,24 @@
 
     const getBet = G.wireBet(view, 'cr-bet', 'crash');
     const autoIn = $('#cr-auto'), btn = $('#cr-btn'), multEl = $('#cr-mult'), subEl = $('#cr-sub');
-    const canvas = $('#cr-canvas'), ctx = canvas.getContext('2d'), stage = $('#cr-stage');
-    let st = null, busy = false, raf = 0, histKey = '', lastRound = null, myPrev = null;
+    const canvas = $('#cr-canvas'), ctx = canvas.getContext('2d'), stage = $('#cr-stage'), crStage = $('.crash-stage', view);
+    let st = null, busy = false, raf = 0, histKey = '', lastRound = null, myPrev = null, alive = true;
+    // oprawa 3D (diabeł na trójzębie, smuga ognia, wybuch) – tylko przy włączonych efektach i z WebGL;
+    // bez niej wykres rysuje dawnego diabełka
+    let GL = null;
+    const fxLevel = () => (typeof FX !== 'undefined' ? FX.level() : 'off');
+    if (fxLevel() !== 'off') FX.game('crash').then((m) => { if (m && alive) { GL = m.createCrash({ stage: crStage }); crStage.fxCrash = GL; } }).catch(() => {});
+    onLeave(() => { alive = false; GL?.dispose(); GL = null; });
+    const gl = () => GL && GL.ok();
+    let heatCls = '';
+    /** Rozgrzanie sceny wg mnożnika: poświata tła i kolor licznika (zmiana tylko na progach, bez pętli). */
+    function setHeat(m, on) {
+      const c = !on || fxLevel() === 'off' ? '' : m >= 100 ? 'h3' : m >= 10 ? 'h2' : m >= 2 ? 'h1' : '';
+      if (c === heatCls) return;
+      if (heatCls) crStage.classList.remove(heatCls);
+      if (c) crStage.classList.add(c);
+      heatCls = c;
+    }
 
     const autoVal = () => {
       const v = parseFloat(String(autoIn.value).replace(',', '.'));
@@ -849,6 +865,7 @@
     };
     const me = () => st?.players.find((p) => p.mine);
 
+    const head = { x: 0, y: 0, ang: 0 };
     function draw(ms, m, exploded, cashedAt) {
       const dpr = window.devicePixelRatio || 1;
       const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -857,8 +874,10 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const padL = 56, padR = 24, padT = 24, padB = 34;
-      const xMax = Math.max(8000, ms * 1.15);
-      const yMax = Math.max(2, m * 1.25, (cashedAt ?? 1) * 1.1);
+      // przy oprawie 3D więcej miejsca przed czubkiem – diabeł na trójzębie leci przed wykresem
+      const g3 = gl();
+      const xMax = Math.max(8000, ms * (g3 ? 1.4 : 1.15));
+      const yMax = Math.max(2, g3 ? 1 + (m - 1) * 1.5 : m * 1.25, (cashedAt ?? 1) * 1.1);
       const X = (t) => padL + (t / xMax) * (w - padL - padR);
       const Y = (v) => h - padB - ((v - 1) / (yMax - 1)) * (h - padT - padB);
       ctx.font = '600 12px Rubik, Arial, sans-serif';
@@ -869,6 +888,7 @@
       const xs = niceStep(xMax / 1000 / 5) * 1000;
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       for (let t = 0; t <= xMax; t += xs) ctx.fillText(`${Math.round(t / 1000)}s`, X(t), h - padB + 10);
+      head.x = X(0); head.y = Y(1); head.ang = 0;
       if (cashedAt) {
         ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(61,220,132,.7)';
         ctx.beginPath(); ctx.moveTo(padL, Y(cashedAt)); ctx.lineTo(w - padR, Y(cashedAt)); ctx.stroke(); ctx.setLineDash([]);
@@ -880,11 +900,18 @@
       ctx.beginPath();
       for (let i = 0; i <= N; i++) { const t = (ms * i) / N; const v = Math.exp(0.00006 * t); if (i === 0) ctx.moveTo(X(t), Y(v)); else ctx.lineTo(X(t), Y(v)); }
       const hx = X(ms), hy = Y(Math.exp(0.00006 * ms));
-      ctx.strokeStyle = exploded ? '#ed4163' : '#f6c544'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.strokeStyle = exploded ? '#ed4163' : '#f6c544'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      if (g3) { ctx.shadowColor = exploded ? 'rgba(237,65,99,.8)' : 'rgba(255,170,40,.85)'; ctx.shadowBlur = 14; }
+      ctx.stroke(); ctx.shadowBlur = 0;
       ctx.lineTo(hx, Y(1)); ctx.lineTo(X(0), Y(1)); ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, h - padB);
       g.addColorStop(0, exploded ? 'rgba(237,65,99,.35)' : 'rgba(246,197,68,.35)'); g.addColorStop(1, 'rgba(246,197,68,0)');
       ctx.fillStyle = g; ctx.fill();
+      head.x = hx; head.y = hy;
+      // kąt krzywej w czubku (y do góry): dv/dt = 0,00006·v
+      const dx = (w - padL - padR) / xMax, dy = (0.00006 * Math.exp(0.00006 * ms)) * (h - padT - padB) / (yMax - 1);
+      head.ang = Math.atan2(dy, dx);
+      if (g3) return;
       ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(exploded ? '💥' : '😈', hx, hy);
     }
@@ -937,6 +964,9 @@
         subEl.innerHTML = `Wybuch przy ${fmtX(cp)} · następna runda za ${secs((st.round.nextAt || 0) - srvNow())} s`;
         subEl.className = 'cr-sub bad';
       }
+      const mNow = ph === 'flying' ? crashMult(srvNow() - st.round.flyStart) : ph === 'crashed' ? Number(st.round.crashPoint) : 1;
+      setHeat(mNow, ph === 'flying');
+      if (GL) GL.frame({ phase: ph, round: st.round.id, mult: mNow, x: head.x, y: head.y, ang: head.ang, count: st.round.flyStart - srvNow() });
     }
     raf = requestAnimationFrame(frame);
     onLeave(() => cancelAnimationFrame(raf));
@@ -968,7 +998,7 @@
       autoIn.disabled = $('#cr-bet').disabled = !!mine && ph !== 'crashed' && mine.status === 'active';
     }
 
-    let setFair = null;
+    let setFair = null, prevStatus = new Map();
     function apply(r) {
       st = r;
       (setFair ||= liveExtras(view, 'crash'))(r.fair);
@@ -976,9 +1006,16 @@
       const mine = me();
       // koniec mojej rundy
       if (lastRound === st.round.id && myPrev && myPrev.status === 'active' && mine && mine.status !== 'active') {
-        if (mine.status === 'cashed') G.resultPop(stage, { mult: Number(mine.cashout), payout: mine.payout, kind: 'win' });
-        else { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
+        if (mine.status === 'cashed') G.resultPop(stage, { mult: Number(mine.cashout), payout: mine.payout, kind: 'win', bet: mine.bet });
+        else if (!gl()) { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
       }
+      // dymki wypłat nad diabłem: kto wypłacił od poprzedniego odczytu (w tej samej rundzie, w locie)
+      if (GL && lastRound === st.round.id && phase() === 'flying') {
+        for (const p of st.players) {
+          if (p.status === 'cashed' && prevStatus.get(p.username) === 'active') GL.cashTag(`${p.mine ? 'Ty' : p.username} ${fmtX(p.cashout)}`, p.mine);
+        }
+      }
+      prevStatus = new Map(st.players.map((p) => [p.username, p.status]));
       lastRound = st.round.id; myPrev = mine ? { ...mine } : null;
       const key = st.history.join(',');
       if (key !== histKey) {
