@@ -107,7 +107,7 @@
         <div class="game-side">
           <div class="nv-sides" id="nv-sides">${Object.entries(SIDES).map(([k, s]) => `<button class="nv-side ${k}" data-s="${k}"><b>${s.name}</b><small>${s.desc}</small></button>`).join('')}</div>
           <div class="seg" id="nv-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
-          ${G.betField('nv-bet', G.store.get('bet.nvp', 1))}
+          ${G.betField('nv-bet', 'nvp')}
           <div id="nv-auto" class="hidden"><div class="field" style="margin:0"><label for="nv-count">Liczba spinów</label>
             <select class="select" id="nv-count">${[10, 25, 50, 100, 0].map((n) => `<option value="${n}">${n === 0 ? '∞ (do zatrzymania)' : n}</option>`).join('')}</select></div></div>
           <button class="btn btn-green btn-lg btn-block" id="nv-spin">${I.slots}Kręć</button>
@@ -226,32 +226,65 @@
       return { band: { x: 0, y: 0, w: a.width, h: a.height }, D, C, grid: { x: g.left - a.left, y: g.top - a.top, w: g.width, h: g.height }, center: narrow };
     }
     anchors.observe = [$('#nv-h-drezdenko'), $('#nv-h-chybice'), gridEl];
+    // Wejście do gry: zamiast wersji 2D, która po chwili „przeskakuje” w 3D, arena jest zakryta ekranem ładowania
+    // z paskiem postępu (scena, bębny, modele postaci). Gdy wszystko gotowe – jedno płynne przenikanie do 3D.
+    // Kręcenie w trakcie ładowania: zasłona znika, spin idzie w 2D, a przejście do 3D czeka na jego koniec
+    // (nigdy nie przerywa trwającego spinu). Wznowiony bonus czeka na scenę (maks. 12 s) pod zasłoną.
+    let cover = null, awaiting3d = false, revealT = 0;
+    function uncover() {
+      if (!cover) return;
+      const c = cover; cover = null;
+      const rm = () => c.remove();
+      c.addEventListener('transitionend', (e) => { if (e.target === c && e.propertyName === 'opacity') rm(); }); setTimeout(rm, 2500);
+      c.classList.add('done');
+    }
     function mount3d() {
       if (typeof NvP3D === 'undefined' || !NvP3D.supported()) { ready3dRes(); return; }
       stage.classList.add('s3d');
-      const bar = document.createElement('div');
-      bar.className = 'nv3d-load';
-      bar.innerHTML = '<span>Ładowanie sceny</span><i><b></b></i>';
-      arena.appendChild(bar);
+      cover = document.createElement('div');
+      cover.className = 'nv3d-cover';
+      cover.innerHTML = '<div class="nv3d-load"><b class="nv3d-t"><span class="h">DREZDENKO</span> <i>kontra</i> <span class="p">CHYBICE</span></b><span>Ładowanie sceny</span><i role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b></b></i></div>';
+      arena.appendChild(cover);
+      const bar = cover;
+      let shown = 0;
       const prog = (p, label) => {
-        $('b', bar).style.width = `${Math.round(p * 100)}%`;
-        if (label) $('span', bar).textContent = label;
-        if (p >= 1) { bar.classList.add('done'); setTimeout(() => bar.remove(), 600); }
+        shown = Math.max(shown, p);                    // pasek tylko do przodu
+        $('.nv3d-load > i > b', bar).style.width = `${Math.round(shown * 100)}%`;
+        $('.nv3d-load > i', bar).setAttribute('aria-valuenow', Math.round(shown * 100));
+        if (label) $('.nv3d-load > span', bar).textContent = label;
       };
       prog(0.1, 'Ładowanie sceny');
+      const reveal = (sc) => {
+        clearTimeout(revealT);
+        if (!alive) return;
+        // trwa spin w wersji 2D (gracz zakręcił w czasie ładowania) – przełączamy dopiero po nim
+        if (busy && !awaiting3d) { revealT = setTimeout(() => reveal(sc), 200); return; }
+        s3d = sc;
+        sc.setSide(curSide, false);
+        // spod zasłony: 3D włączamy od razu (bez przenikania – i tak niewidoczne), pierwsze klatki WebGL rysują się
+        // pod zasłoną, a ona gaśnie dopiero w następnej klatce. Bez zasłony (spin w 2D w czasie ładowania):
+        // płótno płynnie się pojawia, a rysunki 2D płynnie gasną (CSS) – bez pustej chwili i bez skoku układu.
+        const quick = !!cover;
+        if (quick) stage.classList.add('s3d-quick');
+        stage.classList.add('s3d-on');
+        glOn();
+        ready3dRes();
+        if (quick) requestAnimationFrame(() => requestAnimationFrame(() => { uncover(); stage.classList.remove('s3d-quick'); }));
+      };
       NvP3D.loadScene()
         .then((m) => { if (!alive) return null; prog(0.4); return m.createScene(arena, { side: curSide, anchors, reduced: reducedMotion, onProgress: prog, SYM, fxScale: () => (fxOff() ? 0 : 1) }); })
-        .then((sc) => {
+        .then(async (sc) => {
           if (!sc) return;
           if (!alive) { sc.dispose(); return; }
-          s3d = sc; stage.classList.add('s3d-on');
-          if (!busy) glOn();
-          ready3dRes();
+          onLeave(() => { clearTimeout(revealT); sc.dispose(); if (window.__nvp3d === sc) window.__nvp3d = null; });
           if (NvP3D.debugAllowed()) window.__nvp3d = sc;
-          onLeave(() => { sc.dispose(); if (window.__nvp3d === sc) window.__nvp3d = null; });
+          // modele postaci: czekamy, żeby zastępcze ludziki nie podmieniały się na oczach gracza (maks. 8 s)
+          await Promise.race([sc.loaded, new Promise((res) => timers.push(setTimeout(res, 8000)))]);
+          prog(1, 'Gotowe');
+          reveal(sc);
         })
-        .catch((e) => { console.warn('nvp3d:', e); stage.classList.remove('s3d', 's3d-on'); bar.remove(); })
-        .finally(() => ready3dRes());
+        .catch((e) => { console.warn('nvp3d:', e); stage.classList.remove('s3d', 's3d-on'); uncover(); })
+        .finally(() => { if (!s3d) ready3dRes(); });
     }
 
     // ── bębny WebGL: sekwencer odtwarza zdarzenia spinu (kręcenie, żule, wygrane linie). Wynik = pola z serwera. ──
@@ -690,7 +723,10 @@
       pendingBonus = false;
       showBalance(state.user.balance);
       // scena 3D zwykle wczytuje się chwilę – czekamy na nią (maks. 12 s), inaczej bonus idzie w wersji 2D
+      awaiting3d = true;
       await Promise.race([Promise.all([ready3d, seqP]), new Promise((res) => timers.push(setTimeout(res, 12000)))]);
+      awaiting3d = false;
+      uncover();
       if (!alive) return null;
       const out = await playFree(st, true);
       if (!out) return null;
@@ -761,6 +797,7 @@
     }
 
     async function play(buy) {
+      uncover();
       const bet = getBet();
       let r;
       try { r = await fetchSpin(bet, curSide, buy); }

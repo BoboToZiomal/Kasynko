@@ -35,7 +35,9 @@
 
   route('coinpush', (view) => {
     const S = G.store;
-    let tier = [10, 100, 1000].includes(Number(S.get('coinpush.tier', 10))) ? Number(S.get('coinpush.tier', 10)) : 10;
+    // nominał monety = wspólna ostatnia stawka: największy nominał nie większy niż ona i saldo, inaczej najmniejszy (10 ŻK)
+    const lastStake = Math.min(G.stake.get() ?? 0, state.user ? state.user.balance / 100 : Infinity);
+    let tier = [10, 100, 1000].reduce((best, t) => (t <= lastStake ? t : best), 10);
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
@@ -478,7 +480,7 @@
         const t = Number(b.dataset.t);
         if (t === tier || b.disabled || busy) return;
         session++; queue = []; autoLeft = 0;
-        tier = t; S.set('coinpush.tier', t); GL?.setTier(t);
+        tier = t; G.stake.set(t); GL?.setTier(t);
         faceT.tw = null; faceT.y = 0;
         loadTable(st?.tables?.[String(t)] || null);
       };

@@ -121,9 +121,11 @@ export function createFx({ reduced = false, particles = () => 1 } = {}) {
   // stos na dole: wysokość w „koszykach” szerokości ~monety
   let bins = new Float32Array(1), binW = 20, pileMax = 100;
   const G = () => 2.1 * H;                                                     // grawitacja (px/s²) – skaluje się z ekranem
+  let made = 0;                                                                // ile monet/żetonów wypuszczono (do testów)
   function spawn(kindIdx, init) {
     const k = kinds[kindIdx];
     if (!free[kindIdx].length) return null;
+    made++;
     const c = free[kindIdx].pop();
     Object.assign(c, { x: 0, y: 0, z: (Math.random() - 0.5) * 600, vx: 0, vy: 0, rx: Math.random() * 6.28, ry: Math.random() * 6.28, rz: Math.random() * 6.28,
       wx: (Math.random() - 0.5) * 16, wy: (Math.random() - 0.5) * 16, wz: (Math.random() - 0.5) * 4, r: R * k.size * (0.85 + Math.random() * 0.3), rest: false, s: 1, die: false, bounces: 0 }, init);
@@ -432,7 +434,7 @@ export function createFx({ reduced = false, particles = () => 1 } = {}) {
       if (conf.length) stepConfetti(dt); else confMesh.count = 0;
     },
     active() { return state.dim > 0.002 || state.rays > 0.002 || state.rate > 0 || kinds[0].list.length > 0 || kinds[1].list.length > 0 || sparks.length > 0 || smoke.length > 0 || conf.length > 0; },
-    stats() { return { coins: kinds[0].list.length, chips: kinds[1].list.length, sparks: sparks.length, smoke: smoke.length, confetti: conf.length, resting: kinds.reduce((a, k) => a + k.list.filter((c) => c.rest).length, 0), pile: Math.max(0, ...bins) }; },
+    stats() { return { made, coins: kinds[0].list.length, chips: kinds[1].list.length, sparks: sparks.length, smoke: smoke.length, confetti: conf.length, resting: kinds.reduce((a, k) => a + k.list.filter((c) => c.rest).length, 0), pile: Math.max(0, ...bins) }; },
     dispose() {
       scene.traverse((o) => {
         if (o.geometry) o.geometry.dispose();

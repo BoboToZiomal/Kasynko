@@ -63,8 +63,9 @@ async function buildAtlas(SYM) {
     // rozmycie ruchu: kilka przesuniętych w pionie kopii
     const [bx, by] = at(SLOT[s + '~']);
     g.save(); g.beginPath(); g.rect(bx, by, C, C); g.clip();
-    const n = 9;
-    for (let i = 0; i < n; i++) { g.globalAlpha = 0.24; g.drawImage(tmp, bx, by + (i / (n - 1) - 0.5) * C * 0.42); }
+    // średnia z 32 kopii (sumowanie „lighter” z wagą 1/n) – równe smugi zamiast widocznych „pasków” z kilku kopii
+    const n = 32; g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < n; i++) { g.globalAlpha = (1 - Math.cos((2 * Math.PI * (i + 0.5)) / n)) / n; g.drawImage(tmp, bx, by + (i / (n - 1) - 0.5) * C * 0.42); }   // okno Hanna
     g.restore(); g.globalAlpha = 1;
   }
   // składak i wózek bez kół (koła osobno)
@@ -210,7 +211,8 @@ export async function createReels({ renderer, SYM, reduced = false }) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: glowT, color: '#ffc23d', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, toneMapped: false }));
     m.renderOrder = 1; scene.add(m); return m;
   });
-  const sym = quads(atlas, 5 * 8); sym.mesh.renderOrder = 2; scene.add(sym.mesh);
+  // ×2 kafli: przy wygaszaniu rozmycia ruchu rysujemy kafel ostry i rozmyty naraz
+  const sym = quads(atlas, 5 * 16); sym.mesh.renderOrder = 2; scene.add(sym.mesh);
   const deco = quads(atlas, 60); deco.mesh.renderOrder = 3; scene.add(deco.mesh);
   // karty żuli (maks. 3 – bębny 2–4)
   const P = portraits(renderer), cardT = { D: cardTexture('D'), C: cardTexture('C') };
@@ -286,7 +288,12 @@ export async function createReels({ renderer, SYM, reduced = false }) {
     sym.begin(); deco.begin(); fx.begin(); fxAdd.begin();
     reels.forEach((R, r) => {
       R.speed = dt > 0 ? Math.abs(R.p - R.prevP) / dt : 0; R.prevP = R.p;
-      const blur = R.speed > 7;
+      // rozmycie płynnie z prędkością (wygładzaną w czasie): pełne od 11 rzędów/s, zero poniżej 4 – przy hamowaniu
+      // rozmyty kafel przenika w ostry; po zatrzymaniu zawsze ostro
+      R.vs = (R.vs || 0) + (R.speed - (R.vs || 0)) * (dt > 0 ? 1 - Math.exp(-dt / 0.035) : 1);
+      if (R.speed === 0 && R.vs < 4) R.vs = 0;
+      const u = Math.min(1, Math.max(0, (R.vs - 4) / 7)), bl = u * u * (3 - 2 * u);
+      const blur = bl > 0.999, mixed = bl > 0.001 && !blur;
       const i0 = Math.floor(R.p) - 1;
       for (let k = i0; k <= i0 + 7; k++) {
         const idx = k + R.base;
@@ -295,12 +302,13 @@ export async function createReels({ renderer, SYM, reduced = false }) {
         const row = k - R.p;
         if (row <= -1 || row >= 5) continue;
         const x = (r + 0.5) * cw + R.dx, y = (row + 0.5) * ch;
-        const still = !blur && Math.abs(row - Math.round(row)) < 0.02 && Math.round(row) >= 0 && Math.round(row) < 5;
+        const still = !blur && !mixed && Math.abs(row - Math.round(row)) < 0.02 && Math.round(row) >= 0 && Math.round(row) < 5;
         const c = still ? cell[r * 5 + Math.round(row)] : null;
-        const sc = c ? c.s : 1, rot = c ? c.rot : 0, tint = c ? c.tint : 1, a = c ? c.a : 1;
+        const sc = c ? c.s : 1, rot = c ? c.rot : 0, tint = c ? c.tint : 1, a = (c ? c.a : 1) * (mixed ? 1 - bl : 1);
         const cx = x + (c ? c.dx * cw : 0), cy = y + (c ? c.dy * ch : 0);
         const w = cw * sc * (c ? c.sx : 1), h = ch * sc * (c ? c.sy : 1);
-        if (blur) { sym.add(x, y, cw, ch, 0, SLOT[s + '~'], 1, 1); continue; }
+        if (blur || mixed) sym.add(x, y, cw, ch, 0, SLOT[s + '~'], 1, blur ? 1 : bl);
+        if (blur) continue;
         const wheel = WHEELS[s];
         if (wheel) {
           sym.add(cx, cy, w, h, rot, SLOT[s + 'body'], tint, a);

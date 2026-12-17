@@ -87,7 +87,7 @@
       <div class="game-shell">
         <div class="game-side">
           <div class="seg" id="kz-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
-          ${G.betField('kz-bet', G.store.get('bet.forge', 1))}
+          ${G.betField('kz-bet', 'forge')}
           <div id="kz-auto" class="hidden"><div class="field" style="margin:0"><label for="kz-count">Liczba spinów</label>
             <select class="select" id="kz-count">${[10, 25, 50, 100, 0].map((n) => `<option value="${n}">${n === 0 ? '∞ (do zatrzymania)' : n}</option>`).join('')}</select></div></div>
           <button class="btn btn-green btn-lg btn-block" id="kz-spin">${I.slots}Kręć</button>

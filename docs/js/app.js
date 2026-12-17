@@ -680,6 +680,7 @@ const App = (() => {
     renderChrome();
     if (user && prev !== undefined && prev !== user.balance) { flashBalance(user.balance > prev); tweenBalance(from, user.balance); }
     tokenPill();
+    document.dispatchEvent(new CustomEvent('dk:user'));   // np. ostrzeżenie „To X% Twojego salda” przy polu stawki
   }
   /** Chwilowo pokazuje inne saldo (np. po pobraniu stawki, zanim animacja gry się skończy). */
   function showBalance(cents) {

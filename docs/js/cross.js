@@ -69,7 +69,7 @@
       <div class="game-shell">
         <div class="game-side">
           <div class="seg" id="cx-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
-          ${G.betField('cx-bet', store.get('bet.cross', 1))}
+          ${G.betField('cx-bet', 'cross')}
           <div class="field" style="margin:0"><label for="cx-diff">Poziom trudności</label>
             <select class="select" id="cx-diff">${Object.entries(DIFFS).map(([k, d]) => `<option value="${k}">${d.name} – ${d.lanes} pasów, do ${xs(mults(k).at(-1))}</option>`).join('')}</select></div>
           <div id="cx-auto" class="hidden">

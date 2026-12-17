@@ -46,7 +46,7 @@
       <div class="game-shell">
         <div class="game-side">
           <div class="seg" id="dr-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
-          ${G.betField('dr-bet', store.get('bet.drill', 1))}
+          ${G.betField('dr-bet', 'drill')}
           <div class="field" style="margin:0"><label for="dr-target">Mnożnik docelowy</label>
             <div class="input-wrap"><input class="input" id="dr-target" type="number" inputmode="decimal" step="0.01" min="1.01" max="1000"><span class="suffix muted" style="font-weight:700">×</span></div></div>
           <div class="field" style="margin:0"><label for="dr-chance">Szansa wygranej</label>

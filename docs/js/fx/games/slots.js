@@ -147,8 +147,11 @@ function buildAtlas() {
     let x = (i % COLS) * T, y = Math.floor(i / COLS) * T;
     g.drawImage(tmp, x, y);
     const j = i + SYMS.length; x = (j % COLS) * T; y = Math.floor(j / COLS) * T;
+    // rozmycie ruchu: średnia z 32 przesuniętych w pionie kopii (sumowanie „lighter” z wagą 1/n) –
+    // gęsto i równo, bez widocznych „schodków” z kilku półprzezroczystych kopii
     g.save(); g.beginPath(); g.rect(x, y, T, T); g.clip();
-    for (let k = 0; k < 9; k++) { g.globalAlpha = 0.22; g.drawImage(tmp, x, y + (k / 8 - 0.5) * T * 0.5); }
+    const n = 32; g.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < n; k++) { g.globalAlpha = (1 - Math.cos((2 * Math.PI * (k + 0.5)) / n)) / n; g.drawImage(tmp, x, y + (k / (n - 1) - 0.5) * T * 0.5); }   // okno Hanna: końce smugi wygasają miękko
     g.restore();
   });
   return cv;
@@ -187,7 +190,11 @@ const FRAG = `
   uniform sampler2D uMap; uniform float uBlur; uniform float uHalf; uniform float uDim; uniform float uWarm; uniform float uCols;
   varying vec2 vUv; varying float vTile; varying float vGlow; varying float vCos; varying float vY;
   vec4 tile(float i, vec2 uv) {
-    vec2 cell = vec2(mod(i, uCols), floor(i / uCols));
+    // numer kafla zaokrąglony: vTile po interpolacji bywa 3,9999 albo 4,0001 i mod/floor dawały wtedy
+    // na przemian sąsiedni kafel – poziome paski („kod kreskowy”) na gwiazdce (indeks 4) nawet po zatrzymaniu
+    i = floor(i + 0.5);
+    float row = floor((i + 0.5) / uCols);
+    vec2 cell = vec2(i - row * uCols, row);
     vec2 st = (cell + vec2(uv.x, 1.0 - uv.y)) / uCols;
     return texture2D(uMap, vec2(st.x, 1.0 - st.y));
   }
@@ -195,7 +202,7 @@ const FRAG = `
     if (abs(vY) > uHalf || vCos < 0.0) discard;
     vec2 uv = (vUv - 0.5) / 0.84 + 0.5;                // symbol zajmuje 84% kafla
     vec4 sy = vec4(0.0);
-    if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) sy = mix(tile(vTile, uv), tile(vTile + 7.0, uv), uBlur);
+    if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) sy = uBlur < 0.003 ? tile(vTile, uv) : mix(tile(vTile, uv), tile(vTile + 7.0, uv), uBlur);
     vec3 base = mix(vec3(0.86, 0.84, 0.88), vec3(1.0, 0.985, 0.96), smoothstep(-0.2, 1.0, vCos));
     vec3 col = mix(base, sy.rgb, sy.a);
     col *= mix(1.0, 0.42, uDim * (1.0 - vGlow));
@@ -293,8 +300,11 @@ export function createSlots({ reels, grid }) {
   function frame() {
     const now = performance.now(), dt = last ? Math.max(1 / 240, (now - last) / 1000) : 1 / 60; last = now;
     cols.forEach((c) => {
-      c.v = c.v * 0.6 + (Math.abs(c.p - c.lastP) / dt) * 0.4; c.lastP = c.p;
-      c.mat.uniforms.uBlur.value = Math.min(1, Math.max(0, (c.v - 4) / 8));
+      // prędkość wygładzana w czasie (nie w klatkach – tak samo przy 60 i 144 Hz); rozmycie rośnie i gaśnie
+      // płynnie z prędkością: pełne powyżej 12 symboli/s, zero poniżej 3 – przy hamowaniu symbol wyostrza się stopniowo
+      c.v += (Math.abs(c.p - c.lastP) / dt - c.v) * (1 - Math.exp(-dt / 0.035)); c.lastP = c.p;
+      const u = Math.min(1, Math.max(0, (c.v - 3) / 9));
+      c.mat.uniforms.uBlur.value = u * u * (3 - 2 * u);
       if (c.stopAt !== null && c.p >= c.stopAt) { const cb = c.stopCb; c.stopAt = null; c.stopCb = null; cb?.(); }
       place(c);
     });

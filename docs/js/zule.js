@@ -113,7 +113,7 @@
       <div class="game-shell">
         <div class="game-side">
           <div class="seg" id="zl-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
-          ${G.betField('zl-bet', G.store.get('bet.zule', 1))}
+          ${G.betField('zl-bet', 'zule')}
           <div id="zl-auto" class="hidden"><div class="field" style="margin:0"><label for="zl-count">Liczba spinów</label>
             <select class="select" id="zl-count">${[10, 25, 50, 100, 0].map((n) => `<option value="${n}">${n === 0 ? '∞ (do zatrzymania)' : n}</option>`).join('')}</select></div></div>
           <button class="btn btn-green btn-lg btn-block" id="zl-spin">${I.slots}Kręć</button>
