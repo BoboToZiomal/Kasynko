@@ -80,7 +80,10 @@
     fast.onchange = () => store.set('drill.fast', fast.checked);
     let alive = true, busy = false, mode = 'manual', auto = null, raf = 0;
     const timers = [];
-    onLeave(() => { alive = false; auto = null; cancelAnimationFrame(raf); timers.forEach(clearTimeout); });
+    // oprawa (iskry spod świdra, żar, linia celu, pył, fontanna przy wygranej) – tylko przy włączonych efektach
+    let X = null, lastUser = null;          // lastUser: saldo z serwera, gdy animacja jeszcze trwa
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('drill').then((m) => { if (m && alive) X = m.createDrill({ stage: $('#dr-stage'), fast: () => fast.checked }); }).catch(() => {});
+    onLeave(() => { alive = false; auto = null; cancelAnimationFrame(raf); timers.forEach(clearTimeout); X?.reset(); if (lastUser) setUser(lastUser); });
     const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, ms)));
 
     // ── cel, szansa, wybór wiertła ──
@@ -119,6 +122,7 @@
       });
     }
     function reset() {
+      X?.reset();
       $$('.dr-col', view).forEach((col, i) => {
         col.classList.remove('won', 'lost', 'done', 'dig', 'pass');
         $(`#dr-v${i}`).textContent = '1,00×';
@@ -145,8 +149,9 @@
             const cur = f >= 1 ? m : Math.exp(Math.log(m) * f);
             $(`#dr-v${i}`).textContent = xs(Math.floor(cur * 100) / 100);
             placeDrill(cols[i], cur);
-            if (i === pick && cur >= target) cols[i].classList.add('pass');
-            if (f >= 1) { done[i] = true; cols[i].classList.remove('dig'); cols[i].classList.add('done'); Sound.play('reelStop'); }
+            if (i === pick && cur >= target && !cols[i].classList.contains('pass')) { cols[i].classList.add('pass'); X?.pass(i); }
+            if (f >= 1) { done[i] = true; cols[i].classList.remove('dig'); cols[i].classList.add('done'); Sound.play('reelStop'); X?.stop(i, depth(m)); }
+            else if (m > 1) X?.dig(i, depth(cur), now);
           });
           if (now - lastTick > 90 && done.some((d) => !d)) { lastTick = now; Sound.play('tick', 0.6); }
           if (done.every(Boolean)) return resolve();
@@ -163,6 +168,7 @@
       catch (e) { toast(e.message, 'err'); return null; }
       if (!alive) return null;
       showBalance(r.user.balance - r.payout);
+      lastUser = r.user;                    // wyjście w trakcie wiercenia – pokażemy prawdziwe saldo
       G.clearPop(stage);
       reset();
       Sound.play('launch');
@@ -170,8 +176,9 @@
       if (!alive) return null;
       const mine = $$('.dr-col', view)[r.pick];
       mine.classList.add(r.won ? 'won' : 'lost');
-      setUser(r.user);
-      G.resultPop(stage, r.won ? { mult: r.target, payout: r.payout, kind: 'win' } : { mult: 0, payout: 0, kind: 'lose', note: `${MARKS[r.pick].name}: ${xs(r.results[r.pick])}` });
+      setUser(r.user); lastUser = null;
+      X?.result(r.pick, r.won, r.target);
+      G.resultPop(stage, r.won ? { mult: r.target, payout: r.payout, kind: 'win', bet: r.bet } : { mult: 0, payout: 0, kind: 'lose', note: `${MARKS[r.pick].name}: ${xs(r.results[r.pick])}` });
       G.pushRecent(stage, xs(r.results[r.pick]), r.won);
       return r;
     }

@@ -139,7 +139,8 @@
     const getBet = G.wireBet(view, 'nv-bet', 'nvp');
     const gridEl = $('#nv-grid'), linesEl = $('#nv-lines'), over = $('#nv-over'), winEl = $('#nv-win'), stage = $('#nv-stage'), arena = $('#nv-arena');
     const btn = $('#nv-spin'), buyBtn = $('#nv-buy'), fast = $('#nv-fast');
-    fast.checked = G.store.get('nvp.fast', false);
+    // szybkie animacje: przełącznik gry, a jeśli gracz go nie ruszał – ustawienie „Szybkie animacje” z profilu (silnik efektów)
+    fast.checked = typeof FX !== 'undefined' ? FX.fast('dk.nvp.fast') : G.store.get('nvp.fast', false);
     fast.onchange = () => G.store.set('nvp.fast', fast.checked);
     // ── muzyka i warstwy dźwięku (nvp-audio.js); całość idzie za globalnym przyciskiem dźwięku strony ──
     const A = typeof NvPAudio !== 'undefined' ? NvPAudio : null;
@@ -208,7 +209,9 @@
 
     // ── scena 3D (three.js): miasteczko i zawodnicy. Bez WebGL2 albo przy błędzie zostaje wersja 2D. ──
     let s3d = null;
-    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // tryb lekki: ograniczony ruch w systemie albo efekty „lekkie / wyłączone” w profilu (bez wstrząsów, mniej cząsteczek)
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches || (typeof FX !== 'undefined' && FX.reduced());
+    const fxOff = () => typeof FX !== 'undefined' && !FX.enabled();
     /** Okienka zawodników na stronie (scena stawia w nich postacie 3D): od góry okienka do napisu z imieniem. */
     function anchors() {
       const a = arena.getBoundingClientRect();
@@ -237,7 +240,7 @@
       };
       prog(0.1, 'Ładowanie sceny');
       NvP3D.loadScene()
-        .then((m) => { if (!alive) return null; prog(0.4); return m.createScene(arena, { side: curSide, anchors, reduced: reducedMotion, onProgress: prog, SYM }); })
+        .then((m) => { if (!alive) return null; prog(0.4); return m.createScene(arena, { side: curSide, anchors, reduced: reducedMotion, onProgress: prog, SYM, fxScale: () => (fxOff() ? 0 : 1) }); })
         .then((sc) => {
           if (!sc) return;
           if (!alive) { sc.dispose(); return; }
@@ -632,6 +635,8 @@
     async function finish(r) {
       try { return await finishRound(r); } finally { A?.duck(1, 0.6); if (r.hadFree) A?.theme('day'); }
     }
+    /** Żetony wygranej lecą do salda w nagłówku (wspólny silnik efektów); nic przy wypłacie ≤ koszt. */
+    const coinsHome = (r) => { if (r.payout > r.cost && typeof FX !== 'undefined') FX.toBalance({ from: stage, payout: r.payout, bet: r.cost }); };
     async function finishRound(r) {
       const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 100× stawki)
       const ev = seq ? seq.events.resultEvent(r) : null;
@@ -644,6 +649,7 @@
         if (!alive) return r;
         if (r.hadFree) s3d.bonus?.off();
         setUser(r.user);
+        coinsHome(r);
         winEl.innerHTML = `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>`;
         G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, true);
         return r;
@@ -651,6 +657,7 @@
       setUser(r.user);
       if (r.hadFree && gl && player && s3d?.bonus) {   // podsumowanie bitki już było (bonusEnd) – scena wraca do zwykłej
         s3d.bonus.off();
+        coinsHome(r);
         winEl.innerHTML = r.payout > r.cost ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>` : r.payout > 0 ? `<span class="dim">Zwrot: <b>${fmt(r.payout)} ŻK</b></span>` : '<span class="dim">Bez wygranej</span>';
         G.pushRecent(stage, `${String(Math.round(paidX * 100) / 100).replace('.', ',')}×`, r.payout > r.cost);
         return r;
@@ -661,8 +668,10 @@
         Sound.play('bigwin');
         overlay(`<div class="zl-ov-t">${title}</div><div class="zl-ov-amt">${coin()}${fmt(r.payout)} ŻK</div><small>${String(Math.round(paidX * 100) / 100).replace('.', ',')}× ${r.buy ? 'ceny bonusu' : 'stawki'}${r.capped ? ' – maksymalna wygrana!' : ''}</small>`, 'big');
         await wait(2600); hideOver();
+        coinsHome(r);
       } else if (r.payout > r.cost) {
-        G.resultPop(stage, { mult: r.payout / r.cost, payout: r.payout, kind: 'win' });
+        G.resultPop(stage, { mult: r.payout / r.cost, payout: r.payout, bet: r.cost, kind: 'win', fx: false });   // własna oprawa gry
+        coinsHome(r);
       } else if (!r.hadFree && !r.payout) Sound.play('lose');
       winEl.innerHTML = r.payout > r.cost ? `<span class="zl-wsum">Wygrana: <b>${fmt(r.payout)} ŻK</b></span>`
         : r.payout > 0 ? `<span class="dim">Zwrot: <b>${fmt(r.payout)} ŻK</b></span>` : `<span class="dim">Bez wygranej</span>`;

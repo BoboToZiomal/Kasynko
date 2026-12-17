@@ -76,7 +76,15 @@ const Games = (() => {
   }
 
   let popTimer;
-  function resultPop(host, { mult, payout, kind, lines = null, note = '', silent = false }) {
+  /**
+   * Okienko wyniku rundy + wspólne efekty wygranej (js/fx): monety i iskry rosnące z mnożnikiem, od 15× ekran
+   * wielkiej wygranej, potem żetony lecą do salda. Wypłata ≤ stawki to zwrot, nie wygrana – bez świętowania.
+   * bet – stawka/koszt (domyślnie payout / mult); fx: false – gra ma własną oprawę wygranej (Drezdenko).
+   */
+  function resultPop(host, { mult, payout, kind, lines = null, note = '', silent = false, bet = null, fx = true }) {
+    const stake = bet ?? (mult > 0 ? payout / mult : 0);
+    if (kind === 'win' && !(payout > stake + 1e-6)) kind = 'push';
+    const fxOn = fx && kind === 'win' && typeof FX !== 'undefined' && FX.enabled();
     clearPop(host);
     const el = document.createElement('div');
     el.className = `result-pop ${kind}`;
@@ -86,8 +94,12 @@ const Games = (() => {
       ${lines && lines.length ? `<div class="lines">${lines.join('')}</div>` : ''}`;
     host.append(el);
     clearTimeout(popTimer);
-    if (!silent) Sound.play(kind === 'lose' ? 'lose' : kind === 'push' ? 'push' : mult >= 10 ? 'bigwin' : 'win');
+    // od progu wielkiej wygranej dźwięk gra ekran efektów (fanfara progów) – bez podwójnej fanfary
+    if (!silent && !(fxOn && payout >= stake * FX.BIG)) Sound.play(kind === 'lose' ? 'lose' : kind === 'push' ? 'push' : mult >= 10 ? 'bigwin' : 'win');
+    // Promise: koniec efektu wygranej (przy wielkiej wygranej – po ekranie progów); gry mogą na niego poczekać
+    const done = fxOn ? FX.win({ payout, bet: stake, el: host }).then(() => { FX.toBalance({ from: host, payout, bet: stake }); }) : Promise.resolve();
     popTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, lines && lines.length ? 4500 : 2800);
+    return done.catch(() => {});
   }
   const clearPop = (host) => $$('.result-pop', host).forEach((e) => e.remove());
 
@@ -485,7 +497,9 @@ const Games = (() => {
     const reveal = box.querySelector('.w3-reveal');
     stage.prepend(box);
     let impl = null, old = null, dead = false, rest = null, ui3 = null;
-    const ready = Roulette3D.mount(box, { label: 'Koło ruletki' })
+    // „Szybkie animacje” z profilu (silnik efektów): krótsze losowanie, wynik ten sam
+    const fast = typeof FX !== 'undefined' && FX.turbo();
+    const ready = Roulette3D.mount(box, { label: 'Koło ruletki', ...(fast ? { spinMs: 2600 } : {}) })
       .then((r) => {
         if (dead) { r.dispose(); return null; }
         impl = r;
@@ -933,7 +947,7 @@ const Games = (() => {
       const won = r.payout > 0;
       const wins = rouletteBreakdown(r.number, payload.map((b) => ({ ...b, amount: Math.round(b.amount * 100) }))).filter((x) => x.won);
       resultPop($('#r-stage'), {
-        mult: r.payout / r.bet, payout: r.payout, kind: r.payout > r.bet ? 'win' : won ? 'push' : 'lose',
+        mult: r.payout / r.bet, payout: r.payout, bet: r.bet, kind: r.payout > r.bet ? 'win' : won ? 'push' : 'lose',
         note: wins.length && payload.length > 1 ? `łącznie za ${fmt(r.bet)} ŻK` : '',
         lines: wins.slice(0, 4).map(bdRow),
       });
@@ -983,16 +997,19 @@ const Games = (() => {
     const dealBtn = $('#bj-deal');
     const actBtns = $$('.bj-actions .btn');
     let prev = { dealer: 0, hands: [], hidden: false };
-    let busy = false;
+    let busy = false, lastTot = [];
     const timers = [];
-    onLeave(() => timers.forEach(clearTimeout));
+    // oprawa kart (js/fx/games/cards.js: rozdanie z buta, obrót 3D, wynik ręki); bez niej – animacje CSS
+    let C = null;
+    if (typeof FX !== 'undefined') FX.game('cards').then((m) => { if (m && dealBtn.isConnected) C = m.createCards({ table: $('.bj-table', view), key: 'blackjack' }); });
+    onLeave(() => { timers.forEach(clearTimeout); C?.reset(); });
 
     function draw(game, fresh) {
       if (!game) return;
       $('#bj-msg').classList.add('hidden');
       if (fresh) prev = { dealer: 0, hands: [], hidden: false };
       let k = 0;
-      const step = 560;
+      const step = C?.fast() ? 340 : 560;
       const revealFrom = prev.hidden && game.phase === 'done' ? 1 : prev.dealer;
       // Kolejność rozdawania: najpierw karty gracza, potem krupiera (przy rozdaniu naprzemiennie).
       const handsHtml = game.hands.map((h, hi) => {
@@ -1024,7 +1041,15 @@ const Games = (() => {
       $('#bj-player').innerHTML = `<div class="bj-hands">${handsHtml}</div>`;
       const newCount = fresh ? game.hands[0].cards.length + game.dealer.cards.length : playerNew + Math.max(0, game.dealer.cards.length - revealFrom);
       prev = { dealer: game.dealer.cards.length, hands: game.hands.map((h) => h.cards.length), hidden: game.phase === 'player' };
-      return newCount * step + 350;
+      const wait = newCount * step + 350;
+      // z oprawą: zmienione sumy (i napis wyniku) dopiero po wylądowaniu kart – bez zdradzania wyniku przed czasem
+      const tots = $$('#bj-stage .bj-total');
+      if (C && newCount && !fresh) tots.forEach((t, i) => { if (lastTot[i] !== t.textContent) t.classList.add('fx-hold'); });
+      else if (C && fresh) tots.forEach((t) => t.classList.add('fx-hold'));
+      lastTot = tots.map((t) => t.textContent);
+      C?.run($('#bj-stage'));   // po ukryciu sum: run() mierzy karty (przeliczenie stylów), sumy nie mogą mignąć
+      if (C) timers.push(setTimeout(() => $$('#bj-stage .bj-total.fx-hold').forEach((t) => t.classList.remove('fx-hold')), Math.max(0, wait - 300)));
+      return wait;
     }
 
     function controls(game) {
@@ -1041,6 +1066,15 @@ const Games = (() => {
         busy = false;
         controls(game);
         if (game.phase === 'done') {
+          // wynik na kartach: blackjack – złoto, wygrana – zieleń, fura – czerwień (także fura krupiera)
+          if (C) {
+            $$('#bj-player .bj-hand').forEach((el, i) => {
+              const res = game.hands[i]?.result;
+              const kind = res === 'blackjack' ? 'bj' : res === 'win' ? 'win' : res === 'bust' ? 'bust' : res === 'lose' ? 'lose' : null;
+              if (kind) C.mark($$('.pcard', el), kind);
+            });
+            if (game.dealer.total > 21) C.mark($$('#bj-dealer .pcard'), 'bust');
+          }
           setUser(user);
           const kind = game.payout > game.totalBet ? 'win' : game.payout === game.totalBet && game.payout > 0 ? 'push' : 'lose';
           resultPop($('#bj-stage'), { mult: game.payout / game.totalBet, payout: game.payout, kind });
@@ -1104,6 +1138,7 @@ const Games = (() => {
 
   route('slots', (view) => {
     const pt = state.config.slotsPaytable;
+    const init = [0, 1, 2].map(() => [randSym(), randSym(), randSym()]);
     view.innerHTML = `
       <div class="game-shell">
         <div class="game-side">
@@ -1130,7 +1165,7 @@ const Games = (() => {
             <div class="slot-machine">
               <div class="slot-title">SIÓDEMKI</div>
               <div class="reels" id="reels">
-                ${[0, 1, 2].map(() => `<div class="reel"><div class="reel-strip">${[randSym(), randSym(), randSym()].map((s) => `<div class="sym">${SYM[s]}</div>`).join('')}</div></div>`).join('')}
+                ${init.map((col) => `<div class="reel"><div class="reel-strip">${col.map((s) => `<div class="sym">${SYM[s]}</div>`).join('')}</div></div>`).join('')}
                 <div class="payline"></div>
               </div>
             </div>
@@ -1142,13 +1177,26 @@ const Games = (() => {
 
     const getBet = wireBet(view, 'sl-bet', 'slots');
     const fast = $('#sl-fast');
-    fast.checked = store.get('slots.fast', false);
+    // szybkie kręcenie: własny przełącznik gry, a dopóki gracz go nie ruszy – ustawienie z profilu
+    fast.checked = typeof FX !== 'undefined' ? FX.fast('dk.slots.fast') : store.get('slots.fast', false);
     fast.onchange = () => store.set('slots.fast', fast.checked);
     const btn = $('#sl-spin'), stage = $('#sl-stage');
     let spinning = false, mode = 'manual', auto = null, alive = true;
     const timers = [];
-    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); });
-    const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, ms)));
+    // bębny WebGL (js/fx/games/slots.js); bez WebGL albo przy efektach wyłączonych – bębny CSS jak dotąd
+    let GL = null;
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('slots').then((m) => {
+      if (!m || !alive || spinning) return;
+      GL = m.createSlots({ reels: $('#reels'), grid: init });
+      if (!GL) return;
+      $('#reels').fxReels = GL;                    // podgląd stanu bębnów (testy, diagnostyka)
+      const ic = m.icons(44);
+      $$('.paytable .pt-sym', view).forEach((el, i) => { el.innerHTML = pt[i].combo.map((s) => (s === 'any' ? '<b class="pt-any">✱</b>' : `<img src="${ic[s]}" alt="">`)).join(''); });
+    }).catch(() => {});
+    // oczekiwania kończą się też przy wyjściu z gry (spin dokańcza się bez animacji i aktualizuje saldo)
+    const pend = new Set();
+    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); pend.forEach((f) => f()); pend.clear(); GL?.dispose(); GL = null; });
+    const wait = (ms) => new Promise((res) => { pend.add(res); timers.push(setTimeout(() => { pend.delete(res); res(); }, ms)); });
 
     $$('#sl-mode button').forEach((b) => (b.onclick = () => {
       if (auto) return;
@@ -1177,6 +1225,7 @@ const Games = (() => {
       spinning = true; setBtn();
       clearPop(stage);
       $('#reels').classList.remove('win');
+      GL?.clear();
       let r;
       try {
         r = await api('/games/slots/spin', { amount: getBet() / 100 });
@@ -1187,31 +1236,34 @@ const Games = (() => {
       showBalance(r.user.balance - r.payout);
       Sound.play('reelStart');
       const reels = $$('#reels .reel');
-      const symH = $('.sym', reels[0]).offsetHeight;
-      const quick = fast.checked;
-      let maxT = 0;
-      reels.forEach((reel, i) => {
-        const strip = $('.reel-strip', reel);
-        const current = $$('.sym', strip).slice(0, 3).map((e) => e.innerHTML);
-        const fillers = Array.from({ length: (quick ? 10 : 24) + i * (quick ? 4 : 8) }, () => SYM[randSym()]);
-        const final = r.grid[i].map((s) => SYM[s]);
-        const all = [...final, ...fillers, ...current];
-        strip.style.transition = 'none';
-        strip.innerHTML = all.map((h) => `<div class="sym">${h}</div>`).join('');
-        strip.style.transform = `translateY(-${(all.length - 3) * symH}px)`;
-        void strip.offsetHeight;
-        const dur = (quick ? 0.7 : 1.7) + i * (quick ? 0.25 : 0.55);
-        maxT = Math.max(maxT, dur);
-        strip.style.transition = `transform ${dur}s cubic-bezier(.12,.72,.2,1.04)`;
-        strip.style.transform = 'translateY(0)';
-        timers.push(setTimeout(() => Sound.play('reelStop'), dur * 1000 - 40));
-      });
-      // tykanie bębnów w trakcie kręcenia
-      const tickEnd = performance.now() + maxT * 1000 - 250;
-      const tick = () => { if (alive && performance.now() < tickEnd) { Sound.play('tick', 0.6); timers.push(setTimeout(tick, quick ? 60 : 85)); } };
-      tick();
-      await wait(maxT * 1000 + 120);
-      if (!alive) return null;
+      if (GL) await spinGL(r);
+      else {
+        const symH = $('.sym', reels[0]).offsetHeight;
+        const quick = fast.checked;
+        let maxT = 0;
+        reels.forEach((reel, i) => {
+          const strip = $('.reel-strip', reel);
+          const current = $$('.sym', strip).slice(0, 3).map((e) => e.innerHTML);
+          const fillers = Array.from({ length: (quick ? 10 : 24) + i * (quick ? 4 : 8) }, () => SYM[randSym()]);
+          const final = r.grid[i].map((s) => SYM[s]);
+          const all = [...final, ...fillers, ...current];
+          strip.style.transition = 'none';
+          strip.innerHTML = all.map((h) => `<div class="sym">${h}</div>`).join('');
+          strip.style.transform = `translateY(-${(all.length - 3) * symH}px)`;
+          void strip.offsetHeight;
+          const dur = (quick ? 0.7 : 1.7) + i * (quick ? 0.25 : 0.55);
+          maxT = Math.max(maxT, dur);
+          strip.style.transition = `transform ${dur}s cubic-bezier(.12,.72,.2,1.04)`;
+          strip.style.transform = 'translateY(0)';
+          timers.push(setTimeout(() => Sound.play('reelStop'), dur * 1000 - 40));
+        });
+        // tykanie bębnów w trakcie kręcenia
+        const tickEnd = performance.now() + maxT * 1000 - 250;
+        const tick = () => { if (alive && performance.now() < tickEnd) { Sound.play('tick', 0.6); timers.push(setTimeout(tick, quick ? 60 : 85)); } };
+        tick();
+        await wait(maxT * 1000 + 120);
+      }
+      if (!alive) { setUser(r.user); return null; }
       reels.forEach((reel, i) => {
         const strip = $('.reel-strip', reel);
         strip.style.transition = 'none';
@@ -1220,11 +1272,28 @@ const Games = (() => {
       setUser(r.user);
       if (r.won) {
         $('#reels').classList.add('win');
+        // podświetlenie wygrywających symboli: trzy takie same – cała linia, inaczej dwie wiśnie
+        GL?.win(r.line.every((s) => s === r.line[0]) ? [[0, 1], [1, 1], [2, 1]] : r.line.map((s, i) => (s === 'cherry' ? [i, 1] : null)).filter(Boolean), r.multiplier);
         resultPop(stage, { mult: r.multiplier, payout: r.payout, kind: r.payout > r.bet ? 'win' : 'push' });
       }
       pushRecent(stage, r.won ? `${String(r.multiplier).replace('.', ',')}×` : '0×', r.payout > r.bet);
       spinning = false; setBtn();
       return r;
+    }
+
+    /** Kręcenie na bębnach WebGL – te same czasy co bębny CSS; gdy dwa pierwsze symbole na linii są takie same,
+        trzeci bęben kręci się dłużej (tylko oprawa – wynik jest już znany). */
+    async function spinGL(r) {
+      const quick = fast.checked;
+      const durs = [0, 1, 2].map((i) => (quick ? 0.7 : 1.7) + i * (quick ? 0.25 : 0.55));
+      const steps = [0, 1, 2].map((i) => (quick ? 10 : 24) + i * (quick ? 4 : 8));
+      const antic = r.grid[0][1] === r.grid[1][1];
+      if (antic) { durs[2] += quick ? 0.45 : 1.0; steps[2] += quick ? 6 : 14; }
+      const tickEnd = performance.now() + durs[2] * 1000 - 250;
+      const tick = () => { if (alive && performance.now() < tickEnd) { Sound.play('tick', 0.6); timers.push(setTimeout(tick, quick ? 60 : 85)); } };
+      tick();
+      await GL.spin(r.grid, { durs, steps, antic, onStop: () => { if (alive) Sound.play('reelStop'); } });
+      if (alive) await wait(120);
     }
 
     async function runAuto() {
@@ -1283,6 +1352,7 @@ const Games = (() => {
             <div class="seg" id="d-mode"><button data-m="under">Poniżej</button><button data-m="over">Powyżej</button></div></div>
           <div class="profit-line"><span>Wygrana przy trafieniu</span><span id="d-profit"></span></div>
           <button class="btn btn-green btn-lg btn-block" id="d-roll">${I.dice}Rzuć</button>
+          <label class="check"><input type="checkbox" id="d-fast"> Szybkie animacje</label>
           <p class="dim" style="font-size:13px;margin:0">Serwer losuje liczbę od 0,00 do 99,99. Przewaga kasyna: 1%.</p>
         </div>
         <div class="game-stage" id="d-stage">
@@ -1298,6 +1368,7 @@ const Games = (() => {
                 </div>
               </div>
               <div class="dice-labels"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+              <div class="dice-read" id="d-read" aria-live="polite"><span class="dr-val">–</span><span class="dr-tag"></span></div>
             </div>
             <div class="dice-stats">
               <div class="field" style="margin:0"><label>Mnożnik</label><div class="input-wrap"><input class="input" id="d-mult" type="number" step="0.0001" min="1.0102" max="49.5"><span class="suffix muted" style="font-weight:700">×</span></div></div>
@@ -1355,6 +1426,17 @@ const Games = (() => {
     $('#d-bet').addEventListener('input', () => sync());
     sync();
 
+    // szybkie animacje: własny przełącznik gry, a dopóki gracz go nie ruszy – ustawienie z profilu
+    const fastEl = $('#d-fast');
+    fastEl.checked = typeof FX !== 'undefined' ? FX.fast('dk.dice.fast') : store.get('dice.fast', false);
+    fastEl.onchange = () => store.set('dice.fast', fastEl.checked);
+    // oprawa rzutu (js/fx/games/dice.js, GSAP); bez niej – dotychczasowa animacja CSS
+    let pres = null;
+    const presReady = typeof FX !== 'undefined' ? FX.game('dice').then((m) => {
+      if (m && $('#d-stage')) pres = m.createDice({ stage: $('#d-stage'), rail: $('#d-rail'), marker: $('#d-marker'), val: $('#d-roll-val'), read: $('#d-read') });
+    }) : Promise.resolve();
+    onLeave(() => pres?.reset());
+
     const btn = $('#d-roll');
     let busy = false;
     btn.onclick = async () => {
@@ -1363,6 +1445,16 @@ const Games = (() => {
       try {
         Sound.play('dice');
         const r = await api('/games/dice/roll', { amount: getBet() / 100, target, mode });
+        await presReady;
+        if (pres) {
+          // wynik z serwera → przelot kostki → saldo i historia po wylądowaniu → efekty wygranej
+          await pres.roll(r, { mode, target });
+          if (!btn.isConnected) { setUser(r.user); return; }   // wyjście w trakcie rzutu
+          setUser(r.user);
+          pushRecent($('#d-stage'), r.roll.toFixed(2), r.payout > r.bet);
+          pres.celebrate(r);
+          return;
+        }
         Sound.later(1050, r.won ? 'win' : 'lose');
         const m = $('#d-marker'), val = $('#d-roll-val');
         const from = parseFloat(val.textContent.replace(',', '.')) || 50;
@@ -1454,8 +1546,17 @@ const Games = (() => {
     let L = null;                                  // geometria planszy
     const timers = [];
     const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, ms)));
+    // oprawa 3D (kołki, żarząca się kulka, wybuchy w przegródkach) – przy włączonych efektach i z WebGL;
+    // bez niej zostaje plansza 2D
+    let GL = null, lastWinFx = 0;
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('plinko').then((m) => {
+      if (!m || !alive) return;
+      GL = m.createPlinko({ wrap, base: canvas });
+      if (GL) { wrap.fxPlinko = GL; if (L) GL.layout(L, pegX, pegY); draw(performance.now()); }
+    }).catch(() => {});
     onLeave(() => {
       alive = false; auto = null;
+      GL?.dispose(); GL = null;
       cancelAnimationFrame(raf); timers.forEach(clearTimeout); ro.disconnect();
       if (pending && state.user) setUser(state.user);           // pokaż prawdziwe saldo
     });
@@ -1474,6 +1575,7 @@ const Games = (() => {
       L = { dpr, s, h, top, cx: width / 2, width, height, n, pegR: Math.max(2, Math.min(s * 0.1, 4.6)), ballR: Math.max(4, Math.min(s * 0.24, 10)) };
       slotsEl.style.width = (s * (n + 1)) + 'px';
       slotsEl.style.setProperty('--slot-font', Math.max(10, Math.min(s * 0.42, 15)) + 'px');   // min. 10 px – czytelne także na telefonie
+      GL?.layout(L, pegX, pegY);
       drawSlots();
       draw(performance.now());
     }
@@ -1499,6 +1601,7 @@ const Games = (() => {
     // ── rysowanie ──
     function draw(now) {
       if (!L) return;
+      if (GL?.ok()) { GL.draw(balls.map((b) => ballPos(b, now)).filter(Boolean), glow, now); return; }
       ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
       ctx.clearRect(0, 0, L.width, L.height);
       for (let r = 0; r < L.n; r++) {
@@ -1531,7 +1634,7 @@ const Games = (() => {
       balls = balls.filter((b) => !b.landed);
       for (const b of balls) step(b, now);
       draw(now);
-      if (balls.length || glow.size) raf = requestAnimationFrame(loop);
+      if (balls.length || glow.size || GL?.busy()) raf = requestAnimationFrame(loop);
       setControls();
     }
     const kick = () => { if (!raf && alive) raf = requestAnimationFrame(loop); };
@@ -1562,6 +1665,7 @@ const Games = (() => {
       while (b.hit < hits) {                           // kolejne uderzenia w kołki
         const r = b.hit++;
         glow.set(r * 100 + b.rights[r] + 1, now);
+        GL?.hit(r, b.rights[r] + 1, pegX(r, b.rights[r] + 1), pegY(r), r / L.n);
         Sound.play('peg', r / L.n);
       }
       if (t >= FIRST_MS + L.n * STEP_MS) land(b);
@@ -1575,7 +1679,16 @@ const Games = (() => {
       if (state.user) { if (pending > 0) showBalance(state.user.balance - pending); else setUser(state.user); }
       const m = Number(b.r.multiplier);
       pushRecent(stage, `${plinkoLabel(m)}×`, m > 1);
+      // wybuch w przegródce (siła wg mnożnika); od 2× monety do salda, od 15× ekran wielkiej wygranej.
+      // Drobne wygrane przy wielu kulkach naraz nie przerywają się nawzajem (co najwyżej jedna na 0,7 s).
+      GL?.land(contact(b, L.n).x, m);
+      const big = m >= FX_BIG();
+      if (el && b.r.payout > b.r.bet && m >= 2 && typeof FX !== 'undefined' && FX.enabled() && (big || performance.now() - lastWinFx > 700)) {
+        lastWinFx = performance.now();
+        FX.win({ payout: b.r.payout, bet: b.r.bet, el }).then(() => { if (alive) FX.toBalance({ from: el, payout: b.r.payout, bet: b.r.bet }); });
+      }
     }
+    const FX_BIG = () => (typeof FX !== 'undefined' ? FX.BIG : 15);
 
     // ── sterowanie ──
     function setControls() {
@@ -1706,6 +1819,10 @@ const Games = (() => {
     const range = $('#mn-range'), btn = $('#mn-btn'), rand = $('#mn-rand'), grid = $('#mn-grid'), stage = $('#mn-stage');
     range.value = store.get('mines.count', 3);
     let game = null, busy = false, shown = new Set();
+    // oprawa odkrywania (js/fx/games/picks.js); bez niej – dotychczasowe animacje CSS
+    let P = null;
+    if (typeof FX !== 'undefined') FX.game('picks').then((m) => { if (m && grid.isConnected) P = m.createPicks({ stage, board: grid, kind: 'mines', pill: $('#mn-profit').parentElement }); });
+    onLeave(() => P?.reset());
 
     const running = () => game?.status === 'running';
     function drawSetup() {
@@ -1758,14 +1875,21 @@ const Games = (() => {
       $('#mn-bet').disabled = run;
     }
 
-    function finished(r) {
-      setUser(r.user);
+    const tileAt = (i) => grid.querySelector(`.mt[data-i="${i}"]`);
+    async function finished(r) {
       if (r.game.status === 'cashed') {
-        resultPop(stage, { mult: Number(r.game.multiplier), payout: r.game.payout, kind: r.game.payout >= r.game.bet ? 'win' : 'push' });
-        pushRecent(stage, fmtX2(r.game.multiplier), true);
+        // wypłata: zebrane klejnoty rozbłyskują po kolei, potem saldo, wynik i wspólne efekty wygranej
+        // reszta planszy wjeżdża od razu (bez mignięcia pełnej planszy przed kaskadą)
+        if (P) { P.cascade($$('.mt.dim', grid)); await P.collect((r.game.revealed || []).map(tileAt).filter(Boolean)); }
+        if (!grid.isConnected) { setUser(r.user); return; }   // wyjście w trakcie: saldo i tak się aktualizuje
+        setUser(r.user);
+        resultPop(stage, { mult: Number(r.game.multiplier), payout: r.game.payout, bet: r.game.bet, kind: r.game.payout > r.game.bet ? 'win' : 'push' });
+        pushRecent(stage, fmtX2(r.game.multiplier), r.game.payout > r.game.bet);
       } else if (r.game.status === 'lost') {
+        setUser(r.user);
         Sound.play('bomb');
-        stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
+        if (P) { P.boom(tileAt(r.game.hit)); P.cascade($$('.mt.dim', grid), tileAt(r.game.hit)); }
+        else { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
       }
     }
 
@@ -1776,15 +1900,18 @@ const Games = (() => {
         const r = await api(path, body);
         game = r.game;
         draw();
-        if (path.endsWith('/reveal') && game && game.status !== 'lost') Sound.play('gem', game.safe);
+        if (path.endsWith('/reveal') && game && game.status !== 'lost') {
+          Sound.play('gem', game.safe);
+          P?.reveal(tileAt(body.tile), { step: game.safe, mult: game.multiplier });
+        }
         if (path.endsWith('/start')) Sound.play('chip');
-        if (game && game.status !== 'running') finished(r);
+        if (game && game.status !== 'running') await finished(r);
         return r;
       } catch (e) {
         toast(e.message, 'err');
         return null;
       } finally {
-        busy = false; setButtons();
+        busy = false; if (grid.isConnected) setButtons();
       }
     }
 
@@ -1876,6 +2003,11 @@ const Games = (() => {
     if (!TOWER_DIFFS[diffSel.value]) diffSel.value = 'medium';
     let game = null, busy = false, shownLevel = 0;
     const running = () => game?.status === 'running';
+    // oprawa wspinaczki (js/fx/games/picks.js); bez niej – dotychczasowe animacje CSS
+    let P = null;
+    if (typeof FX !== 'undefined') FX.game('picks').then((m) => { if (m && tower.isConnected) P = m.createPicks({ stage, board: tower, kind: 'tower', pill: $('#tw-profit').parentElement, devil: $('.tower-devil', view) }); });
+    onLeave(() => P?.reset());
+    const tileAt = (r, c) => tower.querySelector(`.tw-tile[data-r="${r}"][data-c="${c}"]`);
 
     function draw() {
       const g = game;
@@ -1936,24 +2068,33 @@ const Games = (() => {
         const r = await api(path, body);
         game = r.game;
         draw();
-        if (path.endsWith('/pick') && game.status !== 'lost') Sound.play('gem', game.level * 2);
+        const picks = game.picks || [];
+        if (path.endsWith('/pick') && game.status !== 'lost') {
+          Sound.play('gem', game.level * 2);
+          P?.reveal(tileAt(picks.length - 1, picks[picks.length - 1]), { step: game.level, mult: game.multiplier });
+        }
         if (path.endsWith('/start')) Sound.play('chip');
         if (game.status === 'cashed') {
+          // wypłata: żetony zebrane na kolejnych piętrach rozbłyskują od dołu, potem saldo, wynik i efekty wygranej
+          if (P) { P.cascade($$('.tw-tile.dim', tower)); await P.collect(picks.map((c, row) => tileAt(row, c)).filter(Boolean)); }
+          if (!tower.isConnected) { setUser(r.user); return r; }
           setUser(r.user);
-          resultPop(stage, { mult: Number(game.multiplier), payout: game.payout, kind: game.payout >= game.bet ? 'win' : 'push' });
-          pushRecent(stage, fmtX2(game.multiplier), true);
+          resultPop(stage, { mult: Number(game.multiplier), payout: game.payout, bet: game.bet, kind: game.payout > game.bet ? 'win' : 'push' });
+          pushRecent(stage, fmtX2(game.multiplier), game.payout > game.bet);
         } else if (game.status === 'lost') {
           setUser(r.user);
           pushRecent(stage, '0,00×', false);
           Sound.play('bomb');
-          stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
+          const hit = tileAt(picks.length - 1, picks[picks.length - 1]);
+          if (P) { P.boom(hit); P.cascade($$('.tw-tile.dim', tower), hit); }
+          else { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
         }
         return r;
       } catch (e) {
         toast(e.message, 'err');
         return null;
       } finally {
-        busy = false; setButtons();
+        busy = false; if (tower.isConnected) setButtons();
       }
     }
 
@@ -1986,6 +2127,7 @@ const Games = (() => {
     symbolHtml, rouletteDetails, TOWER_DIFFS,
     // wspólne elementy dla gier wieloosobowych (live.js)
     createWheel, WHEEL, boardHtml, buildHotspots, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,
+    rouletteBreakdown, bdRow,
     betField, wireBet, gameFooter, limitsFor, resultPop, clearPop, pushRecent, store,
   };
 })();

@@ -187,6 +187,12 @@ const Sound = (() => {
       [1, 1.26, 1.5, 2].forEach((m, i) => tone(root * m, 0.9 + lvl * 0.2, { type: 'triangle', vol: 0.12, delay: i * 0.04, attack: 0.01 }));
       [0, 0.06, 0.13, 0.19, 0.27, 0.34, 0.42].forEach((d, i) => tone(2300 + (i % 4) * 350, 0.07, { type: 'triangle', vol: 0.07, delay: 0.15 + d, attack: 0.002 }));
     },
+    // fajerwerk: stłumiony huk i trzask iskier
+    pop: () => {
+      tone(140, 0.25, { type: 'sine', vol: 0.12, slide: 50 });
+      hiss(0.35, { freq: 4500, q: 0.6, vol: 0.035, delay: 0.05 });
+      [0.08, 0.13, 0.19, 0.24].forEach((d) => tone(3000 + Math.random() * 2500, 0.03, { type: 'square', vol: 0.012, delay: d, attack: 0.001 }));
+    },
     // moneta odbija się od dołu ekranu (cichy brzęk)
     clink: (v = 1) => tone(2600 + Math.random() * 1400, 0.05, { type: 'triangle', vol: 0.025 + 0.03 * v, attack: 0.002 }),
   };

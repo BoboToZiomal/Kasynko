@@ -513,8 +513,12 @@
       ${G.gameFooter('Ruletka na żywo', 'live_roulette', ' (łącznie w rundzie)')}`;
 
     const { wheel, view: view3d } = liveWheel(view);   // koło three.js (albo dotychczasowe, gdy się nie da)
-    let alive = true;
-    onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); });
+    let alive = true, CROWD = null, crowdRound = null;
+    onLeave(() => { alive = false; wheel.destroy(); view3d.destroy(); CROWD?.dispose(); CROWD = null; });
+    // wspólna reakcja stołu na wynik (ten sam spis wyników u wszystkich graczy) – pasek u dołu widoku koła
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') {
+      FX.game('crowd').then((m) => { if (m && alive) { CROWD = m.createCrowd({ host: $('#lr-wheelview', view) }); $('#lr-stage').fxCrowd = CROWD; } }).catch(() => {});
+    }
     const board = $('#board'), stage = $('#lr-stage');
     let restSet = false;
     let st = null, preparedRound = null, spunRound = null, landedRound = null, poppedRound = null, backRound = null, histKey = '';
@@ -597,7 +601,8 @@
     onLeave(() => clearInterval(statusTimer));
 
     function drawResults() {
-      const res = st.phase === 'results' && st.results ? st.results : st.lastResults;
+      let res = st.phase === 'results' && st.results ? st.results : st.lastResults;
+      if (res && res.number == null) res = null;          // runda bez wylosowanego numeru (nikt nie grał) – bez „wypadło null”
       $('#lr-res-title').innerHTML = res ? (res === st.results ? `Wyniki rundy · wypadło ${App.numChip(res.number)}` : `Poprzednia runda · wypadło ${App.numChip(res.number)}`) : 'Wyniki';
       $('#lr-results').innerHTML = res ? resultsList(res.players) : '<div class="empty" style="padding:14px">Wyniki pojawią się po pierwszej rundzie.</div>';
       const key = (st.history || []).join(',');
@@ -627,7 +632,14 @@
       if (!st || !st.results || poppedRound === st.roundId || backRound !== st.roundId || st.phase === 'betting') return;
       poppedRound = st.roundId;
       const me = st.results.players.find((p) => p.mine);
-      if (me) G.resultPop(stage, { mult: me.payout / me.bet, payout: me.payout, kind: me.payout > me.bet ? 'win' : me.payout > 0 ? 'push' : 'lose' });
+      if (!me) return;
+      const mine = (st.bets || []).filter((b) => b.mine);
+      const wins = G.rouletteBreakdown ? G.rouletteBreakdown(st.number, mine).filter((x) => x.won) : [];
+      G.resultPop(stage, {
+        mult: me.payout / me.bet, payout: me.payout, bet: me.bet, kind: me.payout > me.bet ? 'win' : me.payout > 0 ? 'push' : 'lose',
+        note: wins.length && mine.length > 1 ? `łącznie za ${fmt(me.bet)} ŻK` : '',
+        lines: wins.slice(0, 4).map(G.bdRow),
+      });
     }
     /** Powrót z koła na planszę – i dopiero wtedy wynik gracza. */
     function backToBoard(roundId) {
@@ -637,7 +649,18 @@
       if (st && st.roundId === roundId && st.number !== null) markBoard(st.number);
       setTimeout(() => { if (alive) popResult(); }, 650);
     }
+    /** Wyniki tej rundy – albo już poprzedniej (lastResults), gdy karta nie nadążyła i serwer zaczął nową rundę. */
+    function crowdReact(roundId) {
+      if (!CROWD || crowdRound === roundId || !st) return;
+      const res = st.roundId === roundId ? st.results : st.roundId === roundId + 1 ? st.lastResults : null;
+      if (!res || res.number == null) return;
+      crowdRound = roundId;
+      CROWD.react({ number: res.number, players: res.players });
+    }
+    let ballDown = null;                 // runda, w której kulka już leży w kieszeni
     function landed(roundId, show = true) {
+      ballDown = roundId;
+      crowdReact(roundId);
       if (!alive || !st || st.roundId !== roundId) return;
       landedRound = roundId;
       G.pushRecent(stage, String(st.number), false, 'n-' + App.colorOf(st.number), wheel.animated);
@@ -668,6 +691,7 @@
           wheel.spin(st.number, remaining).then(() => landed(rid));
         } else { wheel.setRest(st.number); landed(rid, false); }
       }
+      if (ballDown !== null && crowdRound !== ballDown) crowdReact(ballDown);
       popResult();
     }
 
@@ -830,8 +854,24 @@
 
     const getBet = G.wireBet(view, 'cr-bet', 'crash');
     const autoIn = $('#cr-auto'), btn = $('#cr-btn'), multEl = $('#cr-mult'), subEl = $('#cr-sub');
-    const canvas = $('#cr-canvas'), ctx = canvas.getContext('2d'), stage = $('#cr-stage');
-    let st = null, busy = false, raf = 0, histKey = '', lastRound = null, myPrev = null;
+    const canvas = $('#cr-canvas'), ctx = canvas.getContext('2d'), stage = $('#cr-stage'), crStage = $('.crash-stage', view);
+    let st = null, busy = false, raf = 0, histKey = '', lastRound = null, myPrev = null, alive = true;
+    // oprawa 3D (diabeł na trójzębie, smuga ognia, wybuch) – tylko przy włączonych efektach i z WebGL;
+    // bez niej wykres rysuje dawnego diabełka
+    let GL = null;
+    const fxLevel = () => (typeof FX !== 'undefined' ? FX.level() : 'off');
+    if (fxLevel() !== 'off') FX.game('crash').then((m) => { if (m && alive) { GL = m.createCrash({ stage: crStage }); crStage.fxCrash = GL; } }).catch(() => {});
+    onLeave(() => { alive = false; GL?.dispose(); GL = null; });
+    const gl = () => GL && GL.ok();
+    let heatCls = '';
+    /** Rozgrzanie sceny wg mnożnika: poświata tła i kolor licznika (zmiana tylko na progach, bez pętli). */
+    function setHeat(m, on) {
+      const c = !on || fxLevel() === 'off' ? '' : m >= 100 ? 'h3' : m >= 10 ? 'h2' : m >= 2 ? 'h1' : '';
+      if (c === heatCls) return;
+      if (heatCls) crStage.classList.remove(heatCls);
+      if (c) crStage.classList.add(c);
+      heatCls = c;
+    }
 
     const autoVal = () => {
       const v = parseFloat(String(autoIn.value).replace(',', '.'));
@@ -849,6 +889,7 @@
     };
     const me = () => st?.players.find((p) => p.mine);
 
+    const head = { x: 0, y: 0, ang: 0 };
     function draw(ms, m, exploded, cashedAt) {
       const dpr = window.devicePixelRatio || 1;
       const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -857,8 +898,10 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const padL = 56, padR = 24, padT = 24, padB = 34;
-      const xMax = Math.max(8000, ms * 1.15);
-      const yMax = Math.max(2, m * 1.25, (cashedAt ?? 1) * 1.1);
+      // przy oprawie 3D więcej miejsca przed czubkiem – diabeł na trójzębie leci przed wykresem
+      const g3 = gl();
+      const xMax = Math.max(8000, ms * (g3 ? 1.4 : 1.15));
+      const yMax = Math.max(2, g3 ? 1 + (m - 1) * 1.5 : m * 1.25, (cashedAt ?? 1) * 1.1);
       const X = (t) => padL + (t / xMax) * (w - padL - padR);
       const Y = (v) => h - padB - ((v - 1) / (yMax - 1)) * (h - padT - padB);
       ctx.font = '600 12px Rubik, Arial, sans-serif';
@@ -869,6 +912,7 @@
       const xs = niceStep(xMax / 1000 / 5) * 1000;
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       for (let t = 0; t <= xMax; t += xs) ctx.fillText(`${Math.round(t / 1000)}s`, X(t), h - padB + 10);
+      head.x = X(0); head.y = Y(1); head.ang = 0;
       if (cashedAt) {
         ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(61,220,132,.7)';
         ctx.beginPath(); ctx.moveTo(padL, Y(cashedAt)); ctx.lineTo(w - padR, Y(cashedAt)); ctx.stroke(); ctx.setLineDash([]);
@@ -880,11 +924,18 @@
       ctx.beginPath();
       for (let i = 0; i <= N; i++) { const t = (ms * i) / N; const v = Math.exp(0.00006 * t); if (i === 0) ctx.moveTo(X(t), Y(v)); else ctx.lineTo(X(t), Y(v)); }
       const hx = X(ms), hy = Y(Math.exp(0.00006 * ms));
-      ctx.strokeStyle = exploded ? '#ed4163' : '#f6c544'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.strokeStyle = exploded ? '#ed4163' : '#f6c544'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      if (g3) { ctx.shadowColor = exploded ? 'rgba(237,65,99,.8)' : 'rgba(255,170,40,.85)'; ctx.shadowBlur = 14; }
+      ctx.stroke(); ctx.shadowBlur = 0;
       ctx.lineTo(hx, Y(1)); ctx.lineTo(X(0), Y(1)); ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, h - padB);
       g.addColorStop(0, exploded ? 'rgba(237,65,99,.35)' : 'rgba(246,197,68,.35)'); g.addColorStop(1, 'rgba(246,197,68,0)');
       ctx.fillStyle = g; ctx.fill();
+      head.x = hx; head.y = hy;
+      // kąt krzywej w czubku (y do góry): dv/dt = 0,00006·v
+      const dx = (w - padL - padR) / xMax, dy = (0.00006 * Math.exp(0.00006 * ms)) * (h - padT - padB) / (yMax - 1);
+      head.ang = Math.atan2(dy, dx);
+      if (g3) return;
       ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(exploded ? '💥' : '😈', hx, hy);
     }
@@ -937,6 +988,9 @@
         subEl.innerHTML = `Wybuch przy ${fmtX(cp)} · następna runda za ${secs((st.round.nextAt || 0) - srvNow())} s`;
         subEl.className = 'cr-sub bad';
       }
+      const mNow = ph === 'flying' ? crashMult(srvNow() - st.round.flyStart) : ph === 'crashed' ? Number(st.round.crashPoint) : 1;
+      setHeat(mNow, ph === 'flying');
+      if (GL) GL.frame({ phase: ph, round: st.round.id, mult: mNow, x: head.x, y: head.y, ang: head.ang, count: st.round.flyStart - srvNow() });
     }
     raf = requestAnimationFrame(frame);
     onLeave(() => cancelAnimationFrame(raf));
@@ -968,7 +1022,7 @@
       autoIn.disabled = $('#cr-bet').disabled = !!mine && ph !== 'crashed' && mine.status === 'active';
     }
 
-    let setFair = null;
+    let setFair = null, prevStatus = new Map();
     function apply(r) {
       st = r;
       (setFair ||= liveExtras(view, 'crash'))(r.fair);
@@ -976,9 +1030,16 @@
       const mine = me();
       // koniec mojej rundy
       if (lastRound === st.round.id && myPrev && myPrev.status === 'active' && mine && mine.status !== 'active') {
-        if (mine.status === 'cashed') G.resultPop(stage, { mult: Number(mine.cashout), payout: mine.payout, kind: 'win' });
-        else { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
+        if (mine.status === 'cashed') G.resultPop(stage, { mult: Number(mine.cashout), payout: mine.payout, kind: 'win', bet: mine.bet });
+        else if (!gl()) { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
       }
+      // dymki wypłat nad diabłem: kto wypłacił od poprzedniego odczytu (w tej samej rundzie, w locie)
+      if (GL && lastRound === st.round.id && phase() === 'flying') {
+        for (const p of st.players) {
+          if (p.status === 'cashed' && prevStatus.get(p.username) === 'active') GL.cashTag(`${p.mine ? 'Ty' : p.username} ${fmtX(p.cashout)}`, p.mine);
+        }
+      }
+      prevStatus = new Map(st.players.map((p) => [p.username, p.status]));
       lastRound = st.round.id; myPrev = mine ? { ...mine } : null;
       const key = st.history.join(',');
       if (key !== histKey) {
@@ -1083,6 +1144,11 @@
     let st = null, ticks = [], round = null, busy = false, raf = 0, shown = 0, histKey = '';
     let crashView = null;          // { ticks, price, at } – ostatnia runda do pokazania krachu
     let myCost = null;             // ile miałem w akcjach w poprzednim stanie (do komunikatu o krachu)
+    // oprawa: świecąca linia, byk i diabeł-niedźwiedź, alarm krachu, deszcz monet (bez niej – dawny wykres)
+    let FXS = null, alive = true, strong = 0;
+    const sxStage = $('.stock-stage', view);
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('stock').then((m) => { if (m && alive) { FXS = m.createStock({ stage: sxStage, canvas, priceEl }); sxStage.fxStock = FXS; } }).catch(() => {});
+    onLeave(() => { alive = false; FXS?.dispose(); FXS = null; });
 
     const pctVal = (el, max) => {
       const v = parseFloat(String(el.value).replace(',', '.'));
@@ -1130,7 +1196,7 @@
       hi += span * 0.2; lo = Math.max(0, lo - span * 0.12);
       const head = $('.st-head', view);
       const padL = w < 500 ? 44 : 58, padR = w < 500 ? 66 : 78, padB = 34;
-      const padT = Math.min(h * 0.45, head ? head.offsetTop + head.offsetHeight + 14 : 140);
+      const padT = Math.min(h * 0.45, Math.max(head ? head.offsetTop + head.offsetHeight + 14 : 140, FXS ? FXS.bottom() + 22 : 0));
       const dur = Math.max(30000, (tEnd - t0) * 1.12);
       const X = (t) => padL + ((t - t0) / dur) * (w - padL - padR);
       const Y = (v) => h - padB - ((v - lo) / (hi - lo)) * (h - padT - padB);
@@ -1156,7 +1222,8 @@
       ctx.beginPath();
       T.forEach(([t, v], i) => { if (i === 0) ctx.moveTo(X(t), Y(v)); else ctx.lineTo(X(t), Y(v)); });
       ctx.lineTo(X(tEnd), Y(last));
-      if (showCrash) ctx.lineTo(X(tEnd) + 4, Y(0));
+      if (showCrash) { const f = FXS ? FXS.crashFall() : 1; ctx.lineTo(X(tEnd) + 4 * f, Y(last * (1 - f))); }
+      if (FXS) FXS.glowStroke(ctx, col, 2.5);
       ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
       ctx.lineTo(X(tEnd), h - padB); ctx.lineTo(X(T[0][0]), h - padB); ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, h - padB);
@@ -1170,8 +1237,9 @@
         ctx.fillStyle = '#ffd54a'; ctx.font = '700 12px Rubik, Arial, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
         ctx.fillText(`${mine.buys > 1 ? 'Średni kurs zakupu' : 'Twój zakup'} ${fmtP(mine.buy)}`, padL + 6, by - 4);
       }
-      if (showCrash) return;
+      if (showCrash) { FXS?.mark(X(tEnd), Y(last)); return; }
       const hx = X(tEnd), hy = Y(last);
+      if (FXS) FXS.headGlow(ctx, hx, hy, col);
       ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.fillStyle = col;
       ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
       ctx.fillRect(w - padR + 4, hy - 11, padR - 8, 22);
@@ -1188,15 +1256,18 @@
       const now = srvNow();
       const crashing = crashView && now - crashView.at < 4500;
       const bet = betting();
-      if (wasBetting === true && !bet) Sound.play('launch');
+      if (wasBetting === true && !bet) { Sound.play('launch'); FXS?.bell(); }
       wasBetting = bet;
       if (crashing) {
         priceEl.textContent = fmtP(crashView.price); priceEl.className = 'cr-mult crashed';
         chgEl.textContent = '';
+        FXS?.setMood(-1);
         setCenter(`<div class="sx-boom">KRACH!</div><div class="dim">przy kursie ${fmtP(crashView.price)}</div>${crashView.lost ? `<div class="sx-lost">Twoje akcje za ${fmt(crashView.lost)} ŻK przepadły</div>` : ''}`);
         return;
       }
+      FXS?.rise();
       if (bet) {
+        FXS?.setMood(0); strong = 0;
         const left = st.startAt - now, c = secs(left);
         if (c !== lastCount && c <= 3 && c > 0) Sound.play('countdown');
         lastCount = c;
@@ -1218,6 +1289,14 @@
         priceEl.className = `cr-mult ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`;
         chgEl.textContent = `${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2).replace('.', ',')}%`;
         chgEl.className = `st-chg ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`;
+        if (FXS) {
+          // trend z ostatnich ~4 s (10 ticków); mocny ruch (ok. ±9%) – reakcja byka albo diabła-niedźwiedzia
+          const m = Math.log(c / ticks[Math.max(0, n - 11)][1]) / 0.1;
+          FXS.setMood(m);
+          const sd = Math.abs(m) >= 0.9 ? Math.sign(m) : 0;
+          if (sd && sd !== strong) { FXS.react(sd); FXS.burst(sd, 0.8); }
+          strong = Math.abs(m) < 0.5 ? 0 : sd || strong;
+        }
       }
     }
     raf = requestAnimationFrame(frame);
@@ -1293,10 +1372,14 @@
       // krach zabrał moje akcje albo auto-sprzedaż je sprzedała
       if (myCost && !mine && !r.sold && !r.refunded) {
         const t = r.done.find((x) => x.mine && x.auto);
-        if (t) G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, kind: t.payout >= t.bet ? 'win' : 'push', note: t.auto === 'tp' ? 'Auto-sprzedaż: zysk' : 'Auto-sprzedaż: strata' });
+        if (t && t.payout > t.bet) FXS?.profit(t.payout / t.bet);
+        if (t) G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, bet: t.bet, kind: t.payout >= t.bet ? 'win' : 'push', note: t.auto === 'tp' ? 'Auto-sprzedaż: zysk' : 'Auto-sprzedaż: strata' });
         else if (prevRound !== null && r.round !== prevRound && crashView) { crashView.lost = myCost; Sound.later(250, 'lose'); }
       }
-      if (prevRound !== null && r.round !== prevRound && lastRoundSeen !== r.round) Sound.play('bomb');
+      if (prevRound !== null && r.round !== prevRound && lastRoundSeen !== r.round) {
+        Sound.play('bomb');
+        if (crashView && srvNow() - crashView.at < 3000) FXS?.crash({ mine: !!crashView.lost });
+      }
       lastRoundSeen = r.round;
       if (mine && (firstApply || !myCost)) { tpIn.value = mine.tp ?? ''; slIn.value = mine.sl ?? ''; }
       myCost = mine ? mine.cost : null; firstApply = false;
@@ -1331,7 +1414,8 @@
           const r = await load('/live/stock/sell', { part: a === 'half' ? 0.5 : 1 });
           if (r.refunded) toast(`Zakup wycofany – ${fmt(r.refunded)} ŻK wróciło na saldo`, 'ok');
           const s = r.sold;
-          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, kind: s.payout >= s.amount ? 'win' : 'push', note: s.full ? 'Sprzedane' : 'Sprzedana połowa' });
+          if (s && s.payout > s.amount) FXS?.profit(s.payout / s.amount);
+          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, bet: s.amount, kind: s.payout >= s.amount ? 'win' : 'push', note: s.full ? 'Sprzedane' : 'Sprzedana połowa' });
         } else if (a === 'auto') {
           await load('/live/stock/auto', { tp: pctVal(tpIn, 100000), sl: pctVal(slIn, 99) });
           toast('Auto-sprzedaż zmieniona', 'ok');
@@ -1449,6 +1533,11 @@
     let st = null, ticks = [], hist = [], split = null, busy = false, raf = 0, shown = 0, built = false;
     let btnKey = '', cardKey = '', tabKey = '', rank = null, rankAt = 0;
     const names = {};
+    // oprawa: świecąca linia, byk i diabeł-niedźwiedź (trend 5 min, wyniki plotek), alarm likwidacji, deszcz monet
+    let FXS = null, alive = true;
+    const gxStage = $('.s24-stage', view);
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('stock').then((m) => { if (m && alive) { FXS = m.createStock({ stage: gxStage, canvas, priceEl }); gxStage.fxStock = FXS; } }).catch(() => {});
+    onLeave(() => { alive = false; FXS?.dispose(); FXS = null; });
 
     const pctVal = (el, max) => {
       const v = parseFloat(String(el.value).replace(',', '.'));
@@ -1594,6 +1683,9 @@
       }).join('') : '<div class="empty" style="padding:14px">Na razie cisza na rynku – nowa plotka pojawia się średnio co ok. 2 minuty.</div>');
       updateNewsTimes();
       if (fresh && st.news.some((n) => !old.has(`${n.id}:${n.done}`) && n.done)) Sound.play('chip');
+      // wynik plotki dla oglądanego wykresu: byk albo diabeł-niedźwiedź reaguje, iskry przy kursie
+      const hit = fresh && st.news.find((n) => n.done && !old.has(`${n.id}:${n.done}`) && (vw === 'WIG' || (n.syms || []).includes(vw)));
+      if (hit && FXS) { FXS.react(hit.up ? 1 : -1, { force: true }); FXS.burst(hit.up ? 1 : -1, Math.min(1.6, 0.6 + Number(hit.size || 0) / 4)); }
     }
     function updateNewsTimes() {
       $$('#gx-news .gx-nt').forEach((el) => { el.textContent = `${secsAgo(Number(el.dataset.at))} temu`; });
@@ -1659,7 +1751,7 @@
       hi += span * 0.18; lo -= span * 0.12;
       const head = $('.st-head', view);
       const padL = w < 500 ? 44 : 58, padR = w < 500 ? 66 : 78, padB = 34;
-      const padT = Math.min(h * 0.45, head ? head.offsetTop + head.offsetHeight + 14 : 140);
+      const padT = Math.min(h * 0.45, Math.max(head ? head.offsetTop + head.offsetHeight + 14 : 140, FXS ? FXS.bottom() + 22 : 0));
       const X = (t) => padL + ((t - t0) / (range * 1000)) * (w - padL - padR);
       const Y = (v) => h - padB - ((v - lo) / (hi - lo)) * (h - padT - padB);
       ctx.font = '600 12px Rubik, Arial, sans-serif'; ctx.lineWidth = 1;
@@ -1707,6 +1799,7 @@
       ctx.beginPath();
       vis.forEach(([t, v], i) => { if (i === 0) ctx.moveTo(X(t), Y(v)); else ctx.lineTo(X(t), Y(v)); });
       ctx.lineTo(X(now), Y(last));
+      if (FXS) FXS.glowStroke(ctx, col, range > 300 ? 2 : 2.5);
       ctx.strokeStyle = col; ctx.lineWidth = range > 300 ? 2 : 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
       ctx.lineTo(X(now), h - padB); ctx.lineTo(X(vis[0][0]), h - padB); ctx.closePath();
       const g = ctx.createLinearGradient(0, padT, 0, h - padB);
@@ -1731,6 +1824,7 @@
         }
       }
       const hx = X(now), hy = Y(last);
+      if (FXS) FXS.headGlow(ctx, hx, hy, col);
       ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.fillStyle = col;
       ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
       ctx.fillRect(w - padR + 4, hy - 11, padR - 8, 22);
@@ -1889,7 +1983,8 @@
           const [sym] = k.split(':');
           const t = r.trades.find((x) => x.mine && x.sym === sym && x.auto);
           if (t) {
-            G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, kind: t.payout >= t.bet ? 'win' : 'push',
+            if (t.auto === 'liq') FXS?.liquidated(); else if (t.payout > t.bet) FXS?.profit(t.payout / t.bet);
+            G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, bet: t.bet, kind: t.payout >= t.bet ? 'win' : 'push',
               note: t.auto === 'liq' ? `${sym}: likwidacja` : t.auto === 'tp' ? `${sym}: auto-sprzedaż z zyskiem` : `${sym}: auto-sprzedaż ze stratą` });
           }
         }
@@ -1897,6 +1992,8 @@
       prevMine = now; justClosed.clear();
       syncAuto(false);
       renderQuotes(); renderNews(); renderHead(); renderSide(); renderTab(); renderRecent();
+      const vq = vw === 'WIG' ? r.index : quote(vw);
+      FXS?.setMood((vq?.ch5 ?? 0) / 1.5);
       if (m === 'reset') refresh();
     }
 
@@ -1929,7 +2026,8 @@
           if (part >= 1) justClosed.add(`${p.sym}:${p.side}`);
           const r = await load('/live/stock24/close', { sym: p.sym, side: p.side, part });
           const s = r.sold;
-          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, kind: s.payout >= s.amount ? 'win' : 'push', note: `${s.sym}: ${s.full ? 'sprzedane' : 'sprzedana połowa'}` });
+          if (s && s.payout > s.amount) FXS?.profit(s.payout / s.amount);
+          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, bet: s.amount, kind: s.payout >= s.amount ? 'win' : 'push', note: `${s.sym}: ${s.full ? 'sprzedane' : 'sprzedana połowa'}` });
         } else if (a === 'auto') {
           const p = myPos(tsym);
           if (!p) return;
@@ -2001,11 +2099,14 @@
       $('#mb-status').className = `live-status ${st.phase === 'playing' && turn?.mine ? 'myturn' : st.phase}`;
     }
     const statusTimer = setInterval(drawStatus, 200);
-    onLeave(() => clearInterval(statusTimer));
+    // oprawa kart (js/fx/games/cards.js: rozdanie z buta, obrót 3D); bez niej – animacje CSS
+    let C = null;
+    if (typeof FX !== 'undefined') FX.game('cards').then((m) => { if (m && stage.isConnected) C = m.createCards({ table: $('.bj-table', stage) || stage, key: 'live_blackjack' }); });
+    onLeave(() => { clearInterval(statusTimer); C?.reset(); });
 
     const RES = G.RESULT_TXT;
     const SHORT = { win: 'Wygr.', blackjack: 'BJ', push: 'Remis', lose: 'Przegr.', bust: 'Fura' };   // dla dwóch rąk po splicie
-    const STEP = 400;
+    let STEP = 400;
 
     function handHtml(s, h, idx, k) {
       const keyId = `${s.seat}-${idx}`;
@@ -2017,9 +2118,11 @@
         return G.cardHtml(c, isNew ? 'deal' : '', delay);
       }).join('');
       const resCls = h.result ? (h.result === 'win' || h.result === 'blackjack' ? 'win' : h.result === 'push' ? 'push' : 'lose') : '';
+      // wynik na kartach (stały wygląd – stół odświeża się co sekundę, więc bez animacji)
+      const cardsRes = h.result === 'blackjack' ? 'res-bj' : h.result === 'win' ? 'res-win' : h.result === 'bust' ? 'res-bust' : '';
       const active = st.phase === 'playing' && st.turnSeat === s.seat && s.hands.length > 1 && s.activeHand === idx + 1;
       return `<div class="mb-hand ${active ? 'active' : ''}">
-        <div class="bj-cards">${cards}</div>
+        <div class="bj-cards ${cardsRes}">${cards}</div>
         <div class="bj-total ${resCls}">${h.result ? (s.hands.length > 1 ? SHORT[h.result] : RES[h.result]) + ' · ' : ''}${h.soft && h.total < 21 && !h.result ? `${h.total - 10}/${h.total}` : h.total}</div>
         ${s.hands.length > 1 ? `<div class="mb-hbet">${fmt(h.bet)}${h.doubled ? ' ×2' : ''}</div>` : ''}
       </div>`;
@@ -2032,6 +2135,7 @@
       if (!d.length || d.length < shown.dealer || (shown.d0 && d[0] !== shown.d0)) shown = { dealer: 0, hidden: false, hands: {} };
       shown.d0 = d[0] || null;
       const k = { n: 0 };
+      STEP = C?.fast() ? 260 : 400;
       const seatsHtml = [];
       for (let n = 1; n <= st.maxSeats; n++) {
         const s = st.seats.find((x) => x.seat === n);
@@ -2064,9 +2168,10 @@
         return G.cardHtml(c, isNew ? (flip ? 'flip' : 'deal') : '', delay);
       }).join('');
       $('#mb-dealer').innerHTML = st.dealer.cards.length
-        ? `<div class="bj-cards">${dealerHtml}</div><div class="bj-total">Krupier · ${st.dealer.total}</div>`
+        ? `<div class="bj-cards ${st.phase === 'results' && st.dealer.total > 21 ? 'res-bust' : ''}">${dealerHtml}</div><div class="bj-total">Krupier · ${st.dealer.total}</div>`
         : '<div class="mb-empty-dealer">Krupier czeka na rozdanie</div>';
       seatsEl.innerHTML = seatsHtml.join('');
+      C?.run(stage);
       shown.dealer = st.dealer.cards.length;
       shown.hidden = st.dealer.cards.includes('??');
       for (const s of st.seats) s.hands.forEach((h, i) => { shown.hands[`${s.seat}-${i}`] = h.cards.length; });
