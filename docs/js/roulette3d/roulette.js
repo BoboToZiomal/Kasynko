@@ -20,6 +20,7 @@ import { CONFIG, ANIM_CONFIG as A, WHEEL, colorOf } from './config.js';
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
 import { buildScene, W, numAt, indexOf } from './scene.js';
 import { createAudio } from './audio.js';
+import { QualityGovernor } from '../fx/quality.js';
 
 const { TAU, P, SEG, OMEGA, clamp, smooth, mod } = F;
 const LIFT = 0.65;                                  // [s] kulka unosi się z kieszeni na tor przed rzutem
@@ -74,6 +75,19 @@ export async function createRoulette(container, options = {}) {
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // automatyczna jakość (wspólny silnik efektów): start z pełną jakością; dopiero gdy FPS spada – niższy pixelRatio,
+  // potem bez cieni. Przy płynnym działaniu wygląd jest dokładnie taki jak wcześniej.
+  const gov = new QualityGovernor({
+    target: mobile ? 45 : 60, start: 0, devicePixelRatio: Math.min(devicePixelRatio || 1, CONFIG.maxPixelRatio),
+    onChange: (q) => {
+      renderer.setPixelRatio(q.pixelRatio);
+      if (renderer.shadowMap.enabled !== q.shadows) {
+        renderer.shadowMap.enabled = q.shadows;
+        S.scene.traverse((o) => { const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; ms.forEach((m) => { m.needsUpdate = true; }); });
+      }
+      resize();
+    },
+  });
 
   const S = buildScene(renderer, { mobile, reduced });
   S.scene.background = new THREE.Color('#0b0203');
@@ -453,6 +467,7 @@ export async function createRoulette(container, options = {}) {
     // czas rzeczywisty (do 0,25 s na klatkę, w krokach ≤ 1/30 s) – przy słabym telefonie kulka nie spóźnia się z wynikiem
     let dt = last ? Math.min(0.25, (now - last) / 1000) : 1 / 60;
     last = now;
+    gov.tick(dt);
     while (dt > 1e-6) { const d = Math.min(1 / 30, dt); step(d); dt -= d; }
     renderer.render(S.scene, camera);
   }
@@ -526,7 +541,7 @@ export async function createRoulette(container, options = {}) {
     /** Do testów: przewiń animację o dt sekund (bez czekania na klatki). */
     _advance(sec, stepDt = 1 / 60, draw = true) { for (let t = 0; t < sec - 1e-9; t += stepDt) step(stepDt); if (draw) renderer.render(S.scene, camera); },
     _ballPos() { const b = S.ball.position; return [b.x, b.y, b.z]; },
-    _debug: { S, camera, renderer },
+    _debug: { S, camera, renderer, gov },
     _state() { return { phase: run?.phase || 'idle', t: run?.t, s: run?.sim ? run.t - run.s0 : null, tLeave: run?.sim?.tLeave, tS: run?.sim?.tS, cam: { zoom: cam.zoom, elev: cam.elev, azim: cam.azim, follow: cam.follow, kick: cam.kick, shot: cam.shot }, center: (() => { const v = new THREE.Vector3().project(camera); return { x: v.x * boxW / 2, y: v.y * boxH / 2 }; })(), labels: tl ? { ...tl.labels } : null }; },
     dispose() {
       disposed = true;

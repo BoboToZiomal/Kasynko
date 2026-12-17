@@ -67,6 +67,12 @@
     let st = null, table = null, bodies = [], fx = [], L = null, raf = 0, aim = null, face = 0;
     let busy = false, queue = [], autoLeft = 0, autoN = 0, alive = true, session = 0;
     onLeave(() => { alive = false; autoLeft = 0; queue = []; });
+    // oprawa 3D (three.js): ten sam stan stołu w 3D, monety na tacy, fontanna jackpotu – bez niej dawny stół 2D
+    let GL = null, lastWinFx = 0;
+    const cpWrap = $('.cp-wrap', view);
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('pusher').then((m) => { if (m && alive) { GL = m.createPusher({ wrap: cpWrap, base: canvas, tier }); if (GL) cpWrap.fxPusher = GL; } }).catch(() => {});
+    onLeave(() => { GL?.dispose(); GL = null; });
+    const gl = () => GL && GL.ok();
 
     // ── rzut perspektywiczny ──
     function layout() {
@@ -259,20 +265,36 @@
       if (!L || L.W !== w || L.H !== h) layout();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       stepTweens(now);
+      if (gl()) {
+        ctx.clearRect(0, 0, w, h);
+        GL.frame({ bodies, face, aim: aim == null ? null : (aim * 2 - 1) * CH, now });
+        drawTexts(GL.project);
+        const hp = GL.hintAt();
+        ctx.font = `700 ${Math.max(11, Math.min(15, w * 0.03))}px Rubik, Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(255,213,74,.5)';
+        ctx.fillText(L.touch ? 'Dotknij stołu, aby wrzucić monetę w to miejsce' : 'Kliknij nad stołem, aby wrzucić monetę w to miejsce', w / 2, Math.min(h - 10, hp.Y));
+        fx = fx.filter((f) => !f.gone);
+        bodies = bodies.filter((b) => !b.gone);
+        return;
+      }
       drawMachine(now);
       drawPusher(now);
       drawAim();
       const list = bodies.filter((b) => !b.gone).sort((a, b) => (a.z < -0.01) - (b.z < -0.01) || a.y - b.y || a.z - b.z);
       for (const o of list) { if (o.k) drawItem(o, now); else drawCoin(o); }
+      drawTexts(P);
+      fx = fx.filter((f) => !f.gone);
+      bodies = bodies.filter((b) => !b.gone);
+    }
+    /** Napisy nad stołem (+wygrana, nazwy nagród); proj – rzut punktu stołu na płótno (2D albo kamera 3D). */
+    function drawTexts(proj) {
       for (const f of fx) {
         if (f.gone) continue;
-        const p = P(f.x, f.y, f.z);
+        const p = proj(f.x, f.y, f.z);
         ctx.globalAlpha = Math.max(0, f.a); ctx.font = `900 ${f.size}px Rubik, Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(f.text, p.X, p.Y); ctx.fillStyle = f.col; ctx.fillText(f.text, p.X, p.Y);
         ctx.globalAlpha = 1;
       }
-      fx = fx.filter((f) => !f.gone);
-      bodies = bodies.filter((b) => !b.gone);
     }
     raf = requestAnimationFrame(frame);
     onLeave(() => cancelAnimationFrame(raf));
@@ -295,7 +317,7 @@
       const tFall = fast ? 260 : 360, tStep = fast ? 50 : 70;
       const nc = { id: d.id, k: 0, x: d.x, y: d.y, a: 1, rot: ((d.id * 2.399) % 6.28) };
       const p0 = P(d.x, d.y, 0);
-      nc.z = L ? (p0.Y - L.rail) / (L.zPx * p0.s) : 1;
+      nc.z = gl() ? GL.RAILZ : L ? (p0.Y - L.rail) / (L.zPx * p0.s) : 1;
       bodies.push(nc);
       const falls = [tween(nc, { z: 0 }, tFall, 'bounce')];
       if (d.spawn) {
@@ -319,8 +341,9 @@
         if (!b) return null;
         b.x = x; b.y = y;
         if (w === 'f') {
-          return tween(b, { y: D + 0.18, z: -0.5, a: 0 }, 420, 'in').then(() => {
+          return tween(b, { y: D + 0.18, z: -0.5, a: gl() ? 1 : 0 }, 420, 'in').then(() => {
             b.gone = true;
+            GL?.fallOut(b.x, k, 'f');
             if (k) { Sound.play('bigwin'); floatText(b.x, D - 0.05, `${ITEMS[KINDS[k]].name} +${fmt(ITEMS[KINDS[k]].mult * d.bet)}`, '#ffd54a', 22); }
             else { Sound.play('tick', 1); floatText(b.x, D - 0.05, `+${fmt(d.bet)}`, '#3dff8a', 15); }
           });
@@ -391,13 +414,23 @@
       if (my !== session) return;
       table = r.table; renderSide();
       const d = r.drop;
+      const wrapEl = $('.cp-wrap', view);
+      if (d.jackpot > 0) GL?.jackpot();
+      const fxBig = typeof FX !== 'undefined' && FX.enabled() && d.payout >= d.bet * FX.BIG;
+      if (typeof FX !== 'undefined' && FX.enabled() && d.payout > d.bet && (d.payout >= d.bet * 2 || d.jackpot > 0)) {
+        const t = performance.now();
+        if (fxBig || d.jackpot > 0 || t - lastWinFx > 700) {
+          lastWinFx = t;
+          FX.win({ payout: d.payout, bet: d.bet, el: wrapEl }).then(() => FX.toBalance({ from: wrapEl, payout: d.payout, bet: d.bet }));
+        }
+      }
       if (d.jackpot > 0) {
         winBanner(`<div class="cp-win-t">JACKPOT!</div><div>${coin()}${fmt(d.jackpot)} ŻK</div>`, true);
         Sound.play('bonus'); Sound.later(400, 'bigwin');
         for (let i = 0; i < 24; i++) setTimeout(() => floatText((Math.random() * 2 - 1) * 0.9, 0.4 + Math.random() * 1.2, '★', '#ffd54a', 26), i * 60);
         autoLeft = 0; renderSide();
         refreshState();
-      } else if (d.payout >= d.bet * 10) winBanner(`<div class="cp-win-t">Wielka wygrana!</div><div>+${fmt(d.payout)} ŻK</div>`, true);
+      } else if (d.payout >= d.bet * 10 && !fxBig) winBanner(`<div class="cp-win-t">Wielka wygrana!</div><div>+${fmt(d.payout)} ŻK</div>`, true);
       else if (d.payout > 0) winBanner(`+${fmt(d.payout)} ŻK`);
     }
     async function pump() {
@@ -430,6 +463,7 @@
     });
     dropBtn.onclick = () => requestDrop(null);
     const aimOf = (e) => {
+      if (gl()) { const x = GL.pick(e.clientX, e.clientY); return x == null ? null : (x / CH + 1) / 2; }
       if (!L) return null;
       const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
       if (py > L.yFront) return null;
@@ -444,7 +478,7 @@
         const t = Number(b.dataset.t);
         if (t === tier || b.disabled || busy) return;
         session++; queue = []; autoLeft = 0;
-        tier = t; S.set('coinpush.tier', t);
+        tier = t; S.set('coinpush.tier', t); GL?.setTier(t);
         faceT.tw = null; faceT.y = 0;
         loadTable(st?.tables?.[String(t)] || null);
       };

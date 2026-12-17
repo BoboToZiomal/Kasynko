@@ -100,7 +100,8 @@
     const diffSel = $('#cx-diff'), go = $('#cx-go'), stepBtn = $('#cx-step'), stage = $('#cx-stage'), road = $('#cx-road'), track = $('#cx-track');
     const fast = $('#cx-fast'), goalIn = $('#cx-goal');
     diffSel.value = diff;
-    fast.checked = store.get('cross.fast', false);
+    // szybkie animacje: własny przełącznik gry, a dopóki gracz go nie ruszy – ustawienie z profilu
+    fast.checked = typeof FX !== 'undefined' ? FX.fast('dk.cross.fast') : store.get('cross.fast', false);
     fast.onchange = () => store.set('cross.fast', fast.checked);
     goalIn.value = store.get('cross.goal', 3);
 
@@ -109,6 +110,9 @@
     const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, ms)));
     onLeave(() => { alive = false; auto = null; clearInterval(trafficT); timers.forEach(clearTimeout); window.removeEventListener('resize', onResize); });
     const running = () => game?.status === 'running';
+    // oprawa (js/fx/games/cross.js: mnożnik na pasie, iskry, żar ulicy, wybuch, meta); bez niej – dotychczasowe animacje
+    let X = null;
+    if (typeof FX !== 'undefined') FX.game('cross').then((m) => { if (m && alive) { X = m.createCross({ stage, road, pill: $('#cx-profit').parentElement }); X.heat(game?.step || 0, mults(diff).length); } });
     const T = (ms) => (fast.checked ? Math.round(ms * 0.5) : ms);
 
     // ───────── ulica ─────────
@@ -262,6 +266,7 @@
       $$('.cx-car', track).forEach((c) => c.remove());
       const goat = $('#cx-goat'); goat.classList.remove('hit', 'won');
       placeGoat(0, false); paint();
+      X?.heat(0, 1);
       Sound.play('chip');
       return r;
     }
@@ -279,6 +284,7 @@
       if (game.status === 'lost') await crash(game.step, r);
       else {
         paint();
+        X?.land($(`.cx-lane[data-i="${game.step}"]`, track), { step: game.step, lanes: mults(diff).length });
         Sound.play('gem', game.step);
         if (game.status === 'cashed') await finish(r, true);
       }
@@ -292,7 +298,7 @@
       if (!alive) return;
       goat.classList.add('hit');
       Sound.play('bomb');
-      stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
+      if (!X?.crash(goat)) { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
       car.animate([{ transform: `translateY(${y}px)` }, { transform: `translateY(${road.clientHeight + 40}px)` }], { duration: T(500), easing: 'ease-out', fill: 'forwards' }).onfinish = () => car.remove();
       paint();
       setUser(r.user);
@@ -302,8 +308,10 @@
     async function finish(r, end) {
       setUser(r.user);
       paint();
-      if (end) { await wait(T(120)); pos = game.lanes + 1; await wait(placeGoat(pos)); if (!alive) return; }
+      if (end) { await wait(T(120)); pos = game.lanes + 1; await wait(placeGoat(pos)); if (!alive) return; X?.gate($('.cx-curb.end', track)); }
       $('#cx-goat').classList.add('won');
+      // po wypłacie przed metą: przez pas, na którym czekał wózek, przejeżdża wózek (wynik ustalony od startu)
+      if (!end && X && game.crash) timers.push(setTimeout(() => { if (alive && !running()) spawnCar(game.crash, T(1100)); }, T(350)));
       G.resultPop(stage, { mult: Number(game.multiplier), payout: game.payout, kind: 'win' });
       G.pushRecent(stage, xs(game.multiplier), true);
       if (!end) Sound.play('cashout');

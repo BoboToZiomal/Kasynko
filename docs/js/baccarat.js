@@ -79,7 +79,10 @@
     let alive = true, dealing = false, shoe = null, prev = [], skew = 0, poll = 0, clock = 0;
     const timers = [];
     const later = (ms, fn) => timers.push(setTimeout(() => alive && fn(), ms));
-    onLeave(() => { alive = false; timers.forEach(clearTimeout); clearInterval(poll); clearInterval(clock); });
+    // oprawa kart (js/fx/games/cards.js: rozdanie z buta, obrót 3D, wynik); bez niej – animacje CSS
+    let C = null;
+    if (typeof FX !== 'undefined') FX.game('cards').then((m) => { if (m && alive) C = m.createCards({ table: $('.bc-table', view), key: 'baccarat' }); });
+    onLeave(() => { alive = false; timers.forEach(clearTimeout); clearInterval(poll); clearInterval(clock); C?.reset(); });
 
     // ───── żetony ─────
     let chip = store.get('chip', 100);
@@ -249,7 +252,7 @@
         t = 2200;
       } else setMsg('');
       later(t, () => setMsg(''));
-      const STEP = 520;
+      const STEP = C?.fast() ? 330 : 520;
       const order = [['p', 0], ['b', 0], ['p', 1], ['b', 1]];
       if (rd.player[2]) order.push(['p', 2]);
       if (rd.banker[2]) order.push(['b', 2]);
@@ -258,6 +261,7 @@
         later(at, () => {
           const h = who === 'p' ? ph : bh, cards = who === 'p' ? rd.player : rd.banker;
           $('.bc-cards', h).insertAdjacentHTML('beforeend', cardHtml(cards[i], 'deal' + (i === 2 ? ' third' : '')));
+          C?.run(h);
           Sound.play('card');
           if (n >= 2) {
             const shown = (who === 'p' ? rd.player : rd.banker).slice(0, i + 1);
@@ -273,6 +277,12 @@
         $('.bc-score', ph).textContent = rd.pt; $('.bc-score', bh).textContent = rd.bt;
         ph.classList.add(rd.winner === 'P' ? 'win' : rd.winner === 'T' ? 'tie' : 'lose');
         bh.classList.add(rd.winner === 'B' ? 'win' : rd.winner === 'T' ? 'tie' : 'lose');
+        // wynik na kartach: zwycięska strona – naturalna 8/9 złotem, zwykła wygrana zielenią; przegrana przygaszona
+        if (C && rd.winner !== 'T') {
+          const [w, l] = rd.winner === 'P' ? [ph, bh] : [bh, ph];
+          C.mark($$('.pcard', w), rd.natural && Math.max(rd.pt, rd.bt) === (rd.winner === 'P' ? rd.pt : rd.bt) ? 'bj' : 'win');
+          C.mark($$('.pcard', l), 'lose');
+        }
         const extra = [rd.natural ? `naturalna ${Math.max(rd.pt, rd.bt)}` : '', rd.ppair ? 'para Gracza' : '', rd.bpair ? 'para Bankiera' : ''].filter(Boolean).join(' · ');
         setMsg(`<b>${WIN_TXT[rd.winner]}</b><span>${rd.pt} : ${rd.bt}${extra ? ' · ' + extra : ''}</span>`, 'show ' + rd.winner.toLowerCase());
         Object.entries(rd.wins).forEach(([k, v]) => { if (v > 0) $(`.bc-spot[data-k="${k}"]`, spots)?.classList.add('won'); });

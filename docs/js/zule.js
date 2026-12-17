@@ -145,11 +145,17 @@
     const getBet = G.wireBet(view, 'zl-bet', 'zule');
     const gridEl = $('#zl-grid'), over = $('#zl-over'), winEl = $('#zl-win'), stage = $('#zl-stage');
     const btn = $('#zl-spin'), buyBtn = $('#zl-buy'), fast = $('#zl-fast');
-    fast.checked = G.store.get('zule.fast', false);
+    // szybkie animacje: własny przełącznik gry, a dopóki gracz go nie ruszy – ustawienie z profilu
+    fast.checked = typeof FX !== 'undefined' ? FX.fast('dk.zule.fast') : G.store.get('zule.fast', false);
     fast.onchange = () => G.store.set('zule.fast', fast.checked);
     let alive = true, busy = false, mode = 'manual', auto = null, grid = Array.from({ length: 30 }, randSym), pendingBonus = false;
+    let lastUser = null;                                   // saldo z ostatniej odpowiedzi serwera (wyjście w trakcie animacji)
     const timers = [];
-    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); });
+    // oprawa (js/fx/games/cascade.js): iskry, nabijanie kwoty, ciosy BUM, bonus; bez niej – dotychczasowe animacje
+    let X = null;
+    if (typeof FX !== 'undefined' && FX.level() !== 'off') FX.game('cascade').then((m) => { if (m && alive) X = m.createCascade({ game: 'zule', board: $('.zl-gridwrap', view), win: winEl }); }).catch(() => {});
+    const fxBig = () => typeof FX !== 'undefined' && FX.enabled();
+    onLeave(() => { alive = false; auto = null; timers.forEach(clearTimeout); X?.reset(); if (lastUser) setUser(lastUser); });
     const T = (ms) => (fast.checked ? ms * 0.45 : ms);
     const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, T(ms))));
     const updBuy = () => { $('#zl-buycost').textContent = `· ${fmt(getBet() * 100)} ŻK`; };
@@ -188,9 +194,11 @@
       Sound.play('gem', Math.min(12, run.n++ * 2));
       winEl.innerHTML = step.wins.map((w) => `<span class="zl-wtag">${w.n}× ${esc(NAMES[w.s])} <b>${fmt(Math.floor(bet * w.x))}</b></span>`).join('') +
         `<span class="zl-wsum">Razem: <b>${fmt(Math.floor(bet * run.x))} ŻK</b></span>`;
+      X?.total($('.zl-wsum b', winEl), Math.floor(bet * run.x));
       await wait(850);
       const rem = new Set(step.removed);
       cells().forEach((c, i) => { if (rem.has(i)) c.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.35) rotate(8deg)', opacity: 0 }], { duration: T(260), fill: 'forwards' }); });
+      X?.burst(cells().filter((c, i) => rem.has(i)), x);
       Sound.play('click');
       await wait(280);
       // przesunięcia: ile usuniętych pól jest pod każdym ocalałym
@@ -220,6 +228,7 @@
         $(`#zl-${who}`).classList.add('punch'); $(`#zl-${other}`).classList.add('hit');
         const c = cells()[i];
         if (c) { c.classList.remove('boom'); void c.offsetWidth; c.classList.add('boom'); }
+        X?.punch(c, v);
         Sound.play('punch', v);
         await wait(520);
       }
@@ -230,6 +239,7 @@
 
     /** Jeden spin (bazowy albo darmowy): spadanie, kaskady, ciosy. Zwraca wygraną spinu (× stawka). */
     async function playSpin(sp, bet, freeTm) {
+      X?.resetTotal();
       await dropOut();
       await dropIn(sp.grid);
       const run = { x: 0, n: 0 };
@@ -265,10 +275,14 @@
 
     /** Koniec rundy: saldo, napis, ostatnie wyniki. r: bet, cost, buy, payout, capped, user, hadFree. */
     async function finish(r) {
-      setUser(r.user);
+      setUser(r.user); lastUser = null;
       const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 100× stawki)
       const title = bigWinTitle(paidX);
-      if (title) {
+      if (fxBig() && r.payout > 0) {
+        // wspólne progi (Duża od 15× … Diabelska): ekran wielkiej wygranej z silnika efektów, mniejsze – monety i iskry
+        if (r.capped) Sound.play('bigwin');
+        await G.resultPop(stage, { mult: paidX, payout: r.payout, kind: r.payout > r.cost ? 'win' : 'push', bet: r.cost, note: r.capped ? 'Maksymalna wygrana!' : r.buy ? 'ceny bonusu' : '' });
+      } else if (title) {
         Sound.play('bigwin');
         overlay(`<div class="zl-ov-t">${title}</div><div class="zl-ov-amt">${coin()}${fmt(r.payout)} ŻK</div><small>${String(Math.round(paidX * 100) / 100).replace('.', ',')}× ${r.buy ? 'ceny bonusu' : 'stawki'}${r.capped ? ' – maksymalna wygrana!' : ''}</small>`, 'big');
         await wait(2600); hideOver();
@@ -300,6 +314,7 @@
       overlay(resumed
         ? '<div class="zl-ov-t">USTAWKA TRWA</div><div>Wracamy do przerwanego bonusu</div><small>Mnożniki BUM sumują się do końca bonusu</small>'
         : `<div class="zl-ov-t">USTAWKA!</div><div>${st.buy ? 'Kupiony bonus' : 'Chłopaki się zeszli'} – <b>${st.fsStart} darmowych spinów</b></div><small>Mnożniki BUM sumują się do końca bonusu</small>`, 'intro');
+      X?.intro();
       await wait(2200); hideOver();
       let tmShown = st.last ? st.last.tm : 0, k = st.step || 0;
       setHud(st.fsStart, tmShown);
@@ -307,6 +322,7 @@
         if (!alive) return null;
         const n = await nextFree();
         if (!n) return null;
+        lastUser = n.user;
         const sp = n.spin;
         showBalance(n.user.balance - n.added);        // wygrana spinu dopiero po animacji
         $('#zl-fs b').textContent = `${k + 1} / ${k + 1 + sp.left}`;
@@ -316,9 +332,10 @@
         setHud(undefined, tmShown);
         showBalance(n.user.balance);
         k++;
-        if (sp.retrig) { Sound.play('bonus'); overlay('<div class="zl-ov-t small">+5 SPINÓW!</div><div>Dobiegli kolejni z ferajny</div>', 'retrig'); await wait(1300); hideOver(); }
+        if (sp.retrig) { Sound.play('bonus'); overlay('<div class="zl-ov-t small">+5 SPINÓW!</div><div>Dobiegli kolejni z ferajny</div>', 'retrig'); X?.retrig(); await wait(1300); hideOver(); }
         if (n.done) {
           overlay(`<div class="zl-ov-t">KONIEC USTAWKI</div><div>Wygrana z bonusu: <b>${fmt(Math.floor(n.final.bet * n.final.freeX))} ŻK</b></div>`, 'outro');
+          X?.resetTotal(); X?.total($('b', over), Math.floor(n.final.bet * n.final.freeX));
           await wait(2000); hideOver();
           setHud(null, null);
           return { ...n.final, user: n.user, hadFree: true };
@@ -333,7 +350,8 @@
       try {
         r = await api('/games/zule/spin', { amount: bet / 100, buy });
       } catch (e) { toast(e.message, 'err'); return null; }
-      if (!alive) return null;
+      lastUser = r.user;
+      if (!alive) { setUser(r.user); return null; }
       showBalance(r.user.balance - r.payout);
       G.clearPop(stage);
       Sound.play(buy ? 'bonus' : 'reelStart');
@@ -341,6 +359,7 @@
         await playSpin(r.base, r.bet);
         if (r.scatterX) {
           cells().forEach((c, i) => { if (grid[i] === 'S') c.classList.add('win'); });
+          X?.scatter(cells().filter((c, i) => grid[i] === 'S'));
           winEl.innerHTML = `<span class="zl-wsum">${r.base.sc}× USTAWKA: <b>${fmt(Math.floor(r.bet * r.scatterX))} ŻK</b></span>`;
           await wait(900);
         }

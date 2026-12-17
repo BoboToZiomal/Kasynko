@@ -4,7 +4,7 @@
 'use strict';
 
 const Roulette3D = (() => {
-  const VER = '108';                              // zwiększaj razem z ?v= w index.html
+  const VER = '118';                              // zwiększaj razem z ?v= w index.html
   let mod = null, ok = null, loaded = null;
   // dźwięki koła idą za przełącznikiem dźwięku na stronie (audio.js czyta window.Sound)
   if (typeof Sound !== 'undefined' && !window.Sound) window.Sound = Sound;
@@ -24,9 +24,10 @@ const Roulette3D = (() => {
     .then((m) => { loaded = m; return m; })
     .catch((e) => { mod = null; throw e; }));
   /** Tworzy koło w elemencie el; zwraca obiekt z createRoulette (spin, setRest, settle, dispose…). */
-  async function mount(el, opts) {
+  async function mount(el, opts = {}) {
     const m = await load();
-    return m.createRoulette(el, opts);
+    // tryb lekki: ograniczony ruch w systemie albo efekty „lekkie / wyłączone” w profilu (krótsze losowanie, bez ruchów kamery)
+    return m.createRoulette(el, { reducedMotion: reducedMotion(), ...opts });
   }
   const colorLabel = (n) => (n === 0 ? 'Zero' : [App.colorOf(n) === 'red' ? 'Czerwone' : 'Czarne', n % 2 ? 'Nieparzyste' : 'Parzyste', n <= 18 ? '1–18' : '19–36'].join(' · '));
   /** Duży numer wyniku w rogu koła (ten sam wygląd co przy starym kole). */
@@ -34,7 +35,7 @@ const Roulette3D = (() => {
     const col = n === 0 ? 'green' : App.colorOf(n);
     return `<div class="w3-num ${col}"><b>${n}</b></div><div class="w3-lbl">${colorLabel(n)}</div>`;
   }
-  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches || (typeof FX !== 'undefined' && FX.reduced());
 
   /**
    * Animacje UI gry dopisywane do osi czasu losowania (zdarzenie 'phase' koła):
