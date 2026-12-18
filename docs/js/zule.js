@@ -110,7 +110,11 @@
 
   route('zule', (view) => {
     view.innerHTML = `
-      <div class="game-shell">
+      <div class="seg zl-modes">
+        <button id="zl-machine" class="active" aria-pressed="true">Automat</button>
+        <button id="zl-fight" aria-pressed="false">Ustawka 3D</button>
+      </div>
+      <div class="game-shell" id="zl-slot">
         <div class="game-side">
           <div class="seg" id="zl-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
           ${G.betField('zl-bet', 'zule')}
@@ -140,6 +144,7 @@
             <div><span class="zl-pi">${SYM.S}</span><span><b>Ustawka</b><small>4× ×3 · 5× ×5 · 6× ×100 + bonus</small></span></div></div>
         </div>
       </div>
+      <section id="zl-street" class="hidden"></section>
       ${G.gameFooter('Łódzka Ustawka', 'zule')}`;
 
     const getBet = G.wireBet(view, 'zl-bet', 'zule');
@@ -149,6 +154,42 @@
     fast.checked = typeof FX !== 'undefined' ? FX.fast('dk.zule.fast') : G.store.get('zule.fast', false);
     fast.onchange = () => G.store.set('zule.fast', fast.checked);
     let alive = true, busy = false, mode = 'manual', auto = null, grid = Array.from({ length: 30 }, randSym), pendingBonus = false;
+    const machine = $('#zl-machine'), fight = $('#zl-fight'), slot = $('#zl-slot'), street = $('#zl-street');
+    let disposeFight = null, loading = false;
+    function switchMode(showFight) {
+      slot.classList.toggle('hidden', showFight);
+      street.classList.toggle('hidden', !showFight);
+      machine.classList.toggle('active', !showFight);
+      fight.classList.toggle('active', showFight);
+      machine.setAttribute('aria-pressed', String(!showFight));
+      fight.setAttribute('aria-pressed', String(showFight));
+    }
+    machine.onclick = () => {
+      disposeFight?.(); disposeFight = null;
+      switchMode(false);
+    };
+    fight.onclick = async () => {
+      if (busy || auto || loading || disposeFight) return;
+      loading = true;
+      fight.disabled = true;
+      fight.textContent = 'Ładowanie…';
+      try {
+        const { mount } = await import('./ustawka/view.js');
+        if (!alive || busy || auto) return;
+        switchMode(true);
+        disposeFight = mount(street);
+      } catch (error) {
+        if (alive) {
+          switchMode(false);
+          console.warn('Ustawka 3D', error);
+          toast('Nie udało się otworzyć areny. Sprawdź obsługę WebGL 2.', 'err');
+        }
+      } finally {
+        loading = false;
+        if (alive) { fight.textContent = 'Ustawka 3D'; setBtns(); }
+      }
+    };
+    onLeave(() => disposeFight?.());
     let lastUser = null;                                   // saldo z ostatniej odpowiedzi serwera (wyjście w trakcie animacji)
     const timers = [];
     // oprawa (js/fx/games/cascade.js): iskry, nabijanie kwoty, ciosy BUM, bonus; bez niej – dotychczasowe animacje
@@ -372,6 +413,7 @@
     }
 
     function setBtns() {
+      fight.disabled = loading || !!auto || busy;
       if (auto) { btn.className = 'btn btn-red btn-lg btn-block'; btn.innerHTML = 'Zatrzymaj auto'; btn.disabled = false; }
       else { btn.className = 'btn btn-green btn-lg btn-block'; btn.innerHTML = mode === 'auto' ? `${I.slots}Start auto` : `${I.slots}Kręć`; btn.disabled = busy; }
       buyBtn.disabled = busy || !!auto;
