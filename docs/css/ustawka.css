@@ -278,3 +278,28 @@
     font-size: 11px;
   }
 }
+#us-stake {
+  width: 100px;
+  min-height: 40px;
+}
+#us-ticket {
+  margin: 0;
+  padding: 0 16px 12px;
+  color: #ffda95;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  #zl-street .us-config {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .us-config label:first-child {
+    grid-column: span 2;
+  }
+  #us-stake {
+    width: 100%;
+  }
+  .us-config label {
+    min-width: 0;
+  }
+}

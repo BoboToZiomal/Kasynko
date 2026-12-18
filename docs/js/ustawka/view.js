@@ -32,13 +32,20 @@ export function mount(host) {
     lens = observer(canvas);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s) => host.querySelector(s);
+  const { minBet, maxBet } = Games.limitsFor('dice');
   host.innerHTML = `
     <div class="us-config">
       <label>Miejscówka<select id="us-venue">${venues.map((v, i) => '<option value="' + i + '">' + v + '</option>').join('')}</select></label>
       <label>Ekipa<select id="us-size">${sizes.map((s) => '<option value="' + s + '">' + s + ' na ' + s + '</option>').join('')}</select></label>
-      <span>Symulacja bez stawek ŻK</span>
+      <label>Twój typ<select id="us-pick">
+        <option value="">Bez zakładu</option>
+        <option value="0">Bałuty</option>
+        <option value="1">Widzew</option>
+      </select></label>
+      <label>Stawka ŻK<input class="input" type="number" inputmode="decimal" id="us-stake" min="${minBet}" max="${maxBet}" step="0.01" value="${minBet}" disabled></label>
       <button id="us-reset">Losuj składy</button>
     </div>
+    <p id="us-ticket" role="status"></p>
     <div class="us-screen">
       <div class="us-score">
         <div>Bałuty<small>Heniek</small></div><b id="us-a"></b><time></time><b id="us-b"></b><div>Widzew<small>Zdzichu</small></div>
@@ -61,6 +68,29 @@ export function mount(host) {
   const venue = $('#us-venue'),
     size = $('#us-size'),
     reset = $('#us-reset');
+  const pick = $('#us-pick'),
+    stake = $('#us-stake'),
+    ticket = $('#us-ticket');
+  let pending = false,
+    disposed = false,
+    receipt = null;
+  function quote() {
+    stake.disabled = pending || pick.value === '' || pick.disabled;
+    const cents = Math.round(stake.valueAsNumber * 100);
+    ticket.textContent =
+      pick.value === ''
+        ? 'Wybierz ekipę, żeby postawić ŻK, lub uruchom darmową symulację.'
+        : 'Każda ekipa ma 50% szans. Kurs 1,98×. ' +
+          (stake.validity.valid && cents > 0
+            ? 'Możliwa wypłata ze stawką ' + App.fmt(Math.floor((cents * 198) / 100)) + ' ŻK. '
+            : '') +
+          'Wynik losuje serwer przed animacją, niezależnie od statystyk. Rozliczenie i historia w grze Kości.';
+  }
+  pick.onchange = () => {
+    controls();
+    quote();
+  };
+  stake.oninput = quote;
   screen.prepend(canvas);
   canvas.setAttribute('aria-label', 'Łódzka Ustawka 3D – Bałuty kontra Widzew');
   const fx = effects(scene);
@@ -107,9 +137,24 @@ export function mount(host) {
   visibility.observe(screen);
   function controls() {
     const done = match && t >= match.duration;
-    play.textContent = !match ? 'Zaczynajmy' : running ? 'Pauza' : done ? 'Nowa ustawka' : 'Wznów';
-    replay.disabled = !match || (!done && !slow);
-    size.disabled = reset.disabled = !!match && !done;
+    const ready = !match || done;
+    play.disabled = pending;
+    play.textContent = pending
+      ? 'Przyjmowanie…'
+      : ready
+        ? pick.value
+          ? 'Postaw na ' + names[+pick.value]
+          : 'Symulacja'
+        : running
+          ? 'Pauza'
+          : 'Wznów';
+    pick.disabled = pending || !ready;
+    stake.disabled = pick.disabled || pick.value === '';
+    if (receipt && done) ticket.textContent = receipt;
+    if (pending) ticket.textContent = 'Przyjmowanie zakładu…';
+
+    replay.disabled = pending || !match || (!done && !slow);
+    size.disabled = reset.disabled = pending || !ready;
     title.textContent = !match
       ? 'Łódzka Ustawka'
       : t >= match.end
@@ -126,6 +171,8 @@ export function mount(host) {
   }
   function lineUp() {
     models?.dispose();
+    receipt = null;
+    quote();
     match = null;
     t = 0;
     slow = running = false;
@@ -166,9 +213,9 @@ export function mount(host) {
       $('.us-help').hidden = button.dataset.cam !== 'free';
       dirty = true;
     };
-  function start(repeat) {
+  function start(repeat, prepared) {
     if (match) instant = true;
-    if (!repeat) match = simulate(team, seed());
+    if (!repeat) match = prepared || simulate(team, seed());
     t = repeat ? Math.max(0, match.end - 3) : 0;
     slow = repeat;
     instant = repeat || instant;
@@ -177,16 +224,67 @@ export function mount(host) {
     lens.restart(instant);
     controls();
   }
+  async function placeBet() {
+    if (!App.requireLogin()) return;
+    if (!stake.reportValidity() || !stake.value || stake.valueAsNumber <= 0) {
+      App.toast('Podaj prawidłową stawkę w ŻK.', 'err');
+      return;
+    }
+    const side = +pick.value,
+      bet = Math.round(stake.valueAsNumber * 100);
+    if (bet > App.state.user.balance) return App.toast('Za mało ŻK.', 'err');
+    const uid = App.state.user.id;
+    pending = true;
+    controls();
+    try {
+      // Przygotuj oba warianty, zanim serwer pobierze stawkę. Powtórki nie wysyłają RPC.
+      const variants = [];
+      for (let i = 0; i < 24 && (!variants[0] || !variants[1]); i++) {
+        const candidate = simulate(team, seed());
+        if (candidate.winner >= 0) variants[candidate.winner] = candidate;
+        if (i % 3 === 2) await new Promise((resolve) => setTimeout(resolve, 0));
+        if (disposed) return;
+      }
+      if (!variants[0] || !variants[1]) throw Error('Wylosuj nowe składy. Nie pobrano stawki.');
+      if (App.state.user?.id !== uid) return;
+      const r = await App.api('/games/dice/roll', {
+        amount: bet / 100,
+        mode: side ? 'over' : 'under',
+        target: side ? 49.99 : 50,
+      });
+      if (App.state.user?.id === uid) App.setUser(r.user);
+      if (disposed) return;
+      const winner = r.won ? side : 1 - side;
+      const slip = names[side] + ' · ' + App.fmt(r.bet) + ' ŻK';
+      receipt = slip + (r.won ? ' · Wygrana! Wypłata ' + App.fmt(r.payout) + ' ŻK' : ' · Zakład przegrany');
+      ticket.textContent = slip + ' · Zakład rozliczony. Trwa pokaz walki.';
+      start(false, variants[winner]);
+    } catch (error) {
+      if (!disposed) App.toast(error.message, 'err');
+    } finally {
+      pending = false;
+      if (!disposed) {
+        controls();
+        if (!running) quote();
+      }
+    }
+  }
   play.onclick = () => {
+    if (pending) return;
     Sound.context(true);
-    if (!match || t >= match.duration) start(false);
-    else {
+    if (!match || t >= match.duration) {
+      if (pick.value !== '') return placeBet();
+      receipt = null;
+      quote();
+      start(false);
+    } else {
       running = !running;
       controls();
     }
   };
   replay.onclick = () => {
     Sound.context(true);
+    ticket.textContent = 'Powtórka bez kolejnej stawki.';
     start(true);
   };
   lineUp();
@@ -250,6 +348,7 @@ export function mount(host) {
   }
   raf = requestAnimationFrame(update);
   return () => {
+    disposed = true;
     cancelAnimationFrame(raf);
     watch.disconnect();
     visibility.disconnect();
