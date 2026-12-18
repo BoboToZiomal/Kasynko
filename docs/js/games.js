@@ -992,15 +992,54 @@ const Games = (() => {
   });
 
   // ───────────────────────── BLACKJACK ─────────────────────────
-  const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
+  // Wspólna talia blackjacka, baccarat i pokera. Jedna skala także dla małych kart na telefonie.
+  const SUITS = {
+    S: ['pik', 'M0-10C-3-6-10-3-10 2Q-9 10-1 5L-4 10H4L1 5Q9 10 10 2C10-3 3-6 0-10Z'],
+    C: ['trefl', 'M-3-1a5.2 5.2 0 1 1 6 0A5.2 5.2 0 1 1 1 5L4 10H-4L-1 5a5.2 5.2 0 1 1-2-6Z'],
+    H: ['kier', 'M0 10C-3 6-10 0-10-4A5.5 5.5 0 0 1 0-7 5.5 5.5 0 0 1 10-4C10 0 3 6 0 10Z'],
+    D: ['karo', 'M0-11 8 0 0 11-8 0Z'],
+  };
+  const COURT = { J: 'jack', Q: 'queen', K: 'king' };
+  const cardFaces = new Map();
+  function faceHtml(rank, suit) {
+    const pip = (x, y, size = 1) =>
+      `<path transform="translate(${x} ${y}) scale(${y > 72 ? -size : size})" d="${SUITS[suit][1]}"/>`;
+    const mirror = (half) => half + `<g transform="rotate(180 50 72)">${half}</g>`;
+    const index = `<text x="14" y="24" ${rank === '10' ? 'textLength="23" lengthAdjust="spacingAndGlyphs"' : ''}>${rank}</text>${pip(14, 36, .86)}`;
+    let center;
+    if (rank === 'A') {
+      center = `<g fill="none" stroke="#b57e34">
+        <circle cx="50" cy="72" r="31" stroke-width="2"/>
+        <circle cx="50" cy="72" r="27" stroke-width="3" stroke-dasharray="3 4.07"/>
+        ${mirror('<path fill="#dca447" d="M50 17l4 14 9-5-7 10H44l-7-10 9 5z"/>')}
+      </g>${pip(50, 72, 1.94)}`;
+    } else if (COURT[rank]) {
+      center = `<rect x="24" y="16" width="52" height="112" rx="3" fill="#f3ddb0" stroke="#b57e34" stroke-width="2"/>
+        ${mirror(`<use href="assets/cards/court.svg#${COURT[rank]}" transform="translate(24 16) scale(.93 .935)"/>`)}`;
+    } else {
+      const n = Number(rank);
+      const size = n >= 9 ? .79 : .9;
+      const pair = (y) => pip(35, y, size) + pip(65, y, size);
+      center = n <= 3 ? pip(50, 23, 1.2) + pip(50, 121, 1.2) : pair(23) + pair(121);
+      if (n >= 6 && n <= 8) center += pair(72);
+      if (n >= 9) center += pair(55) + pair(89);
+      if (n === 3 || n === 5 || n === 9) center += pip(50, 72, n === 9 ? size : 1);
+      if (n === 7 || n === 8) center += pip(50, 47);
+      if (n === 8) center += pip(50, 97);
+      if (n === 10) center += pip(50, 39, size) + pip(50, 105, size);
+    }
+    return `<svg class="deck-face" viewBox="0 0 100 144" fill="currentColor" aria-hidden="true">${center}${mirror(index)}</svg>`;
+  }
   function cardHtml(card, cls = '', delay = 0) {
     const style = delay ? ` style="animation-delay:${delay}ms"` : '';
-    if (card === '??') return `<div class="pcard back ${cls}"${style}></div>`;
-    const rank = card.slice(0, -1), s = card.slice(-1);
-    const red = s === 'H' || s === 'D';
-    return `<div class="pcard ${red ? 'red' : ''} ${cls}"${style}>
-      <div class="c-tl">${rank}<small>${SUIT[s]}</small></div><div class="c-mid">${SUIT[s]}</div>
-      <div class="c-br">${rank}<small>${SUIT[s]}</small></div></div>`;
+    const rank = card.slice(0, -1), suit = card.slice(-1);
+    if (!SUITS[suit] || !/^(?:[2-9]|10|[AJQK])$/.test(rank)) {
+      return `<div class="pcard back ${cls}"${style} role="img" aria-label="Zakryta karta"></div>`;
+    }
+    if (!cardFaces.has(card)) cardFaces.set(card, faceHtml(rank, suit));
+    const red = suit === 'H' || suit === 'D';
+    const name = { A: 'As', J: 'Walet', Q: 'Dama', K: 'Król' }[rank] || rank;
+    return `<div class="pcard ${red ? 'red' : ''} ${cls}"${style} role="img" aria-label="${name} ${SUITS[suit][0]}">${cardFaces.get(card)}</div>`;
   }
   const RESULT_TXT = { win: 'Wygrana', blackjack: 'Blackjack!', push: 'Remis', lose: 'Przegrana', bust: 'Fura' };
 
