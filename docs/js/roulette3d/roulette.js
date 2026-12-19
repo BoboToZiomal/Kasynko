@@ -40,10 +40,15 @@ export function fairNumber() {
 /** Plan rzutu (asynchronicznie – po jednej symulacji na klatkę). Kulka ma zatrzymać się przed T s,
     a spośród dobrych rzutów bierzemy ten z najdłuższym skakaniem po przegródkach. a0 – miejsce rzutu. */
 async function planThrow(T, a0, extra, yieldFn) {
-  const goal = Math.max(0.8, T);
-  const score = (s) => (s.tS <= goal ? Math.min(3.6, s.tS - s.tLeave) + 0.08 * Math.min(14, s.events.length) - Math.max(0, goal - 0.45 - s.tS) * 2.5 : -99);
-  let lo = 1.5, hi = 15, best = null, sc = -1e9;
-  const consider = (s) => { const v = score(s); if (v > sc) { best = s; sc = v; } };
+  if (T < 0.8) return null;
+  const goal = T;
+  let lo = 1.5, hi = 15, best = null, sc = -Infinity;
+  const consider = (s) => {
+    // Po wyczerpaniu czasu symulacja ma tS = Infinity. Takiego rzutu nie da się odtworzyć do końca.
+    if (!Number.isFinite(s.tS) || s.tS > goal) return;
+    const v = Math.min(3.6, s.tS - s.tLeave) + 0.08 * Math.min(14, s.events.length) - Math.max(0, goal - 0.45 - s.tS) * 2.5;
+    if (v > sc) { best = s; sc = v; }
+  };
   let s = F.simulate(hi, a0, goal); await yieldFn();
   if (s.tS <= goal) { consider(s); lo = hi; } else {
     for (let i = 0; i < 10; i++) {
@@ -54,7 +59,7 @@ async function planThrow(T, a0, extra, yieldFn) {
   }
   // ten sam punkt rzutu (tam kulka właśnie doleciała), różna siła – inny przebieg odbić
   for (let k = 0; k < extra; k++) { s = F.simulate(Math.max(1.5, lo - Math.random() * 1.2), a0, goal); consider(s); await yieldFn(); }
-  return best || F.simulate(1.5, a0, 25);
+  return best;
 }
 
 export async function createRoulette(container, options = {}) {
@@ -153,10 +158,11 @@ export async function createRoulette(container, options = {}) {
     if (!Number.isInteger(target) || target < 0 || target > 36) return Promise.reject(new Error('Zły numer: ' + target));
     audio.unlock();
     const full = Number(ms) > 0 ? Number(ms) : options.spinMs ?? CONFIG.spinMs;      // ms – np. czas do końca fazy kręcenia w Live
-    const T = (reduced ? Math.min(CONFIG.reducedSpinMs, full) : full) / 1000 - LIFT;
+    const duration = reduced ? Math.min(CONFIG.reducedSpinMs, full) : full;
+    const T = duration / 1000 - LIFT;
     // rzut z miejsca, w którym kulka teraz jest (trochę dalej w kierunku jej lotu – kulka leci zgodnie z zegarem)
     const a0 = mod(Math.atan2(S.ball.position.x, S.ball.position.z) - 0.5, TAU);
-    const R = { phase: 'lift', t: 0, target, a0, sim: null, ev: 0, marks: {}, lastKick: -1 };
+    const R = { phase: 'lift', t: 0, started: performance.now(), target, a0, sim: null, ev: 0, marks: {}, lastKick: -1 };
     run = R;
     if (!begun) buildSpinTimeline();                 // gra nie wołała begin() – START razem z rzutem
     begun = false;
@@ -164,14 +170,37 @@ export async function createRoulette(container, options = {}) {
     schedule();
     return new Promise((resolve, reject) => {
       R.resolve = resolve;
+      // Przy długim przestoju klatek zegar animacji może zostać w tyle za rundą Live.
+      if (options.autoplay !== false) R.deadline = setTimeout(() => { if (run === R) settle(); }, duration + 80);
       // liczymy porcjami po ~12 ms (jeden rzut to kilka ms), w ukrytej karcie bez przerw – setTimeout jest tam spowalniany
       let lastYield = performance.now();
       const yieldFn = () => (document.hidden || performance.now() - lastYield < 12 ? Promise.resolve()
         : new Promise((r) => setTimeout(() => { lastYield = performance.now(); r(); }, 0)));
       planThrow(T, a0, reduced ? 2 : 8, yieldFn)
-        .then((sim) => { if (run === R) R.sim = sim; })
-        .catch((e) => { if (run === R) run = null; reject(e); });
+        .then((sim) => {
+          if (run !== R) return;
+          if (!sim) return settle();
+          R.sim = sim;
+          // W szybkim rzucie kulka bywa na torze ledwie 0,11 s. Zaczynamy korektę
+          // już podczas unoszenia, żeby nie rozpędzać wirnika w kilku klatkach.
+          if (sim.tLeave * 0.88 < 0.6) {
+            const lead = LIFT - R.t;
+            if (lead + sim.tLeave * 0.88 < 0.35) return settle();
+            startTurn(R, lead);
+          }
+        })
+        .catch((e) => { clearTimeout(R.deadline); if (run === R) run = null; reject(e); });
     });
+  }
+
+  function startTurn(R, lead) {
+    // s = 0 przy wejściu na tor. Dla wcześniejszego startu liczymy kąt bazowy w tej chwili.
+    R.lead = lead;
+    R.theta0 = rotorAngle + OMEGA * lead;
+    R.tE = lead + Math.min(R.sim.tLeave * 0.88, Math.max(0.6, R.sim.tLeave - 0.35));
+    R.delta = mod((R.sim.k - indexOf(R.target)) * SEG - R.theta0, TAU);
+    if (R.delta < 1.2) R.delta += TAU;
+    R.v0 = omega - OMEGA;
   }
 
   /** Dodatkowy obrót wirnika F(s) (Hermite: start z prędkością v0, koniec w Δ z prędkością 0). */
@@ -189,15 +218,14 @@ export async function createRoulette(container, options = {}) {
     if (R) {
       R.t += dt;
       if (R.phase === 'lift') {
-        rotorAngle += omega * dt;
+        if (R.lead) {
+          const s = R.t - LIFT;
+          rotorAngle = R.theta0 + OMEGA * s + extraTurn(R, s + R.lead);
+        } else rotorAngle += omega * dt;
         if (R.sim && R.t >= LIFT) {
-          // rzut: od tej chwili kąt wirnika = θ0 + OMEGA·s + F(s)
-          R.phase = 'roll'; R.s0 = R.t;
-          R.theta0 = rotorAngle;
-          R.tE = Math.max(0.6, Math.min(R.sim.tLeave * 0.88, R.sim.tLeave - 0.35));
-          R.delta = mod((R.sim.k - indexOf(R.target)) * SEG - R.theta0, TAU);
-          if (R.delta < 1.2) R.delta += TAU;                                     // zawsze wyraźne „podkręcenie” wirnika
-          R.v0 = omega - OMEGA;                                                  // ciągłość prędkości z obrotem spoczynkowym
+          R.phase = 'roll';
+          R.s0 = R.lead ? LIFT : R.t;
+          if (!R.lead) startTurn(R, 0);
           phase('spin');
         } else {
           // kulka wychodzi z kieszeni po łuku na tor (w tym czasie liczy się plan rzutu)
@@ -210,7 +238,7 @@ export async function createRoulette(container, options = {}) {
       }
       if (R.phase === 'roll') {
         const sim = R.sim, s = R.t - R.s0;
-        rotorAngle = R.theta0 + OMEGA * s + extraTurn(R, s);
+        rotorAngle = R.theta0 + OMEGA * s + extraTurn(R, s + R.lead);
         if (s < sim.tS) {
           const p = frameAt(sim, s);
           S.ball.position.copy(W(p[0], p[1], p[2]));
@@ -281,7 +309,16 @@ export async function createRoulette(container, options = {}) {
     placeCamera();
   }
   let slowT = null;
+  function settle() {
+    const R = run;
+    if (!R) return;
+    restRel = restIn(indexOf(R.target));
+    placeRest();
+    finish(R);
+    if (!ticking) renderer.render(S.scene, camera);
+  }
   function finish(R) {
+    clearTimeout(R.deadline);
     lastResult = R.target;
     live.textContent = `Wypadło ${R.target}, ${({ red: 'czerwone', black: 'czarne', green: 'zero' })[colorOf(R.target)]}`;
     omega = OMEGA; slowT = 0; run = null;
@@ -464,10 +501,16 @@ export async function createRoulette(container, options = {}) {
   function tick() {
     if (disposed) return;
     const now = performance.now();
-    // czas rzeczywisty (do 0,25 s na klatkę, w krokach ≤ 1/30 s) – przy słabym telefonie kulka nie spóźnia się z wynikiem
+    // Dekoracje w spoczynku nadrabiają najwyżej 0,25 s na klatkę.
     let dt = last ? Math.min(0.25, (now - last) / 1000) : 1 / 60;
     last = now;
     gov.tick(dt);
+    // Po przycięciu klatek nadrabiamy brakujący czas rzutu, najwyżej do jego końca.
+    // Przy zwykłym odświeżaniu zachowujemy dotychczasowe kroki animacji.
+    if (run?.sim) {
+      const elapsed = (now - run.started) / 1000;
+      if (elapsed - run.t > 0.25) dt = Math.min(elapsed, LIFT + run.sim.tS + 1 / 30) - run.t;
+    }
     while (dt > 1e-6) { const d = Math.min(1 / 30, dt); step(d); dt -= d; }
     renderer.render(S.scene, camera);
   }
@@ -526,13 +569,7 @@ export async function createRoulette(container, options = {}) {
     setRest(n) { if (!run) { restRel = restIn(indexOf(n)); placeRest(); } },
     get spinning() { return !!run; },
     /** Natychmiast kończy trwające losowanie: kulka od razu leży w kieszeni wyniku (np. po powrocie do karty w tle). */
-    settle() {
-      const R = run;
-      if (!R) return;
-      restRel = restIn(indexOf(R.target)); placeRest();
-      finish(R);
-      if (!ticking) renderer.render(S.scene, camera);
-    },
+    settle,
     get lastResult() { return lastResult; },
     get muted() { return audio.muted; },
     toggleMute() { return audio.toggle(); },
@@ -545,6 +582,7 @@ export async function createRoulette(container, options = {}) {
     _state() { return { phase: run?.phase || 'idle', t: run?.t, s: run?.sim ? run.t - run.s0 : null, tLeave: run?.sim?.tLeave, tS: run?.sim?.tS, cam: { zoom: cam.zoom, elev: cam.elev, azim: cam.azim, follow: cam.follow, kick: cam.kick, shot: cam.shot }, center: (() => { const v = new THREE.Vector3().project(camera); return { x: v.x * boxW / 2, y: v.y * boxH / 2 }; })(), labels: tl ? { ...tl.labels } : null }; },
     dispose() {
       disposed = true;
+      clearTimeout(run?.deadline);
       if (ticking) gsap.ticker.remove(tick);
       clearTimeout(bgTimer);
       tl?.kill(); idleTweens.forEach((t) => t?.kill()); headX.tween?.kill(); headY.tween?.kill();

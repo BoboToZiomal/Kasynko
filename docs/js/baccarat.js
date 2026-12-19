@@ -101,6 +101,7 @@
         if (v) el.insertAdjacentHTML('beforeend', `<span class="chip-on" style="--chip-c:${chipColor(v)}">${shortAmt(v)}</span>`);
       });
       $('#bc-total').innerHTML = amt(sum());
+      $('#bc-deal').dataset.cost = fmt(sum()) + ' ŻK';
       store.set('bac.bets.' + (state.user?.id ?? 'gosc'), Object.fromEntries(bets));
     };
     const clearWon = () => $$('.bc-spot.won', spots).forEach((e) => e.classList.remove('won'));

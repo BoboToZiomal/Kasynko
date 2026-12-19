@@ -784,6 +784,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 @media (max-width: 640px) { .crash-stage { min-height: 340px; } }
 
 /* ───────── Gry na żywo ───────── */
+.live-connection {
+  padding: 8px 12px; background: #52202c; color: #fff3f5; border-bottom: 1px solid #bb455e;
+  text-align: center; font-size: 14px; font-weight: 600; line-height: 1.4;
+}
 .live-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #fff; background: #d1153a; padding: 3px 9px; border-radius: 99px; width: max-content; }
 .live-badge i { width: 7px; height: 7px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.8); }
 .cr-live { position: absolute; top: 12px; right: 14px; z-index: 3; }
@@ -1733,6 +1737,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .gx-nres { margin-top: 3px; }
 .gx-ni.up .gx-nres b { color: var(--green); }
 .gx-ni.down .gx-nres b { color: #ff5a78; }
+.gx-port[hidden] { display: none; }
 .gx-port { display: flex; flex-direction: column; gap: 4px; background: var(--bg); border-radius: 12px; padding: 10px 12px; }
 .gx-port-head { display: flex; justify-content: space-between; align-items: center; }
 .gx-port-sum { font-size: 12px; margin-bottom: 4px; }
@@ -2511,18 +2516,71 @@ body.nav-open .scrim { animation: fadeIn .4s ease; }
 .game-footer { border-top: 1px solid rgba(255,210,87,.10); }
 body { background: radial-gradient(1200px 500px at 60% -120px, rgba(184,22,47,.16), transparent 70%) fixed, var(--bg); }
 
-/* ───────── telefon: przyklejony przycisk gry ───────── */
-.m-act { display: none; }
-@media (max-width: 640px) {
-  .m-act {
-    display: flex; gap: 8px; position: fixed; left: 10px; right: 10px; z-index: 29;
-    bottom: calc(70px + env(safe-area-inset-bottom)); padding: 8px; border-radius: 16px;
-    background: rgba(28,16,21,.95); backdrop-filter: blur(8px); border: 1px solid var(--line); box-shadow: 0 -6px 22px rgba(0,0,0,.45);
-    opacity: 0; transform: translateY(16px); pointer-events: none; transition: opacity .3s ease, transform .35s cubic-bezier(.22,1,.36,1);
+/* Gry w jednej kolumnie: pasek ma własne miejsce poza przewijaną częścią. */
+.dock-symbol { display: none; }
+@media (max-width: 1100px) {
+  .main[data-dock] {
+    --nav: env(safe-area-inset-bottom, 0px);
+    --start: var(--sidebar-w);
+    --strip: 64px;
+    height: calc(100vh - var(--nav) - var(--strip));
+    height: calc(100dvh - var(--nav) - var(--strip));
+    overflow: auto;
+    scroll-padding-top: 110px;
+    overflow-anchor: none;
   }
-  .m-act.show { opacity: 1; transform: none; pointer-events: auto; }
-  .m-act .btn { flex: 1; height: 48px; min-width: 0; margin: 0; padding: 0 8px; font-size: 15px; }
-  .m-act .btn-block { width: auto; }
+  .main[data-dock="two"], .main[data-dock="chips"] { --strip: 120px; }
+  .main[data-dock="wheel"] { --strip: 80px; }
+  /* Przesunięcie rodzica zmieniałoby punkt odniesienia position: fixed. */
+  [data-dock] #view, [data-dock] #view.view-out { translate: none; transition-property: opacity; }
+  [data-dock] .view-in > .game-shell, [data-dock] .sp-actrow { animation: none; }
+  [data-dock] .sp-actrow { grid-template-columns: none; }
+  .modal-head { position: sticky; top: 0; z-index: 10; background: var(--panel); }
+  #view button[data-slot][data-cost]:not([data-no-cost]) { display: block; }
+  #view button[data-slot][data-cost] > svg { display: inline-block; vertical-align: middle; margin-right: 5px; }
+  #view button[data-slot][data-cost]:not([data-no-cost])::after {
+    content: attr(data-cost); display: block; font-size: 13px; font-weight: 700; line-height: 16px;
+  }
+  #view .sp-actrow button[data-slot][data-a] {
+    display: block; overflow-wrap: normal; word-break: normal; padding-inline: 1px; font-size: 12px;
+  }
+  #view .sp-actrow #sp-rv { display: block; white-space: nowrap; }
+  [data-dock] .r-dock, [data-dock="chips"] #chips, #view button[data-slot] {
+    position: fixed; z-index: 28; bottom: calc(var(--nav) + 8px);
+    left: calc(var(--start) + 8px); right: 8px; margin: 0;
+  }
+  [data-dock] #gx-stage { display: contents; }
+  [data-dock] #gx-stage > .gx-grid, [data-dock] #gx-stage > .live-results { order: 3; min-width: 0; }
+  #view #gx-btn[data-slot] { display: block; }
+  #view #gx-btn[data-slot] .dock-symbol { display: inline; font: inherit; color: inherit; }
+  #view #gx-btn[data-slot] .gx-course { display: block; font-size: 12px; }
+  [data-dock] .r-dock { bottom: var(--nav); height: var(--strip); }
+  [data-dock="chips"] #chips {
+    bottom: calc(var(--nav) + 64px);
+    grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; justify-items: center;
+  }
+  [data-dock="chips"] #chips .chip-btn { width: 100%; max-width: 44px; height: auto; aspect-ratio: 1; padding: 0; font-size: 10px; border-width: 3px; }
+  [data-dock="chips"] .lr-mchips, [data-dock="chips"] .field:has(#chips) > label { display: none; }
+  [data-dock="chips"] .lr-mobbar { position: static; }
+  #view button[data-slot] {
+    --cell: calc((100% - var(--start) - 8px) / var(--columns));
+    left: calc(var(--start) + 8px + var(--column) * var(--cell));
+    right: auto; width: calc(var(--cell) - 8px);
+    min-width: 0; height: 48px; padding: 3px 5px; gap: 4px;
+    font-size: 15px; line-height: 1.15; white-space: normal; touch-action: manipulation;
+  }
+  #view button[data-slot="extra"] { bottom: calc(var(--nav) + 64px); }
+  #view button[data-slot][data-dock-action="sell"] { display: block; background: #873514; color: white; border: 1px solid #ff9855; }
+  [data-slot] .dock-symbol { display: block; font-size: 12px; color: #ffe3af; }
+}
+@media (max-width: 960px) {
+  .main[data-dock] { --start: 0px; --nav: calc(62px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 600px) {
+  .main[data-dock="wheel"] { --strip: 126px; }
+  #view button[data-slot][data-a], #view button[data-slot][data-dock-action="sell"] { font-size: 13px; overflow-wrap: anywhere; }
+}
+@media (max-width: 640px) {
   /* strona główna: logo na pierwszym slajdzie nie nachodzi na tytuł */
   .slide .slide-art .big.logo-art { display: none; }
   /* filtry: zakładki przewijane w bok, z wygaszeniem na krawędzi */
@@ -2557,7 +2615,7 @@ body { background: radial-gradient(1200px 500px at 60% -120px, rgba(184,22,47,.1
 }
 
 /* ───────── poprawki po drugiej ocenie ───────── */
-@media (max-width: 640px) { [data-mhid] { opacity: 0; transition: opacity .2s; } }
+
 p { text-wrap: pretty; }
 .tile-meta:empty { display: none; }
 .recent-results:empty { display: none; }

@@ -50,8 +50,20 @@ TPL = """<!doctype html>
   <meta property="og:description" content="{desc}">
   <meta property="og:url" content="{canon}">
   <meta property="og:locale" content="pl_PL">
+  <meta property="og:image" content="https://diabelskiekasyno.online/og-image.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Diabełskie Kasyno – ruletka 3D z diabełkiem i logo kasyna">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{title}">
+  <meta name="twitter:description" content="{desc}">
+  <meta name="twitter:image" content="https://diabelskiekasyno.online/og-image.jpg">
+  <meta name="twitter:image:alt" content="Diabełskie Kasyno – ruletka 3D z diabełkiem i logo kasyna">
   <meta property="og:site_name" content="Diabełskie Kasyno">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -59,8 +71,8 @@ TPL = """<!doctype html>
 </head>
 <body>
 <header class="st-top"><div class="in">
-  <a class="st-logo" href="{root}">{logo}<span class="logo-text">Diabełskie <span>Kasyno</span></span></a>
-  <nav>{nav}<a class="cta" href="{root}">Zagraj za darmo</a></nav>
+  <a class="st-logo" href="{home}">{logo}<span class="logo-text">Diabełskie <span>Kasyno</span></span></a>
+  <nav>{nav}<a class="cta" href="{home}">Zagraj za darmo</a></nav>
 </div></header>
 <main>
   <div class="crumbs">{crumbs}</div>
@@ -83,8 +95,9 @@ TPL = """<!doctype html>
 def page(meta, body):
     path = meta['path']
     root = '../' * path.count('/')
+    home = root or './'
     canon = SITE + (path[:-10] if path.endswith('index.html') else path)
-    link = lambda href, txt, cls='': f'<a href="{root}{href}"{f" class={chr(34)}{cls}{chr(34)}" if cls else ""}>{txt}</a>'
+    link = lambda href, txt, cls='': f'<a href="{root + href or home}"{f" class={chr(34)}{cls}{chr(34)}" if cls else ""}>{txt}</a>'
     cur = path.split('/')[0] + ('/' if '/' in path else '')
     nav = ''.join(link(h, t, 'on' if h == cur or h == path else '') for h, t in NAV)
     foot = ''.join(link(h, t) for h, t in FOOT)
@@ -92,7 +105,7 @@ def page(meta, body):
     if path.startswith('poradniki/') and path != 'poradniki/index.html':
         crumbs.append(link('poradniki/', 'Poradniki'))
     crumbs.append(html.escape(meta.get('crumb', meta['h'])))
-    body = body.replace('{root}', root)
+    body = body.replace('href="{root}"', f'href="{home}"').replace('{root}', root)
     hero = ''
     if path in HERO:
         big, bg, game, cta, tag = HERO[path]
@@ -101,7 +114,7 @@ def page(meta, body):
         body = body.replace(h1.group(0), '\n', 1)
         if mt:
             body = body.replace(mt.group(0), '\n', 1)
-        href = root + ('#/' + game if game else '')
+        href = home + ('#/' + game if game else '')
         hero = (f'  <section class="st-hero" style="--hero-bg:{bg}"><div class="art"><div class="big">{big}</div></div>'
                 f'<div class="txt"><div class="tag">{tag}</div><h1>{h1.group(1)}</h1>'
                 + (f'<p class="hmeta">{mt.group(1)}</p>' if mt else '') +
@@ -120,7 +133,7 @@ def page(meta, body):
         cards = ''.join(f'<a href="{root}{h}"><b>{t}</b><span>{d}</span></a>' for h, t, d in rel)
         cards = re.sub(r'<a href="([^"]+)"><b>', card, cards)
         related = f'  <section class="related"><h2>Czytaj dalej</h2><div class="cards">{cards}</div></section>'
-    return TPL.format(logo=LOGO, hero=hero, title=html.escape(meta['title']), desc=html.escape(meta['desc']), canon=canon, root=root, nav=nav, foot=foot,
+    return TPL.format(logo=LOGO, hero=hero, title=html.escape(meta['title']), desc=html.escape(meta['desc']), canon=canon, root=root, home=home, nav=nav, foot=foot,
                       crumbs=' › '.join(crumbs), body=body, related=related)
 
 
