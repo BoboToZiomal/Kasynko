@@ -605,7 +605,7 @@ const Games = (() => {
    * tuziny i zakłady zewnętrzne z boku). Którą użyć, wybiera CSS – obrót telefonu nie wymaga przebudowy.
    */
   function boardHtml() {
-    const cell = (cls, k, ha, va, txt) => `<div class="rc ${cls}" data-k="${k}" style="--ha:${ha};--va:${va}">${txt}</div>`;
+    const cell = (cls, k, ha, va, txt) => `<button type="button" class="rc ${cls}" tabindex="-1" data-k="${k}" style="--ha:${ha};--va:${va}">${txt}</button>`;
     let h = cell('green zero', 'straight:0', '1/1/4/2', '1/3/2/6', '0');
     for (let c = 0; c < 12; c++) {
       for (let r = 0; r < 3; r++) {
@@ -631,7 +631,6 @@ const Games = (() => {
    * Pozycje liczone z rzeczywistego układu pól – działa dla planszy poziomej i pionowej.
    */
   function buildHotspots(board) {
-    $$('.hs', board).forEach((e) => e.remove());
     const box = (n) => {
       const el = $(`.rc[data-k="straight:${n}"]`, board);
       const b = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
@@ -684,11 +683,127 @@ const Games = (() => {
     add('trio', [0, 1, 2], ...mid(1, 2), T + 6, T + 6);
     const g1 = zgap(1), o1 = outer(1);
     add('basket', [0, 1, 2, 3], vert ? o1.x : g1.x, vert ? g1.y : o1.y, vert ? T : T + 6, vert ? T + 6 : T);
-    board.insertAdjacentHTML('beforeend', spots.map((s) => {
-      const type = s.key.split(':')[0];
-      return `<div class="hs" data-k="${s.key}" title="${BET_NAMES[type]}: ${s.key.split(':')[1].replace(/-/g, ', ')}"
-        style="left:${s.cx - s.w / 2}px;top:${s.cy - s.h / 2}px;width:${s.w}px;height:${s.h}px"></div>`;
-    }).join(''));
+    // Ten sam zestaw stref przy każdej szerokości. Zmieniamy tylko pozycje,
+    // żeby obrót telefonu nie usuwał aktywnego przycisku ani żetonów.
+    const fields = $$('.hs', board);
+    spots.forEach(({ key, cx, cy, w, h }, i) => {
+      let el = fields[i];
+      if (!el) {
+        el = document.createElement('button');
+        el.type = 'button';
+        el.tabIndex = -1;
+        el.className = 'hs';
+        el.dataset.k = key;
+        const [type, nums] = key.split(':');
+        el.title = `${BET_NAMES[type]}: ${nums.replace(/-/g, ', ')}`;
+        board.append(el);
+      }
+      el.style.cssText = `left:${cx - w / 2}px;top:${cy - h / 2}px;width:${w}px;height:${h}px`;
+    });
+  }
+
+  const boardHint = `<p class="board-hint dim">
+    <span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span>
+    <span class="hint-keys" id="board-keys">Strzałki wybierają pole, krawędź lub róg. Enter lub spacja stawia żeton. Delete lub Backspace zdejmuje cały zakład z pola.</span>
+  </p>`;
+
+  function fieldName(key) {
+    const [type, val] = key.split(':');
+    if (type === 'straight') return val + ' ' + ({ green: 'zielone', red: 'czerwone', black: 'czarne' })[App.colorOf(+val)];
+    if (INSIDE.has(type)) {
+      const names = { split: 'Para', street: 'Rząd', trio: 'Trójka', corner: 'Róg', basket: 'Pierwsza czwórka', line: 'Linia' };
+      return names[type] + ' ' + val.replace(/-/g, ', ');
+    }
+    return betLabel({ type, value: +val });
+  }
+
+  // W Live osobno czytamy kwotę przyjętą, oczekującą i żetony innych graczy.
+  function labelBet(el, mine = 0, pending = 0, others = 0) {
+    const amounts = `${mine}/${pending}/${others}`;
+    if (el.dataset.amounts === amounts) return;
+    el.dataset.amounts = amounts;
+    const money = (v) => fmt(v).replace(/,00$/, '') + ' ŻK';
+    let label = `${fieldName(el.dataset.k)}, postawiono ${money(mine)}`;
+    if (pending) label += ', oczekuje ' + money(pending);
+    if (others) label += ', inni gracze ' + money(others);
+    el.setAttribute('aria-label', label);
+  }
+
+  // Szukamy najbliższego pola na drodze strzałki, również na pionowym stole.
+  // Tolerancja uwzględnia szczeliny między tuzinami i różne szerokości pól.
+  function nextField(board, from, dx, dy) {
+    const x = from.offsetLeft + from.offsetWidth / 2, y = from.offsetTop + from.offsetHeight / 2;
+    let best, distance = Infinity;
+    for (const el of board.children) {
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const a = el.offsetLeft + w / 2 - x, b = el.offsetTop + h / 2 - y;
+      const along = dx * a + dy * b, across = Math.abs(dx ? b : a);
+      const span = (dx ? h : w) / 2 + 8;
+      if (along < 8 || across > span) continue;
+      // Liczy się odchylenie względem rozmiaru celu. Dużego tuzina nie przeskakujemy
+      // tylko dlatego, że jego środek jest daleko od środka mniejszego pola.
+      const score = along + 12 * across / span;
+      if (score < distance) { best = el; distance = score; }
+    }
+    return best;
+  }
+
+  function wireBoard(board, place, remove) {
+    buildHotspots(board);
+    const ro = new ResizeObserver(() => buildHotspots(board));
+    ro.observe(board);
+    onLeave(() => ro.disconnect());
+    board.setAttribute('role', 'toolbar');
+    board.setAttribute('aria-label', 'Stół ruletki');
+    board.setAttribute('aria-describedby', 'board-keys');
+    let current = $('.zero', board);
+    current.tabIndex = 0;
+    for (const el of board.children) labelBet(el);
+
+    const highlight = (el) => {
+      $$('.rc.hl', board).forEach((c) => c.classList.remove('hl'));
+      if (!el?.matches('.hs, .rc.outside')) return;
+      $$('.rc:not(.outside)', board).forEach((c) => {
+        if (covers(el.dataset.k, +c.dataset.k.split(':')[1])) c.classList.add('hl');
+      });
+    };
+    board.addEventListener('focusin', (e) => {
+      current.tabIndex = -1;
+      current = e.target;
+      current.tabIndex = 0;
+      if (current.matches(':focus-visible')) {
+        highlight(current);
+        current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+    board.addEventListener('focusout', () => highlight(null));
+    board.addEventListener('mouseover', (e) => highlight(e.target.closest('[data-k]')));
+    board.addEventListener('mouseleave', () => highlight(current.matches(':focus-visible') ? current : null));
+
+    // Enter i spacja uruchamiają zwykłe kliknięcie przycisku. Przytrzymanie nie dokłada kolejnych żetonów.
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    board.addEventListener('keydown', (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing || !e.target.matches('button[data-k]')) return;
+      const dir = arrows[e.key];
+      if (dir) {
+        e.preventDefault();
+        nextField(board, e.target, ...dir)?.focus({ preventScroll: true });
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        if (!e.repeat) remove(e.target.dataset.k, true);
+      } else if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+    });
+    longPress(board);
+    board.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-k]');
+      if (el) place(el.dataset.k);
+    });
+    board.addEventListener('contextmenu', (e) => {
+      const el = e.target.closest('[data-k]');
+      if (!el) return;
+      e.preventDefault();
+      remove(el.dataset.k, false);
+    });
   }
 
   // ───────────────────────── PRESETY RULETKI ─────────────────────────
@@ -773,7 +888,7 @@ const Games = (() => {
         <div class="game-side">
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
             <button class="btn btn-sm" id="r-undo">Cofnij</button>
-            <button class="btn btn-sm" id="r-double">2×</button>
+            <button class="btn btn-sm" id="r-double" aria-label="2× moje zakłady" title="Podwój moje zakłady">2×</button>
             <button class="btn btn-sm" id="r-clear">Wyczyść</button>
           </div>
           <div id="r-presets"></div>
@@ -797,11 +912,11 @@ const Games = (() => {
             </div>
           </div>
           <div class="board-scroll"><div class="board" id="board">${boardHtml()}</div></div>
-          <p class="board-hint dim"><span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span></p>
+          ${boardHint}
         </div>
         <!-- przyklejony pasek: wartość żetonu, łączna stawka i „Zakręć” zawsze pod ręką (komputer i telefon) -->
         <div class="r-dock">
-          <div class="r-dock-chips" id="chips" role="group" aria-label="Wartość żetonu">${CHIPS.map((c) => `<button class="chip-btn" data-v="${c.v}" style="--chip-c:${c.c}" aria-label="Żeton ${shortAmt(c.v)} ŻK">${shortAmt(c.v)}</button>`).join('')}</div>
+          <div class="r-dock-chips" id="chips" role="group" aria-label="Wartość żetonu">${CHIPS.map((c) => `<button class="chip-btn" data-v="${c.v}" style="--chip-c:${c.c}" aria-label="Żeton ${fmt(c.v)} ŻK">${shortAmt(c.v)}</button>`).join('')}</div>
           <div class="r-dock-total"><span class="muted">Łączna stawka</span><span id="r-total">${amt(0)}</span></div>
           <button class="btn btn-green btn-lg" id="r-spin">${I.roulette}Zakręć</button>
         </div>
@@ -841,16 +956,12 @@ const Games = (() => {
       $$('[data-k]', board).forEach((el) => {
         $('.chip-on', el)?.remove();
         const v = bets.get(el.dataset.k);
+        labelBet(el, v);
         if (v) el.insertAdjacentHTML('beforeend', `<span class="chip-on" style="--chip-c:${chipColor(v)}">${shortAmt(v)}</span>`);
       });
       $('#r-total').innerHTML = amt(total());
     };
     const clearWin = () => $$('.rc.win', board).forEach((c) => c.classList.remove('win'));
-
-    buildHotspots(board);
-    const ro = new ResizeObserver(() => { buildHotspots(board); drawBets(); });
-    ro.observe(board);
-    onLeave(() => ro.disconnect());
 
     /** Ile żetonów (w setnych ŻK) można jeszcze dołożyć na stół: limit gry i saldo gracza. */
     const room = () => {
@@ -860,62 +971,43 @@ const Games = (() => {
     };
     const tooMuch = () => toast(state.user && state.user.balance < Math.round(limitsFor('roulette').maxBet * 100)
       ? 'Nie masz więcej żetonów do postawienia' : `Maksymalna łączna stawka w ruletce to ${fmt(limitsFor('roulette').maxBet * 100)} ŻK`, 'err');
-    const place = (key, amount) => {
-      if (spinning) return;
-      if (amount > 0) Sound.play('chip');
-      if (amount > 0 && amount > room()) {
-        if (room() <= 0) return tooMuch();
-        amount = room();                 // dołóż tyle, ile jeszcze można
+    // Jeden wpis to zmiany wszystkich pól w jednym ruchu, w setnych ŻK.
+    // Zdjęcie i wyczyszczenie też można cofnąć.
+    function move(changes, undo = false) {
+      if (!changes?.size) return;
+      if (!undo) historyStack.push(changes);
+      for (const [k, delta] of changes) {
+        const value = (bets.get(k) || 0) + (undo ? -delta : delta);
+        if (value) bets.set(k, value); else bets.delete(k);
       }
       clearWin();
-      bets.set(key, (bets.get(key) || 0) + amount);
-      if (bets.get(key) <= 0) bets.delete(key);
-      historyStack.push([key, amount]);
       drawBets();
-    };
-
-    board.addEventListener('click', (e) => {
-      const el = e.target.closest('[data-k]');
-      if (el) place(el.dataset.k, chip);
-    });
-    longPress(board);
-    // prawy przycisk (albo przytrzymanie palcem): zdejmuje ostatni żeton położony na tym polu
-    board.addEventListener('contextmenu', (e) => {
-      const el = e.target.closest('[data-k]');
-      if (!el) return;
-      e.preventDefault();
+    }
+    function place(k) {
       if (spinning) return;
-      const k = el.dataset.k, cur = bets.get(k);
-      if (!cur) return;
-      let i = historyStack.length - 1;
-      while (i >= 0 && !(historyStack[i][0] === k && historyStack[i][1] > 0)) i--;
-      const a = Math.min(i >= 0 ? historyStack[i][1] : chip, cur);
-      if (i >= 0) historyStack.splice(i, 1);
-      if (cur - a > 0) bets.set(k, cur - a); else bets.delete(k);
-      clearWin();
+      const amount = Math.min(chip, room());
+      if (amount <= 0) return tooMuch();
+      move(new Map([[k, amount]]));
       Sound.play('chip');
-      drawBets();
-    });
-    const clearHl = () => $$('.rc.hl', board).forEach((c) => c.classList.remove('hl'));
-    board.addEventListener('mouseover', (e) => {
-      clearHl();
-      const el = e.target.closest('.hs, .rc.outside');
-      if (!el) return;
-      $$('.rc:not(.outside)', board).forEach((c) => {
-        if (covers(el.dataset.k, +c.dataset.k.split(':')[1])) c.classList.add('hl');
-      });
-    });
-    board.addEventListener('mouseleave', clearHl);
+    }
+    function remove(k, whole) {
+      if (spinning || !bets.has(k)) return;
+      let amount = bets.get(k);
+      if (!whole) {
+        // Prawy przycisk i przytrzymanie zdejmują ostatni pozostały żeton z tego pola.
+        let removed = 0;
+        for (let i = historyStack.length - 1; i >= 0; i--) {
+          const delta = historyStack[i].get(k) || 0;
+          if (delta > removed) { amount = delta - removed; break; }
+          removed -= delta;
+        }
+      }
+      move(new Map([[k, -amount]]));
+      Sound.play('chip');
+    }
+    wireBoard(board, place, remove);
 
-    $('#r-undo').onclick = () => {
-      if (spinning) return;
-      const last = historyStack.pop();
-      if (!last) return;
-      const [k, a] = last;
-      const v = (bets.get(k) || 0) - a;
-      if (v > 0) bets.set(k, v); else bets.delete(k);
-      drawBets();
-    };
+    $('#r-undo').onclick = () => { if (!spinning) move(historyStack.pop(), true); };
     presetPanel($('#r-presets'), {
       chip: () => chip,
       getBets: () => new Map(bets),
@@ -923,19 +1015,18 @@ const Games = (() => {
         if (spinning) return;
         const sum = [...map.values()].reduce((a, v) => a + v, 0);
         if (sum > room()) return tooMuch();
-        clearWin();
-        for (const [k, v] of map) { bets.set(k, (bets.get(k) || 0) + v); historyStack.push([k, v]); }
+        move(map);
         Sound.play('chip');
-        drawBets();
         toast(`Postawiono: ${name} (${fmt(sum)} ŻK)`, 'ok');
       },
     });
-    $('#r-clear').onclick = () => { if (!spinning) { bets.clear(); historyStack.length = 0; clearWin(); drawBets(); } };
+    $('#r-clear').onclick = () => {
+      if (!spinning) move(new Map([...bets].map(([k, v]) => [k, -v])));
+    };
     $('#r-double').onclick = () => {
       if (spinning || !bets.size) return;
       if (total() > room()) return tooMuch();   // podwojenie przekroczyłoby saldo lub limit
-      for (const [k, v] of bets) { bets.set(k, v * 2); historyStack.push([k, v]); }
-      drawBets();
+      move(new Map(bets));
     };
 
 
@@ -2220,7 +2311,7 @@ const Games = (() => {
   return { PLINKO_RISKS, presetPanel, ROULETTE_PRESETS, plinkoLabel, longPress,
     symbolHtml, rouletteDetails, TOWER_DIFFS,
     // wspólne elementy dla gier wieloosobowych (live.js)
-    stake, createWheel, WHEEL, boardHtml, buildHotspots, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,
+    stake, createWheel, WHEEL, boardHtml, boardHint, wireBoard, labelBet, covers, CHIPS, INSIDE, chipColor, shortAmt, cardHtml, RESULT_TXT,
     rouletteBreakdown, bdRow,
     betField, wireBet, gameFooter, limitsFor, resultPop, clearPop, pushRecent, store,
   };

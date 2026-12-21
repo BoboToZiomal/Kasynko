@@ -36,7 +36,7 @@ Stan na: 2026-12-21, gałąź `Agenci`. Zgoda na start: 2026-12-18. Zadania zamk
 - **Kto:** Grafik 3D, potem Tester
 - **Pliki:** `docs/js/roulette3d/roulette.js`, `docs/js/games.js` (`createWheelThree`), `docs/js/live.js` (`liveWheel`); wzór: `docs/js/fx/games/crash.js`, `plinko.js`
 - **Gotowe, gdy:** po wymuszonej utracie grafiki, także w trakcie obrotu, gracz widzi wynik i poprawne koło (3D albo starsze), a 20 wejść i wyjść nie daje ostrzeżeń o zbyt wielu kontekstach.
-- **Status:** do zrobienia
+- **Status:** w toku (Grafik 3D)
 
 ## 4. Dźwięk na iPhonie
 
@@ -53,8 +53,9 @@ Stan na: 2026-12-21, gałąź `Agenci`. Zgoda na start: 2026-12-18. Zadania zamk
 - **Cel:** stół da się obsłużyć bez myszy, a "Cofnij" cofa cały ostatni ruch.
 - **Kto:** najpierw Grafik 3D (logika), potem Pomocnik (opisy pól, widoczne zaznaczenie), na końcu Tester
 - **Pliki:** `docs/js/games.js` (wiersze 600-685 i 903-932), `docs/js/live.js` (wiersze 724-766), `docs/css/style.css`
+- **Stan (2026-12-22):** "Cofnij" w Live zwraca cały ostatni ruch jednym zwrotem z serwera. Zmiana jest w `supabase/schema.sql` i `supabase/migrations/2026-12_ruletka_live_cofnij.sql`, wgrana dwa razy tylko do bazy testowej, salda bez zmian. Prawdziwa baza po osobnej zgodzie, przed publikacją strony albo razem z nią. Bez tej migracji przycisk "Cofnij" w Live jest ukryty.
 - **Gotowe, gdy:** samą klawiaturą da się postawić zakład, zdjąć go i zakręcić, każde pole ma czytelny opis, a jedno "Cofnij" cofa całe "2×".
-- **Status:** w toku (Grafik 3D)
+- **Status:** zamknięte 2026-12-22, OK Testera w solo i w Live na bazie testowej. Zmiana `supabase/migrations/2026-12_ruletka_live_cofnij.sql` czeka na zgodę właściciela na wgranie do prawdziwej bazy, bez niej "Cofnij" w Live jest ukryte. Niesprawdzone: zwrot żetonów specjalnych, prawdziwy telefon, Safari, czytnik ekranu na głos
 
 ## Czego nie sprawdzono
 
@@ -87,8 +88,8 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 | 11 | Nr 13: krótsze nazwy i porządki w tekstach | Pomocnik | średnia | pliki | zamknięte, OK Testera (nazwy w bazie zostają stare, decyzja właściciela) |
 | 12 | Nr 17: darmowe koło | Grafik 3D, Pomocnik | średnia | decyzja | zamknięte, OK Testera (prawdziwa baza i publikacja czekają na zgodę właściciela) |
 | 13 | Nr 4: dźwięk na iPhonie | Grafik 3D, właściciel sprawdza | średnia | przypuszczenie z kodu | OK Testera na komputerze, czeka na próbę właściciela na iPhonie |
-| 14 | Nr 5: stół ruletki bez myszy | Grafik 3D, Pomocnik | średnia | przeglądarka i kod | w toku (Grafik 3D) |
-| 15 | Nr 3: utrata grafiki i pamięć | Grafik 3D | średnia | próba w przeglądarce | do zrobienia |
+| 14 | Nr 5: stół ruletki bez myszy | Grafik 3D | średnia | przeglądarka i kod | zamknięte, OK Testera (prawdziwa baza i publikacja czekają na zgodę właściciela) |
+| 15 | Nr 3: utrata grafiki i pamięć | Grafik 3D | średnia | próba w przeglądarce | w toku (Grafik 3D) |
 | 16 | Nr 12: ograniczenie ruchu | Grafik 3D | średnia | przeglądarka | do zrobienia |
 | 17 | Nr 18: Ustawka 3D jako nowa, osobna gra | Grafik 3D | średnia | decyzja | do zrobienia |
 | 18 | Nr 19: gry wczytywane jako podstrony | Grafik 3D | średnia | decyzja | do zrobienia |

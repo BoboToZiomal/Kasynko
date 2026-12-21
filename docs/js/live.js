@@ -554,11 +554,12 @@ function liveConnection(view, statePath, apply, options = {}) {
         <div class="game-side">
           <div class="live-status" id="lr-status"><div class="ls-text">Łączenie…</div><div class="ls-bar"><i id="lr-bar"></i></div></div>
           <div class="field" style="margin:0"><label>Wartość żetonu</label>
-            <div class="chips" id="chips">${G.CHIPS.map((c) => `<button class="chip-btn" data-v="${c.v}" style="--chip-c:${c.c}">${G.shortAmt(c.v)}</button>`).join('')}</div>
+            <div class="chips" id="chips" role="group" aria-label="Wartość żetonu">${G.CHIPS.map((c) => `<button class="chip-btn" data-v="${c.v}" style="--chip-c:${c.c}" aria-label="Żeton ${fmt(c.v)} ŻK">${G.shortAmt(c.v)}</button>`).join('')}</div>
           </div>
           <div class="stat-pill"><span class="muted">Moje zakłady w rundzie</span><span id="lr-mine">${amt(0)}</span></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-            <button class="btn btn-sm" id="lr-double">2× moje zakłady</button>
+          <div class="lr-actions">
+            <button class="btn btn-sm" id="lr-undo" data-dock-action="undo" title="Cofnij ostatnie dołożenie żetonów" hidden>Cofnij</button>
+            <button class="btn btn-sm" id="lr-double" aria-label="2× moje zakłady" title="Podwój moje zakłady">2×</button>
             <button class="btn btn-sm" id="lr-clear">Wycofaj moje</button>
           </div>
           <div id="lr-presets"></div>
@@ -586,7 +587,7 @@ function liveConnection(view, statePath, apply, options = {}) {
                 <div class="ls-bar"><i id="lr-mbar"></i></div>
                 <div class="lr-mchips">${G.CHIPS.map((c) => `<button class="chip-btn" data-v="${c.v}" style="--chip-c:${c.c}">${G.shortAmt(c.v)}</button>`).join('')}</div>
               </div>
-              <p class="board-hint dim"><span class="hint-mouse">Lewy przycisk – postaw żeton · <b>prawy przycisk – zdejmij ostatni żeton z pola</b></span><span class="hint-touch">Stuknij – postaw żeton · <b>przytrzymaj palec – zdejmij ostatni żeton z pola</b></span></p>
+              ${G.boardHint}
               <div class="chip-legend"><span><i class="lg mine"></i>Twoje żetony</span><span><i class="lg other"></i>Żetony innych graczy</span></div>
             </div>
           </div>
@@ -604,17 +605,24 @@ function liveConnection(view, statePath, apply, options = {}) {
     const board = $('#board'), stage = $('#lr-stage');
     let restSet = false;
     let st = null, preparedRound = null, spunRound = null, poppedRound = null, backRound = null, histKey = '';
-    const pending = new Map();
+    const pending = [];                   // ruchy jeszcze niewysłane, każdy ma własny zestaw pól
+    const undoBtn = $('#lr-undo');
+    let inFlight = [];                    // wysłane, czekają na potwierdzenie
     const chipStack = new Map();          // pole → kolejne żetony położone w tej rundzie (do zdejmowania prawym przyciskiem)
-    let sendTimer = 0, sending = false, removing = false;
+    let sendTimer = 0, sending = null, removing = false;
 
     let chip = G.stake.chip('live_roulette');     // wspólna ostatnia stawka
-    const drawChipBtns = () => $$('.chip-btn[data-v]', view).forEach((b) => b.classList.toggle('active', +b.dataset.v === chip));
+    const drawChipBtns = () => $$('.chip-btn[data-v]', view).forEach((b) => {
+      const active = +b.dataset.v === chip;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', active);
+    });
     $$('.chip-btn[data-v]', view).forEach((b) => (b.onclick = () => { chip = +b.dataset.v; G.stake.set(chip / 100); drawChipBtns(); }));
     drawChipBtns();
 
     const mineConfirmed = () => (st?.bets || []).filter((b) => b.mine).reduce((a, b) => a + b.amount, 0);
-    const pendingSum = () => [...pending.values()].reduce((a, b) => a + b, 0);
+    const unconfirmed = () => inFlight.concat(pending.flatMap((move) => move.chips));
+    const pendingSum = () => unconfirmed().reduce((a, [, v]) => a + v, 0);
     const bettingLeft = () => (st && st.phase === 'betting' ? st.roundStart + st.betMs - srvNow() : 0);
 
     function drawBoard() {
@@ -625,13 +633,14 @@ function liveConnection(view, statePath, apply, options = {}) {
         if (b.mine) a.mine += b.amount; else { a.others += b.amount; a.names.push(`${b.username}: ${fmt(b.amount)}`); }
         agg.set(k, a);
       }
-      for (const [k, v] of pending) {
+      for (const [k, v] of unconfirmed()) {
         const a = agg.get(k) || { mine: 0, others: 0, names: [] };
         a.pend = (a.pend || 0) + v;
         agg.set(k, a);
       }
       $$('[data-k]', board).forEach((el) => {
         const a = agg.get(el.dataset.k);
+        G.labelBet(el, a?.mine, a?.pend, a?.others);
         let html = '';
         if (a) {
           if (a.others) html += `<span class="chip-on other ${a.mine || a.pend ? 'under' : ''}" title="${esc(a.names.join('\n'))}">${G.shortAmt(a.others)}</span>`;
@@ -650,6 +659,10 @@ function liveConnection(view, statePath, apply, options = {}) {
       });
       const m = mineConfirmed() + pendingSum();
       $('#lr-mine').innerHTML = amt(m);
+      // Starsza wersja serwera nie zna cofania. Nie rozbijamy ruchu na osobne zwroty.
+      undoBtn.hidden = !st || !('lastMove' in st);
+      undoBtn.disabled = link.paused || removing || st?.phase !== 'betting' ||
+        !(pending.length || inFlight.length || st?.lastMove);
       $('#lr-double').dataset.cost = 'Suma: ' + fmt(m) + ' ŻK';
       $('#lr-mmine').innerHTML = m ? `Moje: ${amt(m)}` : '';
     }
@@ -755,7 +768,10 @@ function liveConnection(view, statePath, apply, options = {}) {
     function apply(r, resumed) {
       const prevRound = st?.roundId;
       if (resumed && prevRound !== r.roundId) { crowdRound = prevRound; ballDown = null; }
-      if (prevRound !== r.roundId) { clearTimeout(sendTimer); pending.clear(); }
+      if (prevRound !== r.roundId || r.phase !== 'betting') { clearTimeout(sendTimer); sendTimer = 0; pending.length = 0; }
+      // Inna karta mogła zmienić stół. Kolejności jej żetonów nie znamy.
+      if (!sending && !removing && r.lastMove !== st?.lastMove) chipStack.clear();
+      inFlight = []; // podczas wysyłania odczyty są wstrzymane, odpowiedź zawiera już te zakłady
       st = r;
       (setFair ||= liveExtras(view, 'live_roulette'))(r.fair);
       syncUser(r.user);
@@ -785,133 +801,195 @@ function liveConnection(view, statePath, apply, options = {}) {
         $('#lr-clear').disabled = $('#lr-double').disabled = paused;
         if (paused) {
           clearTimeout(sendTimer);
-          pending.clear();
+          sendTimer = 0;
+          pending.length = 0;
+          inFlight = [];
           drawBoard();
         }
       },
     });
     const { now: srvNow, load } = link;
     link.poll(1000, () => sending || removing);
-    onLeave(() => { clearTimeout(sendTimer); pending.clear(); });
-    G.buildHotspots(board);
-    const ro = new ResizeObserver(() => {
-      G.buildHotspots(board);                                   // strefy narysowane od nowa – żetony też
-      $$('[data-k]', board).forEach((el) => { el.dataset.chips = ''; });
-      if (st) drawBoard();
-    });
-    ro.observe(board);
-    onLeave(() => ro.disconnect());
+    onLeave(() => { clearTimeout(sendTimer); pending.length = 0; });
+    G.wireBoard(board, place, (k, whole) => withdraw(whole ? 'field' : 'chip', k));
 
-    async function flush(preset) {
+    function myBets() {
+      const mine = new Map();
+      for (const b of st?.bets || []) {
+        if (b.mine) mine.set(betKey(b), (mine.get(betKey(b)) || 0) + b.amount);
+      }
+      for (const [k, v] of unconfirmed()) mine.set(k, (mine.get(k) || 0) + v);
+      return mine;
+    }
+
+    // Jedno wysłanie to jeden ruch. „2×” nigdy nie łączy się z żetonami, które
+    // były na stole wcześniej, nawet gdy gracz podwoi stawkę przed ich wysłaniem.
+    async function flush() {
+      clearTimeout(sendTimer);
       sendTimer = 0;
-      if (!alive || link.paused || !pending.size || sending) return;
-      const bets = [...pending].map(([k, v]) => keyToBet(k, v));
-      pending.clear();
-      sending = true;
+      if (!alive || link.paused || !pending.length || sending || removing) return;
+      if (bettingLeft() < 300) {
+        pending.length = 0;
+        drawBoard();
+        return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
+      }
+      const { chips, message } = pending.shift();
+      // Jeżeli minimum stołu przewyższa żeton, pierwsze drobne wpłaty
+      // muszą razem spełnić limit, tak jak przed dodaniem cofania.
+      const min = Math.round(G.limitsFor('live_roulette').minBet * 100);
+      let total = mineConfirmed() + chips.reduce((sum, [, v]) => sum + v, 0);
+      while (total < min && pending.length) {
+        const next = pending.shift();
+        chips.push(...next.chips);
+        total += next.chips.reduce((sum, [, v]) => sum + v, 0);
+      }
+      inFlight = chips;
+      const round = st.roundId;
+      const bets = chips.map(([k, v]) => keyToBet(k, v));
+      bets[0].roundId = round;
       try {
-        await load('/live/roulette/bet', { bets });
-        if (preset) toast(preset, 'ok');
-      } catch (e) { if (alive) { toast(e.message, 'err'); drawBoard(); } }
-      finally { sending = false; if (pending.size) flush(); }
+        sending = load('/live/roulette/bet', { bets });
+        await sending;
+        if (!alive || st.roundId !== round) return;
+        for (const [k, v] of chips) {
+          if (!chipStack.has(k)) chipStack.set(k, []);
+          chipStack.get(k).push(v);
+        }
+        if (message) toast(message, 'ok');
+      } catch (e) {
+        // Kolejne ruchy (zwłaszcza „2×”) mogły zależeć od odrzuconej stawki.
+        inFlight = [];
+        const skipped = pending.length;
+        pending.length = 0;
+        if (alive) {
+          toast(e.message + (skipped ? ' Nie wysłano kolejnych zakładów.' : ''), 'err');
+          drawBoard();
+        }
+      } finally {
+        sending = null;
+        if (pending.length) flush();
+      }
     }
 
     function room() {
       const { maxBet } = G.limitsFor('live_roulette');
-      const byLimit = Math.round(maxBet * 100) - mineConfirmed() - pendingSum();
-      const byBalance = (state.user?.balance ?? 0) - pendingSum();
-      return Math.min(byLimit, byBalance);
+      const byLimit = Math.round(maxBet * 100) - mineConfirmed();
+      const available = (state.user?.balance ?? 0) + (state.user?.tokens?.live_roulette ?? 0);
+      return Math.min(byLimit, available) - pendingSum();
     }
 
-    board.addEventListener('click', (e) => {
-      const el = e.target.closest('[data-k]');
-      if (!el || !st || link.paused) return;
-      if (!requireLogin()) return;
+    function place(k) {
+      if (!st || link.paused || !requireLogin()) return;
+      if (removing) return toast('Poczekaj na potwierdzenie wycofania', 'err');
       if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
-      let a = chip;
       const r = room();
       if (r <= 0) return toast('Nie masz więcej żetonów albo osiągnięto limit stawki w rundzie', 'err');
-      a = Math.min(a, r);
-      pending.set(el.dataset.k, (pending.get(el.dataset.k) || 0) + a);
-      if (!chipStack.has(el.dataset.k)) chipStack.set(el.dataset.k, []);
-      chipStack.get(el.dataset.k).push(a);
+      pending.push({ chips: [[k, Math.min(chip, r)]] });
       Sound.play('chip');
       drawBoard();
       clearTimeout(sendTimer);
       sendTimer = setTimeout(flush, 350);
-    });
-    // prawy przycisk albo przytrzymanie palcem: zdejmuje ostatni żeton z pola (niewysłany – od razu, wysłany – przez serwer)
-    G.longPress(board);
-    board.addEventListener('contextmenu', async (e) => {
-      const el = e.target.closest('[data-k]');
-      if (!el) return;
-      e.preventDefault();
-      if (link.paused || !st || removing || !requireLogin()) return;
-      if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – nie można zdjąć żetonu', 'err');
-      const k = el.dataset.k, stack = chipStack.get(k) || [];
-      const p = pending.get(k) || 0;
-      if (p > 0) {
-        const a = Math.min(stack.length ? stack.pop() : chip, p);
-        if (p - a > 0) pending.set(k, p - a); else pending.delete(k);
-        Sound.play('chip');
+    }
+
+    // Najpierw anulujemy odpowiednie żetony lokalne, potem czekamy na wysłany
+    // ruch. Saldo i potwierdzony stół zmienia wyłącznie odpowiedź serwera.
+    async function withdraw(kind, k) {
+      if (link.paused || !st || !requireLogin()) return;
+      if (removing) return toast('Poczekaj na potwierdzenie wycofania', 'err');
+      if (st.phase !== 'betting' || bettingLeft() <= 0) {
+        return toast('Zakłady zamknięte – nie można zdjąć żetonu', 'err');
+      }
+      if (kind === 'undo' && pending.length) {
+        pending.pop();
         drawBoard();
+        Sound.play('chip');
         return;
       }
-      const mineOn = (st.bets || []).filter((b) => b.mine && betKey(b) === k).reduce((s, b) => s + b.amount, 0);
-      if (!mineOn) return;
-      const a = Math.min(stack.length ? stack.pop() : chip, mineOn);
+      if (kind === 'all') pending.length = 0;
+      if (kind === 'field' || kind === 'chip') {
+        for (let i = pending.length - 1; i >= 0; i--) {
+          const move = pending[i], index = move.chips.findIndex(([key]) => key === k);
+          if (index < 0) continue;
+          move.chips.splice(index, 1);
+          move.message = null;
+          if (!move.chips.length) pending.splice(i, 1);
+          if (kind === 'chip') { drawBoard(); Sound.play('chip'); return; }
+        }
+      }
+      const round = st.roundId;
       removing = true;
-      try { await load('/live/roulette/remove', { bet: keyToBet(k, a) }); Sound.play('chip'); }
-      catch (err) { toast(err.message, 'err'); stack.push(a); }
-      finally { removing = false; }
-    });
-    const clearHl = () => $$('.rc.hl', board).forEach((c) => c.classList.remove('hl'));
-    board.addEventListener('mouseover', (e) => {
-      clearHl();
-      const el = e.target.closest('.hs, .rc.outside');
-      if (!el) return;
-      $$('.rc:not(.outside)', board).forEach((c) => { if (G.covers(el.dataset.k, +c.dataset.k.split(':')[1])) c.classList.add('hl'); });
-    });
-    board.addEventListener('mouseleave', clearHl);
+      drawBoard();
+      try {
+        if (sending) {
+          try { await sending; }
+          catch { return; } // nie cofaj wcześniejszego ruchu po odmowie przyjęcia tego ostatniego
+          if (!alive || link.paused || st.roundId !== round) return;
+          if (bettingLeft() <= 0) return toast('Zakłady są już zamknięte – nie można ich wycofać', 'err');
+        }
+        if (kind === 'undo') {
+          if (!st.lastMove) return;
+          const before = myBets();
+          await load('/live/roulette/remove', { bet: { undoMove: st.lastMove, roundId: round } });
+          if (!alive || st.roundId !== round) return;
+          const after = myBets();
+          for (const [key, amount] of before) {
+            if (amount > (after.get(key) || 0)) chipStack.get(key)?.pop();
+          }
+          Sound.play('chip');
+          return;
+        }
+        if (kind === 'all') {
+          if (!mineConfirmed()) return;
+          await load('/live/roulette/clear', {});
+          chipStack.clear();
+          if (alive) toast('Wycofano Twoje zakłady', 'ok');
+          return;
+        }
+        const mineOn = st.bets.filter((b) => b.mine && betKey(b) === k).reduce((s, b) => s + b.amount, 0);
+        if (!mineOn) return;
+        const stack = chipStack.get(k);
+        const a = kind === 'field' ? mineOn : Math.min(stack?.length ? stack[stack.length - 1] : chip, mineOn);
+        await load('/live/roulette/remove', { bet: { ...keyToBet(k, a), roundId: round } });
+        if (a === mineOn) chipStack.delete(k); else stack?.pop();
+        if (alive) Sound.play('chip');
+      } catch (err) {
+        if (alive) toast(err.message, 'err');
+      } finally {
+        removing = false;
+        if (alive) {
+          drawBoard();
+          if (pending.length && !sendTimer) flush();
+        }
+      }
+    }
 
-    $('#lr-clear').onclick = async () => {
-      if (link.paused || !requireLogin() || !st) return;
-      pending.clear();
-      if (!mineConfirmed()) { drawBoard(); return; }
-      try { await load('/live/roulette/clear', {}); toast('Wycofano Twoje zakłady', 'ok'); } catch (e) { toast(e.message, 'err'); }
-    };
+    undoBtn.onclick = () => withdraw('undo');
+    $('#lr-clear').onclick = () => withdraw('all');
     G.presetPanel($('#lr-presets'), {
       chip: () => chip,
-      getBets() {
-        const mine = new Map();
-        for (const b of (st?.bets || []).filter((x) => x.mine)) mine.set(betKey(b), (mine.get(betKey(b)) || 0) + b.amount);
-        for (const [k, v] of pending) mine.set(k, (mine.get(k) || 0) + v);
-        return mine;
-      },
+      getBets: myBets,
       apply(map, name) {
         if (link.paused || !requireLogin() || !st) return;
+        if (removing) return toast('Poczekaj na potwierdzenie wycofania', 'err');
         if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
         const sum = [...map.values()].reduce((a, v) => a + v, 0);
         if (sum > room()) return toast('Ten preset przekroczyłby Twoje saldo albo limit stawki w rundzie', 'err');
-        for (const [k, v] of map) {
-          pending.set(k, (pending.get(k) || 0) + v);
-          if (!chipStack.has(k)) chipStack.set(k, []);
-          chipStack.get(k).push(v);
-        }
+        pending.push({ chips: [...map], message: `Postawiono: ${name} (${fmt(sum)} ŻK)` });
         Sound.play('chip');
         drawBoard();
-        flush(`Postawiono: ${name} (${fmt(sum)} ŻK)`);
+        flush();
       },
     });
     $('#lr-double').onclick = () => {
       if (link.paused || !requireLogin() || !st) return;
+      if (removing) return toast('Poczekaj na potwierdzenie wycofania', 'err');
       if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
-      const mine = new Map();
-      for (const b of st.bets.filter((x) => x.mine)) mine.set(betKey(b), (mine.get(betKey(b)) || 0) + b.amount);
-      for (const [k, v] of pending) mine.set(k, (mine.get(k) || 0) + v);
+      const mine = myBets();
       const total = [...mine.values()].reduce((a, b) => a + b, 0);
       if (!total) return toast('Najpierw postaw żetony na stole', 'err');
+      if (total < Math.round(G.limitsFor('live_roulette').minBet * 100)) return toast('Najpierw postaw minimalną stawkę w rundzie', 'err');
       if (total > room()) return toast('Podwojenie przekroczyłoby Twoje saldo albo limit stawki', 'err');
-      for (const [k, v] of mine) pending.set(k, (pending.get(k) || 0) + v);
+      pending.push({ chips: [...mine] });
       drawBoard();
       flush();
     };

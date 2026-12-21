@@ -458,6 +458,8 @@ create table if not exists kasyno.game_tokens (
   primary key (user_id, game)
 );
 alter table kasyno.lr_bets add column if not exists tok bigint not null default 0;
+-- Pola wysłane jednym ruchem (np. 2×) muszą wrócić razem, z właściwej puli żetonów.
+alter table kasyno.lr_bets add column if not exists move_id uuid;
 -- Trwający bonus automatu: darmowe spiny są wylosowane od razu, ale ujawniane i wypłacane po jednym (dk_slot_bonus_next),
 -- żeby wynik nie był widoczny (saldo, druga karta) zanim gracz go zobaczy.
 -- Uczciwość (provably fair): ziarno serwera gracza (jawny jest tylko jego hash), ziarno gracza i numer zakładu.
@@ -2961,6 +2963,9 @@ begin
                from kasyno.lr_rounds where round_id = cur.round_id - 1 and seed is not null and number is not null)),
     'betMs', 22000, 'spinMs', 8000, 'cycleMs', 35000,
     'number', n,
+    'lastMove', (select b.move_id from kasyno.lr_bets b
+                 where b.round_id = cur.round_id and b.user_id = uid and b.payout is null
+                 order by b.id desc limit 1),
     'bets', coalesce((select jsonb_agg(x) from (
         select kasyno.nick(uid, u.username) username, (b.user_id = uid) mine, b.type, b.value, b.numbers, sum(b.amount)::bigint amount
         from kasyno.lr_bets b join kasyno.users u on u.id = b.user_id
@@ -2979,10 +2984,12 @@ end $$;
 create or replace function public.dk_lr_bet(p_token text default null, p_bets jsonb default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare cur record; u kasyno.users; parsed jsonb; total bigint; existing bigint; lim record; used bigint;
+        move_key uuid := gen_random_uuid();
 begin
   perform kasyno.mp_lock();
   select * into cur from kasyno.lr_phase(kasyno.now_ms());
-  if cur.phase <> 'betting' or kasyno.now_ms() - cur.start_ms > 21700 then
+  if cur.phase <> 'betting' or kasyno.ms(clock_timestamp()) - cur.start_ms > 21700
+     or coalesce(p_bets->0->>'roundId', cur.round_id::text) <> cur.round_id::text then
     perform kasyno.fail('Zakłady na tę rundę są już zamknięte – poczekaj na następną');
   end if;
   u := kasyno.auth(p_token);
@@ -2997,10 +3004,10 @@ begin
     perform kasyno.fail('Minimalna łączna stawka w rundzie to ' || replace(trim_scale(lim.min_bet)::text, '.', ',') || ' ŻK');
   end if;
   used := kasyno.take_bet(u.id, total, 'live_roulette');
-  insert into kasyno.lr_bets(round_id, user_id, type, value, numbers, amount)
+  insert into kasyno.lr_bets(round_id, user_id, type, value, numbers, amount, move_id)
   select cur.round_id, u.id, x->>'type', (x->>'value')::int,
          case when jsonb_typeof(x->'numbers') = 'array' then array(select y::int from jsonb_array_elements_text(x->'numbers') y) end,
-         (x->>'amount')::bigint
+         (x->>'amount')::bigint, move_key
   from jsonb_array_elements(parsed->'bets') x;
   if used > 0 then
     update kasyno.lr_bets set tok = tok + used
@@ -3029,12 +3036,39 @@ end $$;
 create or replace function public.dk_lr_remove(p_token text default null, p_bet jsonb default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare cur record; u kasyno.users; b jsonb; want bigint; have bigint; left_ bigint; rest bigint; tk bigint; tkleft bigint;
-        r record; take bigint; lim record;
+        r record; take bigint; lim record; last_move uuid;
 begin
   perform kasyno.mp_lock();
   select * into cur from kasyno.lr_phase(kasyno.now_ms());
-  if cur.phase <> 'betting' then perform kasyno.fail('Zakłady są już zamknięte – nie można zdjąć żetonu'); end if;
   u := kasyno.auth(p_token);
+  if cur.phase <> 'betting' or kasyno.ms(clock_timestamp()) - cur.start_ms >= 22000
+     or coalesce(p_bet->>'roundId', cur.round_id::text) <> cur.round_id::text then
+    perform kasyno.fail('Zakłady są już zamknięte – nie można zdjąć żetonu');
+  end if;
+  -- Cofnij: klient wskazuje widoczny ruch. Serwer ustala pola i obie kwoty zwrotu.
+  -- Ta sama prośba ponowiona po zwrocie nie może wycofać poprzedniego ruchu.
+  if p_bet ? 'undoMove' then
+    select l.move_id into last_move from kasyno.lr_bets l
+    where l.round_id = cur.round_id and l.user_id = u.id and l.payout is null
+    order by l.id desc limit 1;
+    if last_move is null or p_bet->>'undoMove' is distinct from last_move::text
+       or p_bet->>'roundId' is distinct from cur.round_id::text then
+      perform kasyno.fail('Zakłady się zmieniły. Sprawdź stół przed cofnięciem.');
+    end if;
+    with removed as (
+      delete from kasyno.lr_bets
+      where round_id = cur.round_id and user_id = u.id and payout is null and move_id = last_move
+      returning amount, tok
+    ) select sum(amount), sum(tok) into want, tk from removed;
+    select coalesce(sum(amount), 0) into rest from kasyno.lr_bets
+    where round_id = cur.round_id and user_id = u.id;
+    select * into lim from kasyno.game_limits('live_roulette');
+    if rest > 0 and rest < round(lim.min_bet * 100) then
+      perform kasyno.fail('Pozostałaby stawka poniżej minimum. Użyj „Wycofaj moje”, aby zdjąć wszystko.');
+    end if;
+    perform kasyno.refund(u.id, want, 'live_roulette', tk);
+    return public.dk_lr_state(p_token);
+  end if;
   b := kasyno.rl_parse(jsonb_build_array(p_bet))->'bets'->0;
   want := (b->>'amount')::bigint;
   select coalesce(sum(amount), 0) into have from kasyno.lr_bets
@@ -3050,7 +3084,10 @@ begin
   end if;
   -- żetony specjalne tej rundy: zbieramy je z wierszy (wrócą pierwsze), resztę odłożymy potem na najnowszy wiersz
   tkleft := coalesce((select sum(tok) from kasyno.lr_bets where round_id = cur.round_id and user_id = u.id), 0);
-  update kasyno.lr_bets set tok = 0 where round_id = cur.round_id and user_id = u.id and tok > 0;
+  -- Ręczne zdjęcie z pola zmienia podział żetonów specjalnych między ruchami.
+  -- Starszych ruchów już nie cofamy, nowe znów będą miały własne identyfikatory.
+  update kasyno.lr_bets set tok = 0, move_id = null
+  where round_id = cur.round_id and user_id = u.id and (tok > 0 or move_id is not null);
   tk := least(want, tkleft);
   -- zdejmujemy od najnowszych żetonów na tym polu
   left_ := want;

@@ -465,6 +465,15 @@ svg { display: block; }
   position: relative; border-radius: 6px; display: grid; place-items: center; font-weight: 800; cursor: pointer;
   background: var(--panel-2); transition: filter .12s, box-shadow .12s; font-size: 15px;
 }
+.board > button { padding: 0; appearance: none; scroll-margin: 90px 8px 104px; }
+[data-dock] .board > button { scroll-margin-block: 8px 16px; }
+.board > button:focus-visible { outline: none; }
+.board > button:focus-visible::after {
+  content: ''; position: absolute; inset: 1px; border-radius: 5px; z-index: 5; pointer-events: none;
+  outline: 3px solid #72faff; box-shadow: 0 0 0 5px #071416, inset 0 0 0 2px #071416;
+}
+.board > .hs:focus-visible { z-index: 5; }
+.board > .hs:focus-visible::after { inset: -6px; border-radius: 10px; }
 .rc:hover { filter: brightness(1.25); }
 .board > .rc { grid-area: var(--ha); }
 .rc.outside { background: var(--panel); border: 2px solid var(--panel-2); font-size: 13px; }
@@ -1326,7 +1335,9 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .chart-tip span { color: var(--muted); font-size: 12px; }
 .hidden.cross, .hidden.dot { display: none; }
 /* podpowiedź: mysz / dotyk */
-.board-hint .hint-touch { display: none; }
+.board-hint .hint-touch, .board-hint .hint-keys { display: none; }
+.board-scroll:has(.board :focus-visible) ~ .board-hint > span { display: none; }
+.board-scroll:has(.board :focus-visible) ~ .board-hint > .hint-keys { display: inline; color: var(--text); }
 @media (hover: none) { .board-hint { display: block; } .board-hint .hint-mouse { display: none; } .board-hint .hint-touch { display: inline; } }
 .board, .board * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 
@@ -2243,6 +2254,9 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 
 
 /* ───────── Ruletka Live: plansza → koło 3D ───────── */
+.lr-actions { display: flex; gap: 8px; }
+.lr-actions .btn { flex: 1 1 auto; padding-inline: 8px; }
+#lr-undo[hidden] { display: none; }
 .lr-top { display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; padding: 12px 16px 4px; }
 .lr-last { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .lr-top .last-nums { max-width: none; flex-wrap: nowrap; overflow: hidden; }
