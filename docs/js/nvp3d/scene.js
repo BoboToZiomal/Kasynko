@@ -1,23 +1,91 @@
-/* Drezdenko kontra Chybice – scena 3D: miasteczko nocą, Menelach (Drezdenko) z lewej, Binek (Chybice) z prawej.
+/* Drezdenko kontra Chybice – scena 3D: miasteczko nocą, Makulacha (Drezdenko) z lewej, Binek (Chybice) z prawej.
    Postacie ustawiane są w miejscu ich „okienek” w układzie strony (anchors), więc scena pasuje do każdego ekranu:
    na komputerze stoją po bokach bębnów, na telefonie w pasku nad bębnami.
    Jedna pętla (gsap.ticker), pauza gdy karta ukryta albo scena poza ekranem, automatyczna jakość wg FPS. */
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
-import { buildTown } from './town.js';
-import { proceduralFighter, gltfFighter, LOOKS } from './fighter.js?v=121';
+import { buildTown } from './town.js?v=154';
+import { proceduralFighter, gltfFighter, LOOKS } from './fighter.js?v=160';
 import { QualityGovernor, LEVELS } from './quality.js';
 import * as TX from './textures.js';
-import { createReels } from './reels.js?v=121';
-import { battleTL } from './battle.js?v=121';
+import { createReels } from './reels.js?v=160';
+import { battleTL } from './battle.js?v=160';
 import { createFx } from './fx.js';
 import { bigwinTL } from './bigwin.js';
-import { createUstawka } from './ustawka.js';
+import { createUstawka } from './ustawka.js?v=140';
 import { createBonus } from './bonus.js';
 
 const WHO = { drezdenko: 'D', chybice: 'C' };
 const FOV = 30, NEAR_Z = 0.38;          // wybrany zawodnik stoi o NEAR_Z bliżej kamery
-const DIM = 0.83;                       // jasność zawodnika, za którym nie stoisz
+const DIM = 0.94;                       // jasność zawodnika, za którym nie stoisz
+
+// Krótki ślad tylko wzdłuż poruszającego się ostrza lub rękawicy.
+// Próbki w przestrzeni sceny pozostają na miejscu podczas obrotu kamery.
+function combatEffects(scene, F, glow) {
+  const sources = ['D','C'].map(who=>{
+    const saw = who === 'D', fighter = F[who].fighter;
+    const part = fighter.object.getObjectByName(saw ? 'Piła' : 'Prawa rękawica');
+    const vertices = new THREE.BufferAttribute(new Float32Array(8*3),3);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position',vertices);
+    geometry.setIndex([0,1,2,2,1,3,2,3,4,4,3,5,4,5,6,6,5,7]);
+    const colors = new Float32Array(8*3);
+    for(let i=0;i<8;i++) colors.fill((1-Math.floor(i/2)/3)**2,i*3,i*3+3);
+    geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+    const trail = new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({
+      color:saw ? 0xffdb8b : 0xff643e,vertexColors:true,transparent:true,side:THREE.DoubleSide,
+      blending:THREE.AdditiveBlending,depthWrite:false,forceSinglePass:true,
+    }));
+    trail.frustumCulled = false;
+    trail.visible = false;
+    scene.add(trail);
+    return {who,part,saw,fighter,vertices,trail,samples:0};
+  });
+  const smoke = Array.from({length:7},()=>{
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({map:glow,color:0xbbc5d0,depthWrite:false,transparent:true}));
+    sprite.visible = false;
+    scene.add(sprite);
+    return {sprite,age:1};
+  });
+  const tip = new THREE.Vector3(), base = new THREE.Vector3(), prev = new THREE.Vector3();
+  let next = 0, cooldown = 0;
+  return dt=>{
+    for (const source of sources) {
+      const {who,part,saw,fighter,vertices,trail} = source;
+      if (fighter !== F[who].fighter || fighter.clip !== 'punch') {
+        trail.visible = false; source.samples = 0;
+        continue;
+      }
+      part.localToWorld(saw ? tip.set(0,-.01,.44) : tip.set(0,-.15,.048));
+      part.localToWorld(saw ? base.set(0,-.01,.26) : base.set(0,-.15,-.048));
+      const speed = tip.distanceTo(prev.fromBufferAttribute(vertices,1))/Math.max(.001,dt);
+      vertices.array.copyWithin(6,0,18);
+      vertices.setXYZ(0,base.x,base.y,base.z);
+      vertices.setXYZ(1,tip.x,tip.y,tip.z);
+      vertices.needsUpdate = true;
+      trail.visible = ++source.samples >= 4 && speed > .9 && dt < .055;
+      trail.material.opacity = Math.min(.34,(speed-.9)*.077);
+    }
+    cooldown -= dt;
+    const motor = sources[0];
+    if (motor.fighter === F.D.fighter && motor.fighter.engineSpeed > .24 && cooldown <= 0) {
+      const puff = smoke[next++ % smoke.length];
+      motor.part.localToWorld(puff.sprite.position.set(.069,.018,.1));
+      puff.age = 0;
+      cooldown = .098;
+    }
+    for (const puff of smoke) {
+      const {sprite,age} = puff;
+      puff.age += dt;
+      sprite.visible = age < .6;
+      if (!sprite.visible) continue;
+      sprite.position.y += dt*.24;
+      sprite.position.x -= dt*(.08+age*.13);
+      sprite.scale.setScalar(.046+age*.22);
+      sprite.material.opacity = .24*(1-age/.6);
+    }
+  };
+}
 
 /**
  * container – element, w którym leży płótno (arena gry); anchors() → { band, D, C, grid, center } w pikselach względem containera:
@@ -52,7 +120,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   moon.shadow.mapSize.set(1024, 1024); moon.shadow.bias = -0.0015; moon.shadow.normalBias = 0.02;
   const sc = moon.shadow.camera; sc.near = 1; sc.far = 20;
   scene.add(moon, moon.target);
-  const fill = new THREE.DirectionalLight('#ffe6d0', 0.9);      // miękkie światło od strony widza – czytelne twarze
+  const fill = new THREE.DirectionalLight('#fff0df', 1.24);      // miękkie światło od strony widza – czytelne twarze
   scene.add(fill, fill.target);
   const spot = new THREE.SpotLight('#ffe2b8', 14, 7, 0.42, 0.65, 1.2);
   scene.add(spot, spot.target);
@@ -74,7 +142,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   const F = {};
   for (const who of ['D', 'C']) {
     const holder = new THREE.Group();
-    const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.42), new THREE.MeshBasicMaterial({ map: shadowT, transparent: true, depthWrite: false }));
+    const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.38), new THREE.MeshBasicMaterial({ map: shadowT, transparent: true, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2; blob.position.y = 0.004;
     const ring = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.62), new THREE.MeshBasicMaterial({ map: glowT, color: LOOKS[who].accent, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.006;
@@ -86,6 +154,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     F[who] = { holder, ring, blob, fighter, k: 0, X: 0, b: { k: 0, x: 0, y: 0, z: 0, rot: 0 } };
   }
 
+  const updateCombatFx = reduced ? null : combatEffects(scene,F,glowT);
   // ── jakość ──
   let shadowsOn = null;
   function applyQuality(s) {
@@ -104,7 +173,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   // ── układ: kamera i postacie dopasowane do okienek na stronie ──
   let W = 0, H = 0, gridR = null, reels = null, fx = null, bonus = null, band = { x: 0, y: 0, w: 0, h: 0 };
   // walka: środek ubitej ziemi przed planszą; k = przejście kamery (0 – zwykły kadr, 1 – zbliżenie na walkę)
-  const B = { k: 0, cx: 0, zf: 1.15, cy: 0.74, shx: 0, shy: 0, fighting: false, orbit: 0, pull: 0, flash: 0 };
+  const B = { k: 0, cx: 0, zf: 1.15, cy: 0.74, shx: 0, shy: 0, fighting: false, orbit: 0, pull: 0, flash: 0, focus: 0 };
   const trackers = new Set();             // funkcje wołane co klatkę po ustawieniu kamery (np. napisy przy postaciach)
   const lay = { d: 6, cy: 0.8, tanH: Math.tan(THREE.MathUtils.degToRad(FOV / 2)) };
   function layout() {
@@ -141,19 +210,24 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
   }
   function placeFighters() {
     for (const who of ['D', 'C']) {
-      const f = F[who], z = NEAR_Z * f.k, b = f.b, hx = f.X * (lay.d - z) / lay.d, hr = (who === 'D' ? 1 : -1) * 0.42;
-      // Zbliżenie zawodnika nie może spychać butów na podpis. Koryguj perspektywę
-      // tylko na modelu, aby cień i pierścień pozostały na chodniku.
-      f.fighter.object.position.y = lay.cy * z / lay.d * (1 - b.k);
-      f.holder.position.set(hx + (B.cx + b.x - hx) * b.k, b.y, z + (B.zf + b.z - z) * b.k);
-      f.holder.rotation.y = hr + (b.rot - hr) * b.k;
+      // Ogranicz krok w stronę kamery tak, by buty zostały nad podpisem.
+      // Model i cień stoją na tej samej płaszczyźnie chodnika.
+      const eye = lay.center ? .78 : lay.cy;
+      const z = Math.min(NEAR_Z, .045 * lay.d / (eye + .045)) * F[who].k;
+      const f = F[who], b = f.b, hx = f.X * (lay.d - z) / lay.d, hr = (who === 'D' ? 1 : -1) * 0.42;
+      const stride = f.fighter.stride;
+      f.holder.position.set(hx + (B.cx + b.x + (stride?.x || 0) - hx) * b.k, b.y, z + (B.zf + b.z - z) * b.k);
+      f.holder.rotation.y = hr + (b.rot + (stride?.turn || 0) - hr) * b.k;
       // Cień przyklejony do bruku, nie do unoszących się stóp zawodnika.
       const rise = Math.max(0, b.y + (f.fighter.lift || 0));
       f.blob.position.y = 0.004 - b.y;
       f.blob.material.opacity = Math.max(0.28, 1 - rise * 2);
       const fallen = f.fighter.fallen || 0;
-      f.blob.position.z = -0.5 * fallen;
-      f.blob.scale.set(1 + rise * 0.7, 1 + rise * 0.7 + 2.4 * fallen, 1);
+      const yaw = f.fighter.fallYaw || 0;
+      f.blob.rotation.z = yaw;
+      f.blob.position.x = -.46*Math.sin(yaw)*fallen;
+      f.blob.position.z = -.59*Math.cos(yaw)*fallen;
+      f.blob.scale.set(1 + rise * 0.7 + .31*fallen, 1 + rise * 0.7 + 2.7 * fallen, 1);
       f.ring.position.y = 0.006 - b.y;
       f.ring.material.opacity = 0.5 * f.k * (1 - b.k);
       f.fighter.setDim(Math.min(1, DIM + (1 - DIM) * Math.max(f.k, b.k)));
@@ -175,20 +249,30 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
       sway.px += (sway.tx - sway.px) * 0.04; sway.py += (sway.ty - sway.py) * 0.04;
       x += sway.px * 0.02 * lay.d; y += sway.py * 0.01 * lay.d;
     }
-    let px = x, py = lay.cy + y, pz = lay.d, lx = x * 0.25, ly = lay.cy + y * 0.25, lz = 0;
+    // Na telefonie okno postaci jest u góry. Przesunięcie projekcji zamiast
+    // kamery pod jezdnię utrzymuje chodnik i cienie pod butami.
+    const eye = lay.center ? .78 : lay.cy;
+    const shift = (eye-lay.cy) * (1-B.k) / (2*lay.d*lay.tanH);
+    let px = x, py = eye + y, pz = lay.d, lx = x * 0.25, ly = eye + y * 0.25, lz = 0;
     if (B.k > 0) {   // zbliżenie na walkę: obaj zawodnicy i napisy nad nimi w kadrze (wąski ekran telefonu – mieści szerokość)
-      const k = B.k, dist = Math.max(1.05, (B.narrow ? 0.8 : 0.98) / camera.aspect) / lay.tanH;
+      const k = B.k, dist = Math.max(1.05, (B.narrow ? .97 : 1.02) / camera.aspect) / lay.tanH;
       // Krótki łuk na kontrze, z odjazdem zostawiającym miejsce na upadek.
-      const radius = dist * (1 + B.pull);
-      px += (B.cx + Math.sin(B.orbit) * radius + B.shx - px) * k;
-      py += (B.cy + B.shy - py) * k;
+      // Na wąskim ekranie zostaw miejsce na obie sylwetki i mnożniki.
+      const close = B.focus*(.18+.82*THREE.MathUtils.smoothstep(camera.aspect,.77,1.35));
+      const middle = (F.D.holder.position.x+F.C.holder.position.x)*.5;
+      const aimX = B.cx+THREE.MathUtils.clamp(middle-B.cx,-.16,.16)*close;
+      const radius = dist * (1 + B.pull - .205*close);
+      const eyeLevel = B.cy-.114*close;
+      px += (aimX + Math.sin(B.orbit) * radius + B.shx - px) * k;
+      py += (eyeLevel + B.shy - py) * k;
       pz += (B.zf + Math.cos(B.orbit) * radius - pz) * k;
-      lx += (B.cx - lx) * k; ly += (B.cy - ly) * k; lz += (B.zf - lz) * k;
+      lx += (aimX - lx) * k; ly += (eyeLevel - ly) * k; lz += (B.zf - lz) * k;
     }
     camera.position.set(px, py, pz);
     fill.position.set(px, py + 1.5, pz); fill.target.position.set(lx, 0.5, lz);
     camera.lookAt(lx, ly, lz);
-    camera.updateProjectionMatrix();
+    if (shift) camera.setViewOffset(W,H,0,H*shift,W,H);
+    else camera.clearViewOffset();
   }
   const onPointer = (e) => {
     const r = container.getBoundingClientRect();
@@ -209,7 +293,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
       if (animate && !reduced) gsap.to(F[who], { k, duration: 0.7, ease: 'power2.inOut', onUpdate: placeFighters });
       else { F[who].k = k; placeFighters(); }
     }
-    if (animate) act(s, 'taunt');
+    if (animate) act(s, reduced ? 'taunt' : 'showoff');
     if (!ticking) render();
   }
 
@@ -220,6 +304,12 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     return { x: band.x + cx, y: band.y + cy, cx, cy, w: g.w, h: g.h, W, H };   // x/y – względem containera, cx/cy – płótna
   };
   const _v = new THREE.Vector3();
+  function contact(who) {
+    const saw = who === 'D';
+    const part = F[who].fighter.object.getObjectByName(saw ? 'Piła' : 'Prawa rękawica');
+    if (!part) return null;
+    return project(part.localToWorld(saw ? _v.set(0,-.01,.44) : _v.set(0,-.16,.005)));
+  }
   function project(p, y = 0) {
     if (typeof p === 'string') { const h = F[p].holder.position; _v.set(h.x, h.y + y, h.z); } else _v.set(p.x, p.y, p.z);
     _v.project(camera);
@@ -258,6 +348,9 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     }
     if (fx && fx.active()) { renderer.clearDepth(); renderer.render(fx.scene, fx.cam); }   // trzeci przebieg: wielka wygrana
   }
+  let gestureAt = 3.8, gestureIndex = 0;
+  const gestures = [['both',0],['C','showoff'],['D','adjust'],['D','showoff'],
+    ['both',1],['C','adjust'],['D','taunt'],['C','taunt']];
   function tick() {
     if (disposed) return;
     const now = performance.now();
@@ -266,7 +359,16 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     gov.tick(dt);
     fps.frames++; fps.acc += dt;
     if (fps.acc >= 1) { fps.value = fps.frames / fps.acc; fps.min = Math.min(fps.min, fps.value); fps.frames = 0; fps.acc = 0; }
+    town.update(reduced ? 0 : clock, B.k, U.state.k);
     if (!B.fighting) {
+      if (!reduced && !U.root.visible && clock > gestureAt && F.C.fighter.clip === 'idle' && F.D.fighter.clip === 'idle') {
+        const [who,action] = gestures[gestureIndex++ % gestures.length];
+        if (who==='both') {
+          act('D','faceoff',{variant:action});
+          act('C','faceoff',{variant:action});
+        } else act(who,action);
+        gestureAt = clock + 5.5;
+      }
       F.D.fighter.update(dt); F.C.fighter.update(dt);
     }
     reels?.update(dt);
@@ -277,7 +379,8 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
       const k = U.state.k;
       scene.fog.color.copy(fogBase).lerp(fogWarm, k * 0.6); hemi.color.copy(hemiBase).lerp(hemiWarm, k * 0.5);
     }
-    if (B.k > 0 || F.D.b.k > 0 || F.C.b.k > 0) placeFighters();
+    placeFighters();
+    updateCombatFx?.(dt);
     placeCamera(clock);
     camera.updateMatrixWorld();
     trackers.forEach((fn) => fn());
@@ -341,7 +444,7 @@ export async function createScene(container, { side = 'drezdenko', anchors, redu
     /** Punkt sceny (x, y, z) albo zawodnik ('D'/'C' + wysokość) → piksele względem containera. */
     project,
     /** Walka mnożników (oś czasu GSAP); wynik (zwycięzca, mnożniki) wyłącznie z ev = zdarzenie z serwera. */
-    battle: (ev, opts) => battleTL({ F, B, act, project, trackers, hemi, reels, container, reduced, render: () => { placeFighters(); placeCamera(clock); if (!ticking) render(); } }, ev, opts),
+    battle: (ev, opts) => battleTL({ F, B, act, project, contact, variant:opts?.variant, trackers, hemi, reels, container, reduced, render: () => { placeFighters(); placeCamera(clock); if (!ticking) render(); } }, ev, opts),
     /** Wielka wygrana (oś czasu GSAP): kwota i próg wyłącznie z ev = zdarzenie 'result' z serwera. */
     bigwin: (ev, opts) => bigwinTL({ F, act, fx, reels, hemi, container, reduced, side: WHO[cur], gridCenter, render: () => { if (!ticking) render(); } }, ev, opts),
     /** Nocna ustawka (bonus): state.k 0–1 (tween), cheer(siła, czas) – wiwaty publiczności. */

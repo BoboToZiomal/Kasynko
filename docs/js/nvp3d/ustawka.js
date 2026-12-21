@@ -58,21 +58,27 @@ export function createUstawka({ reduced = false } = {}) {
   const wire = new THREE.Line(wireGeo, new THREE.LineBasicMaterial({ color: '#15120f' }));
   wire.frustumCulled = false; root.add(wire);
 
-  // ── publiczność: tułów, głowa, ręce (3 InstancedMesh) ──
+  // ── publiczność: wspólne geometrie ubrań, głów i twarzy ──
   const pMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
   const bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.115, 0.3, 4, 10), pMat, N_PEOPLE);
   const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 14, 10), pMat, N_PEOPLE);
   const armG = new THREE.CapsuleGeometry(0.034, 0.24, 3, 6); armG.translate(0, -0.14, 0);
   const arms = new THREE.InstancedMesh(armG, pMat, N_PEOPLE * 2);
+  const caps = new THREE.InstancedMesh(new THREE.SphereGeometry(.111,12,8,0,Math.PI*2,0,1.34),pMat,N_PEOPLE);
+  const faces = new THREE.InstancedMesh(new THREE.SphereGeometry(1,8,6),new THREE.MeshLambertMaterial({color:'#201721'}),N_PEOPLE*3);
+  const scarves = new THREE.InstancedMesh(new THREE.CylinderGeometry(.113,.122,.055,12),pMat,N_PEOPLE);
+  const crowd = [bodies, heads, arms, caps, faces, scarves];
   const people = [];
   for (let i = 0; i < N_PEOPLE; i++) {
     const p = { u: R(), z: -1.45 - R() * 0.95, s: 0.82 + R() * 0.22, ph: R() * 6.28, delay: R() * 0.45, c: 0, cs: 0, ce: 0, x: 0, side: 1 };
     const jc = new THREE.Color(JACKETS[Math.floor(R() * JACKETS.length)]);
     bodies.setColorAt(i, jc); arms.setColorAt(i * 2, jc); arms.setColorAt(i * 2 + 1, jc);
-    heads.setColorAt(i, new THREE.Color().setHSL(0.06, 0.28, 0.2 + R() * 0.1));
+    heads.setColorAt(i, new THREE.Color().setHSL(0.06, 0.38, 0.32 + R() * 0.16));
+    caps.setColorAt(i,new THREE.Color(['#203048','#732334','#3b281a','#df9852','#406147'][i%5]));
+    scarves.setColorAt(i,new THREE.Color(i%2 ? '#f5ae46' : '#7bcb7e'));
     people.push(p);
   }
-  for (const m of [bodies, heads, arms]) { m.frustumCulled = false; m.castShadow = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(m); }
+  for (const m of crowd) { m.frustumCulled = false; m.castShadow = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(m); }
 
   // ── ogień, iskry, poświata żarówek: jedna chmura punktów ──
   const pg = new THREE.BufferGeometry();
@@ -189,13 +195,22 @@ export function createUstawka({ reduced = false } = {}) {
       const vis = walk > 0.001 ? s : 0.0001;
       bodies.setMatrixAt(i, _m.compose(_p.set(x, y + 0.27 * s, z), _q.identity(), _s.setScalar(vis)));
       heads.setMatrixAt(i, _m.compose(_p.set(x, y + 0.6 * s, z), _q.identity(), _s.setScalar(vis)));
+      const yaw = -.35*Math.tanh(x) + (reduced ? 0 : .15*Math.sin(t*1.6+p.ph));
+      caps.setMatrixAt(i,_m.compose(_p.set(x,y+.6*s,z),_q.identity(),_s.set(vis,vis*(1+i%3*.15),vis)));
+      scarves.setMatrixAt(i,_m.compose(_p.set(x,y+.514*s,z),_q.identity(),_s.setScalar(vis)));
+      for (let j=-1;j<=1;j++) {
+        const a = yaw + j*.38;
+        const open = j ? .016 : .006+p.c*.015;
+        faces.setMatrixAt(i*3+j+1,_m.compose(_p.set(x+Math.sin(a)*.098*s,y+(j ? .596 : .56)*s,z+Math.cos(a)*.098*s),
+          _q.setFromEuler(_e.set(0,a,0)),_s.set((j ? .011 : .022)*vis,open*vis,.009*vis)));
+      }
       for (const sd of [-1, 1]) {
         const ang = 0.22 + p.c * (2.35 + 0.25 * Math.sin(t * 9 + p.ph + sd));
         _e.set(0, 0, sd * ang); _q.setFromEuler(_e);
         arms.setMatrixAt(i * 2 + (sd > 0 ? 1 : 0), _m.compose(_p.set(x + sd * 0.125 * s, y + 0.46 * s, z), _q, _s.setScalar(vis)));
       }
     }
-    for (const m of [bodies, heads, arms]) m.instanceMatrix.needsUpdate = true;
+    for (const m of crowd) m.instanceMatrix.needsUpdate = true;
   }
 
   /** Wiwaty: część publiczności podnosi ręce (siła 0–1, czas w s). */

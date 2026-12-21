@@ -10,7 +10,7 @@
   const PAY = { h1: [4.5, 10, 20], h2: [3, 7.5, 15], h3: [2.4, 5, 10], h4: [1.7, 3.8, 7.5], l1: [1, 2, 4], l2: [0.75, 1.7, 3.5], l3: [0.6, 1.4, 3], l4: [0.45, 1.1, 2.5] };
   const NAMES = { h1: 'Złoty kufel', h2: 'Autobus PKS', h3: 'Składak', h4: 'Wózek z marketu', l1: 'Klapek', l2: 'Ławka', l3: 'Reklamówka', l4: 'Skarpeta' };
   const SIDES = {
-    drezdenko: { name: 'Drezdenko', hero: 'Menelach z Drezdenka', desc: 'Częstsze bębny żuli ×2–×3. W bonusie dużo więcej, do ×5.' },
+    drezdenko: { name: 'Drezdenko', hero: 'Makulacha z Drezdenka', desc: 'Częstsze bębny żuli ×2–×3. W bonusie dużo więcej, do ×5.' },
     chybice: { name: 'Chybice', hero: 'Binek z Chybic', desc: 'Rzadsze bębny żuli ×2–×5, w bonusie do ×10 i zostają do końca.' },
   };
   const OTHER = { drezdenko: 'chybice', chybice: 'drezdenko' };
@@ -69,41 +69,47 @@
   // ───────── zawodnicy (własne postacie) ─────────
   function hero(side) {
     const dz = side === 'drezdenko';
-    const suit = dz ? '#2f8a4a' : '#d9731f', suit2 = dz ? '#1f5e32' : '#8a4410';
+    const suit = dz ? '#a2314a' : '#506592', suit2 = dz ? '#30384c' : '#345788';
     const hat = dz
-      ? '<path d="M58 34q22-18 44 0v6H58z" fill="#4a3a2a" stroke="#1d150c" stroke-width="2"/><path d="M56 40h50" stroke="#1d150c" stroke-width="5" stroke-linecap="round"/>'
-      : '<path d="M54 42q0-30 26-30t26 30l-4 4H58z" fill="#7a5a3a" stroke="#2a1a0a" stroke-width="2"/><path d="M54 42l-6 18 12-6M106 42l6 18-12-6" fill="#7a5a3a" stroke="#2a1a0a" stroke-width="2"/>';
-    const stache = dz ? '' : '<path d="M66 68q7-7 14-2 7-5 14 2-7 2-14-2-7 4-14 2z" fill="#5a3a1a"/>';
+      ? '<path d="M53 41Q54 7 72 5Q102 5 107 41Z" fill="#222531" stroke="#131520" stroke-width="2"/><rect x="52" y="31" width="56" height="13" rx="5" fill="#222531"/><path d="M53 38h54" stroke="#aaa298" stroke-width="2"/>'
+      : '<path d="M53 41q0-30 27-30t27 30z" fill="#42424d" stroke="#181820" stroke-width="2"/><rect x="52" y="32" width="56" height="12" rx="4" fill="#50505b" stroke="#292934" stroke-width="2"/><rect x="62" y="34" width="4" height="9" fill="#151520"/>';
+    const stache = dz ? '' : '<path d="M66 68q7-7 14-2 7-5 14 2-7 2-14-2-7 4-14 2z" fill="#bbb2a7"/>';
     return `<svg viewBox="0 0 160 260" class="nv-hsvg">
       <ellipse cx="80" cy="250" rx="50" ry="7" fill="#000" opacity=".35"/>
       <path d="M52 170l-6 72h22l10-56 10 56h22l-6-72z" fill="${suit2}" stroke="#111" stroke-width="2.5"/>
-      ${dz ? '<path d="M58 175v65M102 175v65" stroke="#fff" stroke-width="3" opacity=".8"/>' : '<path d="M44 236h26M90 236h26" stroke="#3a2a1a" stroke-width="8" stroke-linecap="round"/>'}
+      ${dz ? '<path d="M45 239h23M89 239h23" stroke="#292b34" stroke-width="8"/>' : '<path d="M44 236h26M90 236h26" stroke="#20212a" stroke-width="8" stroke-linecap="round"/>'}
       <path d="M46 96q34-16 68 0l6 80H40z" fill="${suit}" stroke="#111" stroke-width="2.5"/>
-      ${dz ? '<path d="M80 92v84" stroke="#ddd" stroke-width="3"/><path d="M52 104l-4 70M108 104l4 70" stroke="#fff" stroke-width="3" opacity=".8"/>' : '<path d="M80 96v80" stroke="#5a2a08" stroke-width="3"/><path d="M64 130h14M84 130h14" stroke="#5a2a08" stroke-width="3"/>'}
-      <g class="zl-arm back"><path d="M50 104q-22 18-12 44" stroke="${suit}" stroke-width="16" fill="none" stroke-linecap="round"/><circle cx="40" cy="150" r="12" fill="#f1b48c" stroke="#111" stroke-width="2.5"/></g>
+      ${dz ? '<path d="M44 120h72M42 145h76M80 145v30" stroke="#642139" stroke-width="2"/><path d="M58 96Q38 72 80 78Q122 72 102 96L80 146Z" fill="#196495" stroke="#133b55" stroke-width="3"/>' : '<path d="M46 96q34-16 68 0l2 20H44z" fill="#202439"/><path d="M48 102h23m18 0h23" stroke="white" stroke-width="4"/><path d="M80 96v80" stroke="#202439" stroke-width="3"/><path d="M64 130h14M84 130h14" stroke="#202439" stroke-width="3"/>'}
+      ${dz ? `<g class="zl-arm back"><path d="M50 104q-22 18-12 44" stroke="${suit}" stroke-width="16" fill="none" stroke-linecap="round"/><circle cx="40" cy="150" r="12" fill="#f1b48c" stroke="#111" stroke-width="2.5"/></g>
       <g class="nv-weapon"><path d="M110 104q26-14 30-40" stroke="${suit}" stroke-width="16" fill="none" stroke-linecap="round"/><circle cx="140" cy="62" r="12" fill="#f1b48c" stroke="#111" stroke-width="2.5"/>
-        ${dz   // Menelach: piła mechaniczna, Binek: klapek
-    ? '<g transform="translate(140 58) rotate(-28)"><rect x="-4" y="-56" width="8" height="40" rx="4" fill="#c4cad2" stroke="#111" stroke-width="2" stroke-dasharray="3 2"/><rect x="-11" y="-20" width="22" height="24" rx="4" fill="#f4c20d" stroke="#111" stroke-width="2.5"/><path d="M-11 -12h22M-11 -6h22" stroke="#26262b" stroke-width="2"/><path d="M-13 -14q0-14 13-14t13 14" fill="none" stroke="#26262b" stroke-width="4"/></g>'
-    : '<g transform="translate(140 50) rotate(-20)"><path d="M0 -16c7 0 9 7 8 15-1 9-3 16-8 16s-7-7-8-16c-1-8 1-15 8-15z" fill="#d4142e" stroke="#111" stroke-width="2"/></g>'}</g>
+        <g transform="translate(140 58) rotate(-28)"><rect x="-4" y="-56" width="8" height="40" rx="4" fill="#c4cad2" stroke="#111" stroke-width="2" stroke-dasharray="3 2"/><rect x="-11" y="-20" width="22" height="24" rx="4" fill="#f4c20d" stroke="#111" stroke-width="2.5"/><path d="M-11 -12h22M-11 -6h22" stroke="#26262b" stroke-width="2"/><path d="M-13 -14q0-14 13-14t13 14" fill="none" stroke="#26262b" stroke-width="4"/></g></g>` :
+        `<path d="M52 105Q20 145 33 91M108 104Q143 137 130 90" fill="none" stroke="${suit}" stroke-width="18" stroke-linecap="round"/>
+        <g transform="translate(33 85) scale(-1 1)">${glove}</g>
+        <g class="nv-weapon"><g transform="translate(130 83)">${glove}</g></g>`}
       <rect x="72" y="74" width="16" height="18" fill="#e9a57e"/>
       <ellipse cx="80" cy="56" rx="24" ry="27" fill="#f1b48c" stroke="#111" stroke-width="2.5"/>
       ${dz ? '<path d="M58 64q22 22 44 0q-4 16-22 18q-18-2-22-18z" fill="#8a7a6a" opacity=".55"/>' : ''}
       <path d="M66 50l8 3M94 50l-8 3" stroke="#111" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="71" cy="57" r="2.6" fill="#111"/>${dz ? '<circle cx="89" cy="57" r="2.6" fill="#111"/>' : '<path d="M57 46L104 62" stroke="#111" stroke-width="2.5"/><ellipse cx="89" cy="57" rx="7" ry="6.5" fill="#111"/>'}
+      <circle cx="71" cy="57" r="2.6" fill="#111"/><circle cx="89" cy="57" r="2.6" fill="#111"/>
       <path d="M76 61q4 5 8 0" stroke="#b5533a" stroke-width="3" fill="#d36d50"/>
       ${stache}<path d="M72 74q8-4 16 0" stroke="#5a1b10" stroke-width="3" fill="none" stroke-linecap="round"/>
       <circle cx="${dz ? 88 : 70}" cy="68" r="4" fill="#e05a6a" opacity=".55"/>
       ${hat}
     </svg>`;
   }
-  const flipflop = (side) => `<svg viewBox="0 0 40 60"><path d="M20 2c10 0 13 10 12 24-1 15-5 32-12 32S9 41 8 26C7 12 10 2 20 2z" fill="${side === 'drezdenko' ? '#2f6fd6' : '#d4142e'}" stroke="#111" stroke-width="2.5"/>
-    <path d="M10 24q10 10 20 0" stroke="#f2f2f2" stroke-width="4" fill="none" stroke-linecap="round"/></svg>`;
+  const glove = `<g stroke="#50101b" stroke-width="2.2">
+    <rect x="-13" y="7" width="26" height="16" rx="4" fill="#bb1028"/>
+    <path d="M-13 12h26M-13 19h26" stroke="#fff5db" stroke-width="3"/>
+    <path d="M-14 8Q-21-19-4-21Q21-24 17-3Q16 11 8 11H-7Z" fill="#e82039"/>
+    <path d="M-13 8Q-26 0-17-8Q-11-11-7 1" fill="#cb102c"/>
+    <path d="M-6-14Q1-18 8-14" stroke="#ff9e95" fill="none" stroke-linecap="round"/>
+  </g>`;
 
   route('nvp', (view) => {
     curSide = G.store.get('nvp.side', 'drezdenko');
     if (!SIDES[curSide]) curSide = 'drezdenko';
     view.innerHTML = `
-      <div class="game-shell">
+      <div class="game-shell nv-shell">
         <div class="game-side">
           <div class="nv-sides" id="nv-sides">${Object.entries(SIDES).map(([k, s]) => `<button class="nv-side ${k}" data-s="${k}"><b>${s.name}</b><small>${s.desc}</small></button>`).join('')}</div>
           <div class="seg" id="nv-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
@@ -121,7 +127,7 @@
         <div class="game-stage nv-stage" id="nv-stage">
           <div class="recent-results"></div>
           <div class="nv-arena" id="nv-arena">
-            <div class="nv-hero drezdenko" id="nv-h-drezdenko">${hero('drezdenko')}<div class="nv-name">Menelach<small>z Drezdenka</small></div></div>
+            <div class="nv-hero drezdenko" id="nv-h-drezdenko">${hero('drezdenko')}<div class="nv-name">Makulacha<small>z Drezdenka</small></div></div>
             <div class="nv-board">
               <div class="nv-title"><span class="h">DREZDENKO</span> <i>kontra</i> <span class="p">CHYBICE</span></div>
               <div class="zl-hud"><div id="nv-fs" class="zl-chip hidden">Darmowe spiny: <b>0</b></div><div id="nv-sum" class="zl-chip gold hidden">Bonus: <b>0</b></div></div>
@@ -130,9 +136,13 @@
             </div>
             <div class="nv-hero chybice" id="nv-h-chybice">${hero('chybice')}<div class="nv-name">Binek<small>z Chybic</small></div></div>
           </div>
+
+        </div>
+        <details class="nv-payouts">
+          <summary>Tabela wypłat · 15 linii</summary>
           <div class="zl-pay">${Object.keys(PAY).map((k) => `<div><span class="zl-pi">${SYM[k]}</span><span><b>${esc(NAMES[k])}</b><small>3× ×${String(PAY[k][0]).replace('.', ',')} · 4× ×${String(PAY[k][1]).replace('.', ',')} · 5× ×${String(PAY[k][2]).replace('.', ',')}</small></span></div>`).join('')}
             <div><span class="zl-pi">${SYM.S}</span><span><b>Bitka</b><small>3× ×2 · 4× ×5 · 5+ ×20 + bonus</small></span></div></div>
-        </div>
+        </details>
       </div>
       ${G.gameFooter('Drezdenko kontra Chybice', 'nvp')}`;
 
@@ -427,9 +437,6 @@
         kwota linii wyskakuje przy ostatnim symbolu i leci do licznika. Licznik kończy DOKŁADNIE na kwocie z serwera. */
     function winsTL(ev) {
       const G2 = seq.gsap, tl = G2.timeline();
-      const wrap = $('.nv-gridwrap', view), wr = wrap.getBoundingClientRect(), gr = gridEl.getBoundingClientRect(), cr = winEl.getBoundingClientRect();
-      const cw = gr.width / 5, ch = gr.height / 5, ox = gr.left - wr.left, oy = gr.top - wr.top;
-      const tx = cr.left + cr.width / 2 - wr.left, ty = cr.top + cr.height / 2 - wr.top;
       const counter = { v: 0 };
       const setCnt = () => { const b = $('.nv-cnt', winEl); if (b) b.textContent = `${fmt(Math.floor(counter.v))} ŻK`; };
       tl.add(gl.dimTL(new Set(ev.wins.flatMap((w) => w.cells))), 0);
@@ -440,19 +447,22 @@
       }, null, 0);
       const n = ev.wins.length, step = Math.max(0.3, Math.min(0.8, 3.2 / n)), hold = Math.min(0.35, step);
       const done = new Set(), punched = new Set(), groups = [];
+      const detail = document.createElement('span');
+      detail.className = 'nv-line-detail';
+      tl.call(() => winEl.prepend(detail), null, 0);
       let t = 0.15, acc = 0;
       linesEl.innerHTML = '';
       ev.wins.forEach((w, k) => {
         const col = COLORS[k % COLORS.length];
-        const pts = LINES[w.line - 1].map((row, reel) => `${reel * 100 + 50},${row * 100 + 50}`).join(' ');
+        const pts = LINES[w.line - 1].slice(0, w.cells.length).map((row, reel) => `${reel * 100 + 50},${row * 100 + 50}`).join(' ');
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        g.innerHTML = `<polyline class="gl glw" points="${pts}" stroke="${col}" stroke-width="20"/><polyline class="gl" points="${pts}" stroke="#fff8e0" stroke-width="5"/><polyline class="gl" points="${pts}" stroke="${col}" stroke-width="3"/>`;
+        g.innerHTML = `<polyline class="gl glw" points="${pts}" stroke="${col}" stroke-width="12"/><polyline class="gl" points="${pts}" stroke="#fff8e0" stroke-width="5"/><polyline class="gl" points="${pts}" stroke="${col}" stroke-width="3"/>`;
         linesEl.appendChild(g);
         const polys = [...g.children];
         G2.set(polys, { strokeDasharray: 700, strokeDashoffset: 700 });   // styl (nie atrybut) – nadpisuje regułę CSS starych linii
-        groups.forEach((pg) => tl.to(pg, { opacity: 0.35, duration: 0.2 }, t));
+        if (k) tl.to(groups[k - 1], { opacity: 0, duration: 0.1 }, t);
         groups.push(g);
-        tl.to(polys, { strokeDashoffset: 0, duration: 0.45, ease: 'power2.out' }, t);
+        tl.to(polys, { strokeDashoffset: 0, duration: Math.min(0.42, step * 0.8), ease: 'power2.out' }, t);
         w.cells.forEach((c, j) => {
           const at = t + 0.08 + j * 0.06, r = Math.floor(c / 5);
           if (grid[c] === 'W') {
@@ -465,25 +475,19 @@
           } else if (!done.has(c) && !quiet) { done.add(c); gl.symbolWin(tl, c, grid[c], at); }
           else tl.to(gl.cell[c], { s: 1.12, duration: 0.12, yoyo: true, repeat: 1, ease: 'power1.out' }, at);
         });
-        // kwota linii: przy ostatnim symbolu linii, potem leci do licznika
+        // Jedna linia i jeden opis poza bębnami. Suma końcowa zawsze pochodzi z serwera.
         const amt = Math.floor(ev.bet * Number(w.x));
-        const last = w.cells[w.cells.length - 1], x0 = ox + (Math.floor(last / 5) + 0.5) * cw, y0 = oy + ((last % 5) + 0.5) * ch;
-        const el = document.createElement('div');
-        el.className = 'nv-amt';
-        el.style.cssText = `left:${x0}px;top:${y0}px;color:${quiet ? '#cfc6b8' : col}`;
-        el.textContent = `+${fmt(amt)}`;
-        wrap.appendChild(el);
-        G2.set(el, { xPercent: -50, yPercent: -50, opacity: 0, scale: 0.3 });
-        tl.to(el, { opacity: 1, scale: 1, duration: 0.3, ease: 'back.out(2.5)' }, t + 0.3);
-        tl.to(el, { x: tx - x0, y: ty - y0, scale: 0.45, duration: 0.5, ease: 'power2.in' }, t + 0.3 + hold + 0.15);
-        tl.to(el, { opacity: 0, duration: 0.1 }, t + 0.3 + hold + 0.6);
+        tl.call(() => {
+          detail.style.color = quiet ? '#cfc6b8' : col;
+          detail.textContent = `L${w.line} · ${fmt(amt)}`;
+        }, null, t);
         acc += amt;
-        tl.to(counter, { v: Math.min(acc, ev.amount), duration: 0.25, ease: 'power1.out', onUpdate: setCnt }, t + 0.3 + hold + 0.6);
+        tl.to(counter, { v: Math.min(acc, ev.amount), duration: step * 0.7, ease: 'power1.out', onUpdate: setCnt }, t + step * 0.25);
         t += step;
       });
-      tl.to(groups, { opacity: 0.85, duration: 0.25 }, t + hold + 0.5);
+      tl.to(groups, { opacity: 0, duration: 0.25 }, t + hold);
       tl.call(() => {
-        $$('.nv-amt', view).forEach((e) => e.remove());
+        detail.remove();
         const lines = `${n} ${n === 1 ? 'linia' : n < 5 ? 'linie' : 'linii'}`;
         winEl.innerHTML = quiet ? `<span class="dim">${lines} – zwrot: <b>${fmt(ev.amount)} ŻK</b></span>` : `<span class="zl-wsum">${lines}: <b>${fmt(ev.amount)} ŻK</b></span>`;
       }, null, t + hold + 0.75);
@@ -520,7 +524,7 @@
 
     // ── bębny ──
     const heroReel = (r, h, stay) => `<div class="nv-heroreel ${SIDE_OF[h.who]}${stay ? ' stay' : ''}${sticky && sticky[r] ? ' sticky' : ''}" data-r="${r}">
-        <div class="nv-hr-badge${h.mult > 1 ? '' : ' zero'}">×<b>${h.mult}</b></div>${hero(SIDE_OF[h.who])}<div class="nv-hr-name">${h.who === 'D' ? 'Menelach' : 'Binek'}</div></div>`;
+        <div class="nv-hr-badge${h.mult > 1 ? '' : ' zero'}">×<b>${h.mult}</b></div>${hero(SIDE_OF[h.who])}<div class="nv-hr-name">${h.who === 'D' ? 'Makulacha' : 'Binek'}</div></div>`;
     function draw(g, stayReels = []) {
       grid = g;
       gridEl.innerHTML = [0, 1, 2, 3, 4].map((r) => `<div class="nv-reel" data-r="${r}"><div class="nv-strip">${g.slice(r * 5, r * 5 + 5).map((s, k) => `<div class="nv-cell${s === 'S' ? ' s' : ''}" data-i="${r * 5 + k}">${symHtml(s)}</div>`).join('')}</div>
@@ -560,28 +564,27 @@
       if (fresh) { Sound.play('launch'); await wait(650); }
     }
     function lineSvg(w, k) {
-      const pts = LINES[w.line - 1].map((row, reel) => `${reel * 100 + 50},${row * 100 + 50}`).join(' ');
+      const pts = LINES[w.line - 1].slice(0, w.cells.length).map((row, reel) => `${reel * 100 + 50},${row * 100 + 50}`).join(' ');
       const col = ['#ffd23d', '#4cd964', '#ff5a8a', '#5ab4ff', '#c38bff'][k % 5];
       return `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>`;
     }
-    /** Rzut klapkiem od zawodnika strony `from` w element `target` (domyślnie w przeciwnika). */
-    async function throwAt(from, target) {
+    /** Komiksowy efekt kontaktu przy celu w trybie 2D. */
+    async function strikeAt(from, target) {
       const h = $(`#nv-h-${from}`), o = target || $(`#nv-h-${OTHER[from]}`);
       s3d?.act(from, 'punch');
       h.classList.remove('strike'); void h.offsetWidth; h.classList.add('strike');
-      const a = arena.getBoundingClientRect(), hr = h.getBoundingClientRect(), orr = o.getBoundingClientRect();
+      const a = arena.getBoundingClientRect(), orr = o.getBoundingClientRect();
       const shot = document.createElement('div');
       shot.className = 'nv-shot';
-      shot.innerHTML = flipflop(from);
+      shot.innerHTML = '<svg viewBox="0 0 40 48"><path d="M21 2l4 15 13-7-8 12 9 6-14 1 4 16-10-12-12 9 5-15L1 22l13-4-5-13 10 9z" fill="#ffda59" stroke="#661e13" stroke-width="2"/></svg>';
       arena.appendChild(shot);
-      const x0 = hr.left + hr.width / 2 - a.left, y0 = hr.top + hr.height * 0.25 - a.top;
-      const x1 = orr.left + orr.width / 2 - a.left, y1 = orr.top + Math.min(orr.height * 0.25, 60) - a.top;
-      const dir = x1 > x0 ? 1 : -1;
+      const x = orr.left + orr.width / 2 - a.left, y = orr.top + Math.min(orr.height * 0.25, 60) - a.top;
+      shot.style.left = `${x}px`; shot.style.top = `${y}px`;
       shot.animate([
-        { transform: `translate(${x0}px, ${y0}px) rotate(0deg)` },
-        { transform: `translate(${(x0 + x1) / 2}px, ${Math.min(y0, y1) - 70}px) rotate(${dir * 360}deg)` },
-        { transform: `translate(${x1}px, ${y1}px) rotate(${dir * 720}deg)` },
-      ], { duration: T(480), easing: 'ease-in' });
+        { opacity:0, transform:'scale(.25)' },
+        { opacity:1, transform:'scale(1.45) rotate(-12deg)' },
+        { opacity:0, transform:'scale(1)' },
+      ], { delay:T(285), duration:T(185), fill:'both' });
       Sound.play('click');
       await wait(470);
       shot.outerHTML = '';
@@ -599,14 +602,14 @@
       await wait(1100);
       const wEl = heroEl(b.reel);
       let shown = heroes[b.reel].mult;
-      // rzuty: każdy przeciwnik dostaje klapkiem, jego mnożnik leci do zwycięzcy
+      // ciosy: każdy przeciwnik zostaje trafiony, jego mnożnik leci do zwycięzcy
       for (const hr of sp.heroes) {
         if (!alive) return;
         if (hr.reel === b.reel) continue;
         const el = heroEl(hr.reel);
         if (!el) continue;
         const loser = SIDE_OF[hr.who] !== win;
-        await throwAt(loser ? win : OTHER[win], el);
+        await strikeAt(loser ? win : OTHER[win], el);
         const badge = $('.nv-hr-badge', el), wBadge = $('.nv-hr-badge', wEl);
         const br = badge.getBoundingClientRect(), wr = wBadge.getBoundingClientRect();
         const fly = badge.cloneNode(true);
@@ -628,7 +631,7 @@
       }
       wEl.classList.add('champ');
       s3d?.react('battle', { winner: b.winner });
-      banner.innerHTML = `${win === 'drezdenko' ? 'Menelach' : 'Binek'} wygrywa – <b>×${b.total}</b>!`;
+      banner.innerHTML = `${win === 'drezdenko' ? 'Makulacha' : 'Binek'} wygrywa – <b>×${b.total}</b>!`;
       Sound.play(win === curSide ? 'win' : 'push');
       await wait(1200);
       banner.outerHTML = '';
@@ -648,7 +651,7 @@
         if (el) { el.classList.remove('boom'); void el.offsetWidth; el.classList.add('boom'); }
         const best = mults.filter((w) => w.cells.some((c) => Math.floor(c / 5) === r)).sort((a, b) => b.x - a.x)[0];
         winEl.innerHTML = `<span class="zl-wsum">Linia ${best.line}: ${best.n}× ${esc(NAMES[best.s])} × <b class="gold">${best.mult}</b> = <b>${fmt(Math.floor(bet * best.x))} ŻK</b></span>`;
-        await throwAt(SIDE_OF[heroes[r].who]);
+        await strikeAt(SIDE_OF[heroes[r].who]);
         Sound.play('punch', best.mult);
         await wait(250);
       }

@@ -848,11 +848,13 @@ const App = (() => {
   function nvpArt() {
     const guy = (cls, x, suit, hat) => `<g transform="translate(${x} 50)"><g class="${cls}"><circle cx="0" cy="-6" r="15" fill="#f1b48c" stroke="#3a2a1a" stroke-width="2"/>${hat}
       <circle cx="-5" cy="-4" r="2" fill="#111"/><circle cx="5" cy="-4" r="2" fill="#111"/><path d="M-6 -10l4 1.5M6 -10l-4 1.5" stroke="#111" stroke-width="2" stroke-linecap="round"/>
-      <path d="M-5 5q5-3 10 0" stroke="#5a1b10" stroke-width="2" fill="none"/><path d="M-12 12h24l6 26h-36z" fill="${suit}" stroke="#111" stroke-width="2"/></g></g>`;
+      <path d="M-5 5q5-3 10 0" stroke="#5a1b10" stroke-width="2" fill="none"/><path d="M-12 12h24l6 26h-36z" fill="${suit}" stroke="#111" stroke-width="2"/>${cls === 'nv-l' ? '<path d="M-9 12H9L0 30Z" fill="#196495"/>' : ''}${cls === 'nv-r' ? [-1,1].map(sign => `<g transform="translate(${sign*14} 14) scale(${sign} 1)" stroke="#50101b" stroke-width="1.5">
+        <rect x="-5" y="4" width="10" height="7" rx="2" fill="#dd1631"/><path d="M-5 7H5" stroke="#fff4e0" stroke-width="2"/>
+        <rect x="-7" y="-8" width="14" height="14" rx="6" fill="#eb243a"/><ellipse cx="-5" cy="1" rx="3" ry="4" fill="#d22035"/>
+        <path d="M-2-5h5" stroke="#ffb5a6"/></g>`).join('') : ''}</g></g>`;
     return `<svg viewBox="0 0 100 100">
-      ${guy('nv-l', 26, '#2f8a4a', '<path d="M-14 -14q14-14 28 0z" fill="#4a3a2a" stroke="#1d150c" stroke-width="1.5"/><path d="M-16 -14h32" stroke="#1d150c" stroke-width="3" stroke-linecap="round"/>')}
-      ${guy('nv-r', 74, '#d9731f', '<path d="M-16 -12q0-16 16-16t16 16z" fill="#7a5a3a" stroke="#2a1a0a" stroke-width="1.5"/><path d="M-16 -12l-3 9 6-3M16 -12l3 9-6-3" fill="#7a5a3a"/>')}
-      <g transform="translate(50 24) rotate(30)"><g class="nv-kl"><path d="M0 -10c5 0 6 5 6 10s-2 10-6 10-6-5-6-10 1-10 6-10z" fill="#2f6fd6" stroke="#111" stroke-width="1.5"/></g></g>
+      ${guy('nv-l', 26, '#a2314a', '<path d="M-16 -12Q-15-33-4-33Q14-32 16-12Z" fill="#222531" stroke="#131520" stroke-width="1.5"/><path d="M-15-16h30" stroke="#aaa298" stroke-width="2"/>')}
+      ${guy('nv-r', 74, '#506592', '<path d="M-16 -12q0-17 16-17t16 17z" fill="#444450" stroke="#151521" stroke-width="1.5"/><rect x="-17" y="-17" width="34" height="6" rx="2" fill="#545360"/><path d="M-6 2q6-5 12 0" fill="none" stroke="#b6aeaa" stroke-width="2"/>')}
       <text class="nv-vs" x="50" y="62" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="14" fill="#fff" stroke="#1a0a10" stroke-width=".8">VS</text></svg>`;
   }
 

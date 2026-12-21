@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Makulacha kontra Binek · Podgląd 3D</title>
+<link rel="stylesheet" href="css/style.css?v=140">
+<link rel="stylesheet" href="css/look.css?v=154">
+<style>
+body { margin:0; background:radial-gradient(ellipse at top,#2b2021,#0e0b0e 78%); min-height:100svh; display:grid;place-items:center; }
+main { width:min(940px,96vw); padding:14px 0; text-align:center; }
+h1 { margin:0 0 14px; font:400 clamp(22px,4vw,36px) Anton,Impact,sans-serif; text-transform:uppercase; }
+i { font:600 14px system-ui; color:#d5c6b8; vertical-align:middle; }
+.green { color:#b0eb82; } .orange { color:#ffb254; }
+#stage { display:block; padding:0; height:min(62svh,70vw,550px); min-height:260px; overflow:hidden; border-radius:18px; box-shadow:0 0 0 1px #ffcf793b,0 16px 48px #0006; }
+#stage canvas { mask-image:none; }
+nav { display:flex; gap:9px; justify-content:center; flex-wrap:wrap; margin-top:18px; }
+button { padding:11px 15px; background:#251d20; border-radius:12px; border:1px solid #ffffff30; font:700 clamp(12px,2.4vw,15px) system-ui; }
+#fight { color:#241708; background:#ffcb6b; }
+@media (max-width:680px) {
+  nav { gap:6px; }
+  button { padding:11px 9px; font-size:12px; }
+}
+button:hover { filter:brightness(1.2); }
+button:disabled { opacity:.55; }
+</style>
+<main class="s3d s3d-on">
+  <h1><span class="green">Makulacha</span> <i>kontra</i> <span class="orange">Binek</span></h1>
+  <div class="nv-arena" id="stage" aria-label="Pokaz postaci 3D">Ładowanie sceny…</div>
+  <nav>
+    <button class="green" disabled data-side="drezdenko">Makulacha · piła</button>
+    <button id="saw" disabled>Atak piłą</button>
+    <button id="fight" disabled>Odtwórz walkę</button>
+    <button id="faceoff" disabled>Zaczepka</button>
+    <button class="orange" disabled data-side="chybice">Binek · boks</button>
+  </nav>
+</main>
+<script type="module">
+import { createScene } from './js/nvp3d/scene.js?v=160';
+const stage = document.querySelector('#stage');
+const buttons = document.querySelectorAll('button');
+function anchors() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  const height = Math.min(h*.68,w*.52);
+  const slot = x => ({ x:w*x, y:h*.84-height, w:0, h:height });
+  return {band:{x:0,y:0,w,h},D:slot(.265),C:slot(.735),center:true};
+}
+try {
+  const scene = await createScene(stage,{anchors,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches});
+  await scene.loaded;
+  if (stage.lastChild.nodeType === Node.TEXT_NODE) stage.lastChild.remove();
+  const lock = value => buttons.forEach(b => b.disabled=value);
+  let exchange = 0;
+  const takes = { D:0, C:0 };
+  lock(false);
+  for (const button of buttons) button.onclick = async () => {
+    if (button.id === 'faceoff') {
+      const variant = exchange++ % 2;
+      for (const who of ['C','D']) scene.act(who,'faceoff',{variant});
+      return;
+    }
+    if (button.dataset.side) {
+      scene.setSide(button.dataset.side,false);
+      scene.act(button.dataset.side,'showoff');
+      return;
+    }
+    const fighters = [{who:'D',reel:1,mult:3},{who:'C',reel:3,mult:2}];
+    const winner = button.id === 'saw' ? 'D' : scene.side === 'drezdenko' ? 'C' : 'D';
+    const champ = fighters.find(f=>f.who===winner);
+    lock(true);
+    try {
+      await scene.battle({fighters,winner,reel:champ.reel,start:champ.mult,total:6,hits:fighters.filter(f=>f!==champ)}, {variant:takes[winner]++%3});
+      scene.setSide(winner==='C'?'chybice':'drezdenko',false);
+    } finally { lock(false); }
+  };
+} catch (error) {
+  stage.textContent = 'Nie udało się uruchomić sceny 3D.';
+  console.error(error);
+}
+</script>
+</html>

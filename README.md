@@ -29,8 +29,8 @@ Scena (`docs/js/nvp3d/scene.js`, `town.js`, `fighter.js`) działa bez żadnych p
 Żeby podmienić postacie na własne modele:
 
 1. Wrzuć pliki do `docs/assets/nvp/`:
-   - `mietek.glb` – Menelach z Drezdenka (stoi z lewej, z piłą mechaniczną),
-   - `rysiek.glb` – Binek z Chybic (stoi z prawej, z przepaską na oku).
+   - `mietek.glb` – Makulacha z Drezdenka (stoi z lewej, z piłą mechaniczną),
+   - `rysiek.glb` – Binek z Chybic (stoi z prawej, w rękawicach bokserskich).
 2. W `docs/assets/nvp/models.json` ustaw `true` przy pliku, który dodajesz, np. `{ "mietek": true, "rysiek": true }`
    (dzięki temu strona nie pyta o nieistniejące pliki i konsola zostaje czysta).
 
@@ -40,7 +40,7 @@ Wymagania dla pliku `.glb` (glTF 2.0, binarny):
 |---|---|---|
 | `idle` | spoczynek (wymagany) | tak |
 | `taunt` | wybór strony, wejście w bonus | nie |
-| `punch` | cios / rzut klapkiem | nie |
+| `punch` | cios piłą lub prawy prosty | nie |
 | `hit` | oberwanie | nie |
 | `dodge` | unik | nie |
 | `ko` | nokaut – postać zostaje na ziemi, aż gra każe wstać | nie (ostatnia klatka trzymana) |

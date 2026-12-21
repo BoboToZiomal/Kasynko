@@ -1,7 +1,7 @@
 /* Drezdenko kontra Chybice – tło: małe miasteczko nocą.
    Chodnik z płytami, krawężnik, ulica, przystanek PKS z ławką i rozkładem jazdy, market z neonem „MARKET”,
    kiosk, ławka, latarnie ze stożkami światła i mgłą, bloki z wielkiej płyty, wieża kościoła, drzewa, księżyc, gwiazdy.
-   Jednostka: wysokość postaci = 1. Wszystko statyczne (bez migania). Geometrie łączone wg materiału – mało wywołań rysowania. */
+   Jednostka: wysokość postaci = 1. Ruch uliczny sterowany zegarem sceny. Geometrie łączone wg materiału – mało wywołań rysowania. */
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { mergeGeometries } from '../../vendor/three/addons/BufferGeometryUtils.js';
 import * as TX from './textures.js';
@@ -140,7 +140,7 @@ export function buildTown({ lights = 2 } = {}) {
     g.add(box(0.66, 0.04, 0.03, M.metal, 1.2, 1.2, 0.02));
     const neon = plane(3.1, 0.78, basic({ map: TX.neon('MARKET', '#ff2f8f'), transparent: true, depthWrite: false, toneMapped: false }), 0, 1.6, 0.09);
     const neonGlow = plane(4.6, 1.9, additive(glowT, '#ff3b9a', 0.32), 0, 1.6, 0.08);
-    g.add(neonGlow, neon);
+    g.add(neonGlow, neon); T.sign = neon; T.halo = neonGlow;
     const nl = new THREE.PointLight('#ff4fa0', 4, 6, 1.5); nl.position.set(0, 1.5, 1.0); g.add(nl);
     T.neonLight = nl;
     // sąsiedzi: niższy dom i blok
@@ -181,7 +181,7 @@ export function buildTown({ lights = 2 } = {}) {
       const t = new THREE.Mesh(ico, R() < 0.5 ? M.tree : M.treeDark); t.position.set(x, 0.9 + s * 0.8, z); t.scale.set(s, s * 1.25, s); trees.push(t);
       const tr = box(0.1, 1.0, 0.1, M.treeDark, x, 0.5, z); trees.push(tr);
     }
-    root.add(merged(trees));
+    T.trees = merged(trees); root.add(T.trees);
   }
 
   // ── niebo: księżyc i gwiazdy (nieruchome), mgła przy ziemi ──
@@ -201,9 +201,113 @@ export function buildTown({ lights = 2 } = {}) {
     }
   }
 
+  // Bliki na mokrej jezdni — pocięte odbicia neonu i lamp, bez drugiej kamery.
+  const pink = additive(glowT,'#ff4386',.4), amber = additive(glowT,'#ffc471',.46);
+  function reflection(material) {
+    const strips = [];
+    for (let i=0;i<36;i++) {
+      const strip = plane(.35+R()*.85,.04+R()*.11,material,(R()-.5)*.24,-.055,1.8-i*.1);
+      strip.rotation.x = -Math.PI/2;
+      strips.push(strip);
+    }
+    const group = merged(strips);
+    group.position.z = -3.2;
+    root.add(group);
+    return group;
+  }
+  const mirrors = [reflection(pink), reflection(amber), reflection(amber)];
+  // Nocna linia PKS. Koła obracają się proporcjonalnie do przebytej drogi.
+  const paint = lambert('#d6d3c4'), stripe = lambert('#b32332'), windows = basic({color:'#8496b4'});
+  const parts = [box(3.9,1.04,1.04,paint,0,.76,0),box(3.91,.23,1.06,stripe,0,.49,0),
+    box(3.98,.08,1.09,M.metal,0,.28,0),box(3.81,.08,1.02,M.metalLight,0,1.3,0),
+    box(.02,.48,.95,windows,1.96,.97,0)];
+  for(let j=0;j<8;j++) parts.push(box(.42,.45,.04,windows,-1.67+j*.48,.96,.53));
+  const bus = merged(parts);
+  bus.add(plane(.69,.2,basic({map:TX.plate('PKS',{bg:'#b32332'})}),0,.49,.539));
+  const wheels = [-1.26,1.26].map(x=>{
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(.235,.235,.12,18),M.roof);
+    wheel.rotation.x = Math.PI/2; wheel.position.set(x,.235,.54);
+    wheel.add(box(.25,.02,.08,M.metalLight,0,.07,0),box(.08,.02,.25,M.metalLight,0,.07,0));
+    bus.add(wheel);
+    return wheel;
+  });
+  const headlight = additive(glowT,'#ffde98',.86);
+  bus.add(plane(.65,.46,headlight,1.93,.44,.56));
+  const beam = plane(2.8,.85,headlight,2.4,.009,.4);
+  beam.rotation.x = -Math.PI/2; bus.add(beam);
+  root.add(bus);
+  T.shelter.add(merged([box(.33,.51,.32,M.metal,.7,.26,.18),
+    box(.35,.07,.35,M.metalLight,.7,.52,.18),box(.2,.08,.02,M.roof,.7,.41,.35)]));
+  const tag = plane(.85,.33,basic({map:TX.neon('D × C','#74eeff'),transparent:true,depthWrite:false}),-.49,.94,-.55);
+  tag.rotation.z=.14; T.shelter.add(tag);
+  const walkers = [-1,1].map((dir,j)=>{
+    const coat = lambert(j ? '#78425a' : '#257470');
+    const figure = merged([box(.22,.38,.31,coat,0,.54,0),box(.18,.19,.2,M.wood,0,.81,0),
+      box(.22,.09,.24,M.roof,0,.91,0)]);
+    const limbs = [-1,1].flatMap(sign => [0,1].map(arm=>{
+      const limb = box(.09,.36,.1,arm ? coat : M.metal,0,arm ? .66 : .36,sign*(arm ? .18 : .08));
+      limb.geometry.translate(0,-.18,0); figure.add(limb);
+      return {limb,phase:sign*(arm ? -1 : 1)};
+    }));
+    root.add(figure);
+    return {dir,figure,limbs};
+  });
+  // Przeciwległy pas. Przyciemnione szyby, światła i ich odbicie na jezdni.
+  const tube = basic({color:'#d9efff'});
+  const bloom = additive(glowT,'#b3dfff',.25);
+  T.shelter.add(box(1.48,.022,.035,tube,0,1.303,.055),plane(1.94,.27,bloom,0,1.3,.064));
+  const lampWhite = basic({color:'#ffe9bd'});
+  const tail = basic({color:'#ff593b'});
+  const cars = ['#486e92','#96383b'].map((color,i)=>{
+    const coat = lambert(color);
+    const parts = [box(1.97,.34,.81,coat,0,.345,0),box(1.15,.285,.72,M.metal,.067,.598,0),
+      box(1.1,.05,.74,coat,.067,.76,0),box(.047,.3,.75,coat,.13,.61,0),
+      box(2,.065,.824,M.roof,0,.225,0),box(.13,.079,.825,lampWhite,-.923,.414,0),
+      box(.11,.104,.825,tail,.937,.413,0)];
+    for (const x of [-.65,.65]) {
+      for (const [radius,mat,z] of [[.186,M.roof,.398],[.101,M.metalLight,.442]]) {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,.086,16),mat);
+        wheel.rotation.x = Math.PI/2;
+        wheel.position.set(x,.186,z);
+        parts.push(wheel);
+      }
+    }
+    const car = merged(parts);
+    const light = additive(glowT,'#ffe9b6',.72);
+    const cone = plane(1.94,.7,light,-1.45,.012,.24);
+    cone.rotation.x = -Math.PI/2;
+    car.add(cone,plane(.54,.38,light,-.975,.41,.437),plane(.34,.26,additive(glowT,'#ff5533',.6),.975,.42,.438));
+    car.position.set(15,-.06,-4.42);
+    root.add(car);
+    return car;
+  });
+  T.update = (time, fight, bonus) => {
+    const flicker = time%13.4;
+    const current = flicker>6.2 && flicker<6.45 ? .78+.18*Math.cos(42*flicker) : 1;
+    tube.color.setRGB(.67*current,.84*current,current);
+    bloom.opacity = .24*current;
+    cars.forEach((car,i)=>{
+      car.position.x = 16-(time*3.7+6+i*24)%48;
+      car.visible = Math.abs(car.position.x)<10 && bonus<.1;
+    });
+    const light = .91+.065*Math.sin(time*2.7)-.16*Math.pow(Math.max(0,Math.sin(time*1.35)),32);
+    T.sign.material.opacity = light*(1-.33*fight);
+    T.halo.material.opacity = light*.26;
+    pink.opacity = light*.38;
+    T.trees.position.x = Math.sin(time*1.45)*.045;
+    bus.position.set(((time*2.1+3)%44)-22,-.06,-3.3);
+    bus.visible = Math.abs(bus.position.x)<13;
+    for(const wheel of wheels) wheel.rotation.y = -bus.position.x/.235;
+    walkers.forEach(({dir,figure,limbs},i)=>{
+      const phase = time*5.7+i;
+      figure.position.set(dir*((time*.51+5+i*4)%22-11),.014*Math.cos(phase*2),-5.62);
+      figure.visible = Math.abs(figure.position.x)<9 && bonus<.1;
+      for(const {limb,phase:sign} of limbs) limb.rotation.z = sign*.39*Math.sin(phase);
+    });
+  };
   /**
    * Ustawia rekwizyty względem zawodników. scr(x, z) – położenie x na głębokości z, które na ekranie wypada
-   * tam, gdzie punkt (x, 0) na głębokości 0. L/R – x Menelacha i Binka, center – czy środek sceny jest widoczny
+   * tam, gdzie punkt (x, 0) na głębokości 0. L/R – x Makulacha i Binka, center – czy środek sceny jest widoczny
    * (telefon: plansza jest pod sceną; komputer: środek zasłania plansza).
    */
   T.layout = ({ L, R: Rx, scr, center }) => {
@@ -218,7 +322,11 @@ export function buildTown({ lights = 2 } = {}) {
       T.market.position.set(scr(Rx, -6.2), 0, -6.2);
       T.kiosk.position.set(scr(L, -5.9), 0, -5.9);
     }
+    mirrors[0].position.x = T.market.position.x;
+    mirrors[1].position.x = T.lampL.position.x;
+    mirrors[2].position.x = T.lampR.position.x;
   };
+  T.update(0,0,0);
   T.lights = [T.lampL.userData.light, T.lampR.userData.light, T.neonLight];
   return T;
 }

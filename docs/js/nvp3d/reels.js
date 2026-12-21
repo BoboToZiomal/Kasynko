@@ -1,11 +1,12 @@
 /* Drezdenko kontra Chybice – bębny w WebGL (to samo płótno co scena 3D, drugi przebieg z kamerą ortograficzną).
-   Symbole: atlas tekstur zrobiony z obecnych rysunków SVG (ostre + rozmyte w pionie do kręcenia).
+   Symbole: atlas tekstur zrobiony z modeli 3D lub zapasowych rysunków SVG (ostre + rozmyte w pionie do kręcenia).
    Wszystkie symbole to jedna siatka instancjonowana (jedno wywołanie rysowania), efekty (koła, piana, kurz) – druga.
    Moduł tylko POKAZUJE: wynik (symbole, żule, mnożniki) przychodzi z serwera przez zdarzenia sekwencera.
    Układ: piksele CSS siatki bębnów, (0,0) = lewy górny róg, y w dół (w scenie ujemne). */
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
-import { proceduralFighter } from './fighter.js?v=121';
+import { proceduralFighter } from './fighter.js?v=160';
+import { renderSymbols } from './symbols.js';
 import * as TX from './textures.js';
 
 const SYMS = ['h1', 'h2', 'h3', 'h4', 'l1', 'l2', 'l3', 'l4', 'S'];
@@ -49,16 +50,29 @@ async function drawSvg(g, svg, x, y, size, { drop = [] } = {}) {
   for (const t of texts) { g.fillStyle = t.fill; g.font = `${t.size * k}px ${TX.FONT}`; g.fillText(t.s, x + t.x * k, y + t.y * k); }
   g.restore();
 }
-async function buildAtlas(SYM) {
+async function buildAtlas(SYM, renderer) {
   await TX.fontsReady();
   const cv = document.createElement('canvas'); cv.width = C * COLS; cv.height = C * ROWS;
   const g = cv.getContext('2d');
   const at = (slot) => [(slot % COLS) * C, Math.floor(slot / COLS) * C];
   const pad = (C * (1 - SCALE)) / 2, S = C * SCALE;
   const tmp = document.createElement('canvas'); tmp.width = tmp.height = C; const tg = tmp.getContext('2d');
+  let draw;
+  try { draw = renderSymbols(renderer, C, SYMS); }
+  catch (error) { console.warn('Używam symboli SVG', error); }
   for (const s of SYMS) {
     tg.clearRect(0, 0, C, C);
-    await drawSvg(tg, SYM[s], pad, pad, S);
+    if (draw) {
+      draw(tg, SLOT[s], pad, pad, S);
+      if (WHEELS[s]) {
+        const [u,v] = at(SLOT[s + 'body']);
+        g.drawImage(tmp,u,v);
+        for (const [x,y] of WHEELS[s].at) {
+          tg.beginPath(); tg.arc(pad+S*x/100,pad+S*y/100,S*WHEELS[s].d/250,0,Math.PI*2);
+          tg.strokeStyle = '#bfdeee'; tg.lineWidth = 6; tg.stroke();
+        }
+      }
+    } else await drawSvg(tg, SYM[s], pad, pad, S);
     const [x, y] = at(SLOT[s]); g.drawImage(tmp, x, y);
     // rozmycie ruchu: kilka przesuniętych w pionie kopii
     const [bx, by] = at(SLOT[s + '~']);
@@ -69,22 +83,22 @@ async function buildAtlas(SYM) {
     g.restore(); g.globalAlpha = 1;
   }
   // składak i wózek bez kół (koła osobno)
-  for (const [s, sel] of [['h3', 'circle[r="16"]'], ['h4', 'circle[cy="78"]']]) {
+  if (!draw) for (const [s, sel] of [['h3', 'circle[r="16"]'], ['h4', 'circle[cy="78"]']]) {
     const [x, y] = at(SLOT[s + 'body']); await drawSvg(g, SYM[s], x + pad, y + pad, S, { drop: [sel] });
   }
   {   // koło roweru: opona, szprychy, piasta
     const [x, y] = at(SLOT.wheelBig), c = C / 2, R = C * (16 / 40);
     g.save(); g.translate(x + c, y + c);
-    g.strokeStyle = '#2b2b33'; g.lineWidth = C * (5 / 40); g.beginPath(); g.arc(0, 0, R, 0, 7); g.stroke();
+    g.strokeStyle = '#cbe6f5'; g.lineWidth = C * (5 / 40); g.beginPath(); g.arc(0, 0, R, 0, 7); g.stroke();
     g.strokeStyle = '#8a8f99'; g.lineWidth = C * 0.018;
     for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * R * 0.85, Math.sin(a) * R * 0.85); g.stroke(); }
-    g.fillStyle = '#2b2b33'; g.beginPath(); g.arc(0, 0, C * 0.05, 0, 7); g.fill();
+    g.fillStyle = '#cbe6f5'; g.beginPath(); g.arc(0, 0, C * 0.05, 0, 7); g.fill();
     g.restore();
   }
   {   // kółko wózka: guma, piasta, biały znacznik (widać obrót)
     const [x, y] = at(SLOT.wheelSmall), c = C / 2;
     g.save(); g.translate(x + c, y + c);
-    g.fillStyle = '#2b2b33'; g.beginPath(); g.arc(0, 0, C * (7 / 18), 0, 7); g.fill();
+    g.fillStyle = '#cbe6f5'; g.beginPath(); g.arc(0, 0, C * (7 / 18), 0, 7); g.fill();
     g.fillStyle = '#9aa3b5'; g.beginPath(); g.arc(0, 0, C * (2.5 / 18), 0, 7); g.fill();
     g.fillStyle = '#e8ecf4'; g.fillRect(-C * 0.025, -C * 0.37, C * 0.05, C * 0.2);
     g.restore();
@@ -177,7 +191,15 @@ function portraits(renderer) {
   for (const who of ['D', 'C']) {
     const f = proceduralFighter(who);
     f.object.rotation.y = who === 'D' ? 0.35 : -0.35;
-    f.play('victory', { fade: 0 }); f.update(0.66);
+    // Garda mieści obie rękawice w wąskiej kolumnie bębna.
+    f.play('idle', { fade: 0 }); f.update(0.66);
+    // Dopasuj odległość kamery do szerokości gardy i prowadnicy, także podczas pulsowania karty.
+    const bounds = new THREE.Box3().setFromObject(f.object,true);
+    const center = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    const depth = Math.max(size.y, size.x * PORTRAIT) * .55 / Math.tan(THREE.MathUtils.degToRad(cam.fov/2));
+    cam.position.set(center.x,center.y,bounds.max.z+depth);
+    cam.lookAt(center);
     scene.add(f.object);
     const rt = new THREE.WebGLRenderTarget(256, Math.round(256 * PORTRAIT), { samples: 4 });
     renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
@@ -190,7 +212,7 @@ function portraits(renderer) {
 
 // ───────── bębny ─────────
 export async function createReels({ renderer, SYM, reduced = false }) {
-  const atlas = await buildAtlas(SYM);
+  const atlas = await buildAtlas(SYM, renderer);
   const scene = new THREE.Scene();
   const cam = new THREE.OrthographicCamera(0, 1, 0, -1, -10, 10);
   // tło bębnów (jak dotychczasowe: ciemna zieleń → brąz)
@@ -326,7 +348,7 @@ export async function createReels({ renderer, SYM, reduced = false }) {
       if (!cd.g.visible) return;
       cd.bgm.position.set((r + 0.5) * cw, -(gh / 2) - cd.y, 0);
       cd.bgm.scale.set(cw * cd.sx, gh * cd.sy, 1);
-      const pw = Math.min(cw * 1.4, (gh * 0.62) / PORTRAIT) * cd.sx, ph = pw * PORTRAIT;
+      const pw = Math.min(cw, (gh * 0.62) / PORTRAIT) * cd.sx, ph = pw * PORTRAIT;
       cd.pm.position.set((r + 0.5) * cw, -(gh * 0.53) - cd.y + (gh * (1 - cd.sy)) * 0.4, 0);
       cd.pm.scale.set(pw, ph * cd.sy, 1);
       cd.bgm.material.opacity = cd.a * view.fade; cd.pm.material.opacity = cd.a * view.fade;
@@ -409,7 +431,10 @@ export async function createReels({ renderer, SYM, reduced = false }) {
       tl.call(() => bubbles(i), null, at + 0.1);
       tl.to(c, { keyframes: [{ rot: 0.12, duration: 0.12 }, { rot: -0.1, duration: 0.16 }, { rot: 0.05, duration: 0.14 }, { rot: 0, duration: 0.14 }] }, at);
     } else if (s === 'h2') {   // PKS trąbi i rusza
-      tl.call(() => puff(i), null, at + 0.12);
+      tl.call(() => {
+        puff(i);
+        emit({ x:(Math.floor(i/5)+.84)*cw, y:(i%5+.59)*ch, s:cw*.42, da:-2.6, life:.39, slot:SLOT.bubble, add:true });
+      }, null, at + 0.12);
       tl.to(c, { keyframes: [{ sx: 1.12, sy: 0.9, duration: 0.1 }, { sx: 1, sy: 1, duration: 0.12 }] }, at);
       tl.to(c, { keyframes: [{ dx: 0.2, duration: 0.35, ease: 'power2.in' }, { dx: 0, duration: 0.45, ease: 'power2.out' }] }, at + 0.15);
     } else if (s === 'h3') {   // składak kręci kołami
@@ -419,6 +444,10 @@ export async function createReels({ renderer, SYM, reduced = false }) {
       tl.to(c, { keyframes: [{ dx: 0.16, w1: 0.16 / 0.075, w2: 0.16 / 0.075, duration: 0.4, ease: 'power1.out' }, { dx: -0.05, w1: -0.05 / 0.075, w2: -0.05 / 0.075, duration: 0.3 }, { dx: 0, w1: 0, w2: 0, duration: 0.25 }] }, at);
     } else if (s === 'l1') {   // klapek klapie
       tl.to(c, { keyframes: [{ rot: -0.4, sy: 0.85, duration: 0.1 }, { rot: 0.3, sy: 1.05, duration: 0.12 }, { rot: -0.25, sy: 0.9, duration: 0.11 }, { rot: 0.12, sy: 1, duration: 0.11 }, { rot: 0, duration: 0.12 }] }, at);
+    } else if (s === 'l2') {
+      tl.to(c, { rot: 0.11, duration: 0.11, repeat: 3, yoyo: true }, at);
+    } else if (s === 'l4') {
+      tl.to(c, { sy: 1.21, sx: 0.8, duration: 0.22, repeat: 1, yoyo: true }, at);
     } else if (s === 'l3') {   // reklamówka szeleści
       tl.to(c, { keyframes: Array.from({ length: 8 }, (_, k) => ({ rot: (k % 2 ? -1 : 1) * 0.07 * (1 - k / 8), sx: k % 2 ? 0.95 : 1.05, duration: 0.06 })).concat([{ rot: 0, sx: 1, duration: 0.08 }]) }, at);
     } else if (s === 'S') {

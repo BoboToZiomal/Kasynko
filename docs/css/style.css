@@ -1523,15 +1523,13 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 @keyframes zlR { 0%, 100% { transform: none; } 20% { transform: translateX(6px); } 32% { transform: translateX(-9px); } 48% { transform: translateX(3px); } 62% { transform: translateX(-9px); } 80% { transform: none; } }
 @keyframes zlBurst { 0%, 30% { opacity: 0; transform: scale(.2) rotate(-25deg); } 40% { opacity: 1; transform: scale(1.3) rotate(6deg); } 52% { transform: scale(.95); } 64% { transform: scale(1.25) rotate(-4deg); } 100% { opacity: 1; transform: none; } }
 
-/* Drezdenko kontra Chybice: przepychanka, klapek leci łukiem, VS pulsuje */
+/* Drezdenko kontra Chybice: przepychanka, VS pulsuje */
 .nv-vs { transform-box: fill-box; transform-origin: center; }
 :is(.tile, .cat-card):hover .nv-l { animation: nvL 1.2s ease-in-out both; }
 :is(.tile, .cat-card):hover .nv-r { animation: nvR 1.2s ease-in-out both; }
-:is(.tile, .cat-card):hover .nv-kl { animation: nvKl 1s cubic-bezier(.3,.6,.4,1) both; }
 :is(.tile, .cat-card):hover .nv-vs { animation: nvVs .5s .9s both; }
 @keyframes nvL { 0%, 100% { transform: none; } 25% { transform: translateX(5px) rotate(10deg); } 45% { transform: translateX(-2px) rotate(-4deg); } 65% { transform: translateX(5px) rotate(10deg); } }
 @keyframes nvR { 0%, 100% { transform: none; } 25% { transform: translateX(-5px) rotate(-10deg); } 45% { transform: translateX(2px) rotate(4deg); } 65% { transform: translateX(-5px) rotate(-10deg); } }
-@keyframes nvKl { 0% { opacity: 0; transform: translate(8px, 42px) rotate(-540deg); } 15% { opacity: 1; } 55% { transform: translate(-14px, -10px) rotate(-200deg); } 100% { opacity: 1; transform: none; } }
 @keyframes nvVs { 0%, 100% { transform: none; } 50% { transform: scale(1.5); } }
 
 /* wyzwania: nagrody za top 3, remisy */

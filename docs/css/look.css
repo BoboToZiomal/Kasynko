@@ -263,3 +263,47 @@ body { background: var(--bg); }
 .rc.outside.red-bet { border-color: #b5142f; }
 .rc.outside.black-bet { border-color: #3a3a40; }
 .recent-results span.n-red.w, .recent-results span.n-black.w, .recent-results span.n-green.w { box-shadow: 0 0 0 2px var(--gold); }
+
+/* Drezdenko kontra Chybice */
+.nv-payouts { grid-column:1/-1; order:3; background:var(--panel); border-top:1px solid #ffffff17; }
+.nv-payouts summary { cursor:pointer; padding:14px 18px; font-weight:700; color:#ffda8b; }
+.nv-shell .nv-name { padding:3px 9px; background:#0e101bd9; border-radius:8px; text-shadow:0 1px 3px #000; }
+.nv-shell .nv-name small { color:#eee3d7; }
+.nv-shell .nv-hero.dim { opacity:.9; filter:none; }
+.nv-shell .nv-stage:not(.glreels) .nv-gridwrap, .nv-shell .glreels .nv-gridwrap::before { background:linear-gradient(115deg,#89da83,#255035 33%,#996023 67%,#ffb054); box-shadow:0 9px 22px #0008,inset 0 1px 2px #fff9,inset 0 -3px 4px #180f11ab; }
+.nv-line-detail { margin-right:10px; font:700 13px system-ui; font-variant-numeric:tabular-nums; }
+.nv-shell .zl-win { text-shadow:0 1px 4px #000; font-variant-numeric:tabular-nums; }
+@media(max-width:900px) {
+  .nv-shell .game-side { display:grid; grid-template-columns:minmax(0,1fr) 32%; gap:8px; padding:10px; }
+  .nv-shell .game-side > * { grid-column:1/-1; min-width:0; }
+  .nv-shell .game-side > .field { grid-column:1; grid-row:1; }
+  .nv-shell #nv-spin { grid-column:2; grid-row:1; align-self:end; min-height:44px; padding:8px 4px; font-size:15px; }
+  .nv-shell .nv-side { padding:7px 9px; }
+  .nv-shell .nv-side b { font-size:14px; }
+  .nv-shell .nv-side small { font-size:11px; }
+  .nv-shell .s3d .nv-hero { height:clamp(96px,15svh,148px); }
+  .nv-shell .nv-name { font-size:14px; }
+  .nv-shell .nv-name small { display:none; }
+  .nv-shell .nv-arena { gap:4px; padding:4px 8px 8px; }
+  .nv-shell .nv-board { gap:4px; width:min(100%,max(232px,100svh - 450px)); justify-self:center; min-width:0; }
+  .nv-shell .nv-title { font-size:18px; }
+  .nv-shell .glreels .nv-board > .zl-win { min-height:24px; font-size:14px; }
+  .nv-line-detail { font-size:11px; margin-right:6px; }
+}
+.nv-impact-ray,.nv-impact-dust { position:absolute; left:0; top:0; opacity:0; pointer-events:none; }
+.nv-impact-ray { width:32px; height:3px; border-radius:50%; background:linear-gradient(90deg,transparent,#ffb340,#fffbe9); box-shadow:0 0 7px #ffae46; }
+.nv-impact-dust { width:52px; height:24px; border-radius:50%; background:radial-gradient(ellipse,#d8b69e99,transparent 70%); }
+.nv-shell .s3d-on .nv-hero.dim .nv-name { opacity:.9; }
+.nv-shell .s3d-on .nv-arena:is(.fight-on,.big-on) .nv-hero .nv-name { opacity:0; }
+@media(max-width:900px) {
+  .nv-shell .game-side:has(#nv-spin[data-slot]) > .field { grid-column:1/-1; }
+  .nv-shell .nv-title, .nv-shell .zl-win { background:linear-gradient(90deg,transparent,#0b0c19e6 18% 82%,transparent); }
+  .nv-shell .glreels .nv-arena.bonus-on .nv-name { opacity:0; }
+}
+
+.nv-spark {
+  position:absolute; top:0; left:0; width:12px; height:2px; opacity:0;
+  pointer-events:none; border-radius:100%; transform-origin:center;
+  background:linear-gradient(90deg,transparent,#ffb52e 50%,#fff9cf);
+  box-shadow:0 0 6px #ff8a27; mix-blend-mode:screen;
+}
