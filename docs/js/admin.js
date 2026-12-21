@@ -687,6 +687,11 @@
           <input class="input" type="number" name="maxRegistrationsPerIp" min="0" step="1" value="${s.maxRegistrationsPerIp}"></div>
         <p class="muted" style="font-size:13px;margin:-4px 0 18px">Urządzenie rozpoznajemy po identyfikatorze zapisanym w przeglądarce (da się go obejść trybem prywatnym), dlatego najpewniejsza jest akceptacja kont. W zakładce „Gracze” konta z tym samym urządzeniem lub IP są oznaczone.</p>
 
+        ${Array.isArray(s.wheelPrizes) ? `<h3 style="margin-top:8px">Darmowe koło – nagrody</h3>
+        <p class="muted" style="font-size:13px;margin:-4px 0 12px">Jedno kręcenie na 24 godziny dla zaakceptowanego konta. Koło ma ${s.wheelPrizes.length} równych pól, każde z szansą ${100 / s.wheelPrizes.length}%. Ta sama kwota na kilku polach wypada częściej. Każde pole: pełna kwota od 500 do 1000 ŻK.</p>
+        <div class="fw-adm">${s.wheelPrizes.map((p, i) => `<label><span class="dim">Pole ${i + 1}</span><input class="input" type="number" min="500" max="1000" step="1" required data-wheel value="${Number(p)}"></label>`).join('')}</div>
+        <p class="muted" style="font-size:13px;margin:8px 0 18px" id="fw-sum"></p>` : ''}
+
         <h3 style="margin-top:8px">Wyzwania tygodniowe – nagrody</h3>
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Top 3 każdej kategorii dostaje nagrody automatycznie po zakończeniu tygodnia (poniedziałek 00:00). Remis = to samo miejsce i ta sama nagroda dla każdego. 0 = bez nagrody.</p>
         <div class="ch-prizes-adm" style="margin-bottom:18px">
@@ -742,6 +747,17 @@
         toast(`${name}: ${on ? 'wyłączona' : 'włączona'}`, 'ok');
       } catch (ex) { toast(ex.message, 'err'); } finally { b.disabled = false; paint(); }
     }));
+    const wheelVals = () => $$('[data-wheel]', $('#st')).map((inp) => Number(inp.value));
+    const wheelSum = () => {
+      const v = wheelVals(), el = $('#fw-sum');
+      if (!el) return;
+      if (v.some((p) => !Number.isInteger(p) || p < 500 || p > 1000)) { el.textContent = 'Popraw pola: każde to pełna kwota od 500 do 1000 ŻK.'; return; }
+      const n = new Map();
+      v.forEach((p) => n.set(p, (n.get(p) || 0) + 1));
+      el.textContent = `Szanse graczy: ${[...n].sort((a, b) => a[0] - b[0]).map(([p, k]) => `${p} ŻK – ${(k * 100) / v.length}%`).join(', ')}. Średnio ${fmt(v.reduce((a, b) => a + b, 0) * 100 / v.length)} ŻK na kręcenie.`;
+    };
+    $$('[data-wheel]', $('#st')).forEach((inp) => (inp.oninput = wheelSum));
+    wheelSum();
     const cpj = $('#cpj');
     const cpjPaint = (j) => {
       cpj.pool.value = (j.pool / 100).toFixed(2); cpj.start.value = (j.start / 100).toFixed(2);
@@ -770,6 +786,7 @@
       for (const k of ['adsReward', 'adsRewardDaily', 'adsRewardGap']) payload[k] = Number(f[k].value);
       payload.challengePrizes = {};
       $$('[data-prize]', f).forEach((inp) => { (payload.challengePrizes[inp.dataset.prize] ||= [0, 0, 0])[+inp.dataset.place] = Number(inp.value) || 0; });
+      if (Array.isArray(s.wheelPrizes)) payload.wheelPrizes = wheelVals();
       payload.requireApproval = f.requireApproval.checked;
       payload.registrationOpen = f.registrationOpen.checked;
       payload.gameLimits = {};

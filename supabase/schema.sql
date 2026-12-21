@@ -577,6 +577,8 @@ alter table kasyno.users add column if not exists code_fail_at timestamptz;
 alter table kasyno.users add column if not exists prestige int not null default 0;      -- liczba prestiży (odznaka przy nicku)
 alter table kasyno.users add column if not exists stats_from timestamptz;                -- reset statystyk przez admina: od tej chwili liczą się statystyki
 alter table kasyno.users add column if not exists prestige_at timestamptz;               -- ostatni prestiż: od tej chwili liczą się statystyki
+alter table kasyno.users add column if not exists last_wheel timestamptz;                -- darmowe koło: ostatnie kręcenie (jedno na 24 godziny)
+alter table kasyno.users add column if not exists last_wheel_amount bigint;              -- darmowe koło: ostatnia nagroda (w setnych ŻK)
 
 create table if not exists kasyno.settings (
   key   text primary key,
@@ -730,7 +732,7 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":false,"loanLateFeePct":0,"prestigeCost":100000,"prestigeReward":25000,"achRewardMult":1,"rakebackPct":1,"adsEnabled":false,"adsTest":false,"adsClient":"ca-pub-5399189990508356","adsSlot":"","adsRewardEnabled":false,"adsReward":20,"adsRewardDaily":5,"adsRewardGap":3,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
+  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":false,"loanLateFeePct":0,"prestigeCost":100000,"prestigeReward":25000,"achRewardMult":1,"rakebackPct":1,"adsEnabled":false,"adsTest":false,"adsClient":"ca-pub-5399189990508356","adsSlot":"","adsRewardEnabled":false,"adsReward":20,"adsRewardDaily":5,"adsRewardGap":3,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]},"wheelPrizes":[1000,500,600,700,500,800,600,500,700,600]}'::jsonb
          || coalesce((select jsonb_object_agg(key, value) from kasyno.settings
                       where key not in ('loansEnabled', 'loanLateFeePct')), '{}'::jsonb)
 $$;
@@ -920,6 +922,23 @@ begin
   return r;
 end $$;
 
+/** Darmowe koło: 10 równych pól, na każdym pełna kwota od 500 do 1000 ŻK. Szansa na kwotę = liczba jej pól × 10%. */
+create or replace function kasyno.wheel_ok(p jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+  select case when jsonb_typeof(p) = 'array' then (
+    select count(*) = 10 and bool_and(case when jsonb_typeof(x) = 'number'
+             then (x #>> '{}')::numeric between 500 and 1000 and (x #>> '{}')::numeric % 1 = 0 else false end)
+    from jsonb_array_elements(p) x) else false end
+$$;
+
+/** Darmowe koło gracza: ile milisekund do następnego kręcenia (0 = można kręcić) i ostatnia nagroda. */
+create or replace function kasyno.wheel_json(u kasyno.users) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'waitMs', greatest(0, coalesce(kasyno.ms(u.last_wheel + interval '24 hours') - kasyno.ms(now()), 0)),
+    'last', u.last_wheel_amount)
+$$;
+
 /** Reklamy z nagrodą: ile jeszcze dziś (ostatnie 24 h) i kiedy następna. null = wyłączone. */
 create or replace function kasyno.ad_status(p_uid bigint) returns jsonb
 language plpgsql stable set search_path = '' as $$
@@ -958,6 +977,7 @@ begin
     'ads', kasyno.ad_status(u.id),
     'bonus', kasyno.bonus_json(u) -> 'daily',
     'bonuses', kasyno.bonus_json(u),
+    'wheel', kasyno.wheel_json(u),
     'tokens', coalesce((select jsonb_object_agg(t.game, t.amount) from kasyno.game_tokens t where t.user_id = u.id and t.amount > 0), '{}'::jsonb),
     'unread', (select count(*) from kasyno.notifications n where n.user_id = u.id and n.read_at is null and n.kind <> 'loan' and n.link is distinct from '#/credit'),
     'ach', jsonb_build_object('n', (select count(*) from kasyno.user_achievements a where a.user_id = u.id),
@@ -1223,6 +1243,24 @@ begin
   return jsonb_build_object('amount', amt, 'kind', p_kind, 'user', kasyno.user_json(u.id));
 end $$;
 
+/** Darmowe koło: jedno kręcenie na 24 godziny dla zaakceptowanego konta. Wynik losuje serwer, każde pole ma tę samą szansę.
+    Nagroda nie zależy od salda, przegranych, poziomu VIP ani prestiżu. */
+create or replace function public.dk_wheel_spin(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u kasyno.users := kasyno.auth(p_token); prizes jsonb := kasyno.settings_all() -> 'wheelPrizes'; f int; amt bigint;
+begin
+  if not u.is_approved then perform kasyno.fail('Twoje konto czeka na akceptację administratora'); end if;
+  if not kasyno.wheel_ok(prizes) then perform kasyno.fail('Darmowe koło jest chwilowo niedostępne'); end if;
+  f := kasyno.rand_int(jsonb_array_length(prizes));
+  amt := round((prizes ->> f)::numeric * 100)::bigint;
+  -- czas sprawdza ten sam UPDATE, który go zapisuje: z dwóch kliknięć naraz nagrodę daje tylko jedno
+  update kasyno.users set last_wheel = now(), last_wheel_amount = amt
+  where id = u.id and (last_wheel is null or last_wheel <= now() - interval '24 hours');
+  if not found then perform kasyno.fail('Darmowe kręcenie już wykorzystane. Następne jest 24 godziny po poprzednim.'); end if;
+  perform kasyno.adjust(u.id, amt, 'bonus', 'Darmowe koło', null);
+  return jsonb_build_object('field', f, 'amount', amt, 'prizes', prizes, 'user', kasyno.user_json(u.id));
+end $$;
+
 -- ═══════════════════════════ API: dane publiczne ═══════════════════════════
 create or replace function public.dk_config(p_token text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -1233,6 +1271,7 @@ begin
     'registrationOpen', s->'registrationOpen', 'hourlyBonus', s->'hourlyBonus', 'dailyBonus', s->'dailyBonus',
     'weeklyBonus', s->'weeklyBonus', 'monthlyBonus', s->'monthlyBonus', 'prestigeCost', s->'prestigeCost', 'prestigeReward', s->'prestigeReward', 'achRewardMult', s->'achRewardMult',
     'rakebackPct', s->'rakebackPct', 'rakebackRates', kasyno.rakeback_rates(),
+    'wheelPrizes', case when kasyno.wheel_ok(s->'wheelPrizes') then s->'wheelPrizes' end,
     'ads', case when coalesce((s->>'adsEnabled')::boolean, false) and coalesce(s->>'adsClient', '') <> '' then jsonb_build_object(
       'client', s->>'adsClient', 'slot', nullif(s->>'adsSlot', ''), 'test', coalesce((s->>'adsTest')::boolean, false),
       'reward', coalesce((s->>'adsRewardEnabled')::boolean, false) and coalesce((s->>'adsReward')::numeric, 0) > 0) end,
@@ -4748,6 +4787,9 @@ begin
           end if;
         end loop;
         insert into kasyno.settings values (k, newgl) on conflict (key) do update set value = excluded.value;
+      elsif k = 'wheelPrizes' then
+        if not kasyno.wheel_ok(v) then perform kasyno.fail('Darmowe koło: na każdym z 10 pól pełna kwota od 500 do 1000 ŻK'); end if;
+        insert into kasyno.settings values (k, v) on conflict (key) do update set value = excluded.value;
       elsif k = 'adsClient' then
         if coalesce(v #>> '{}', '') !~ '^(ca-pub-[0-9]{10,20})?$' then
           perform kasyno.fail('Identyfikator wydawcy AdSense wygląda tak: ca-pub-1234567890123456');

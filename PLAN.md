@@ -85,8 +85,8 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 | 9 | Nr 16: usunięcie kredytu | Grafik 3D, Pomocnik | wysoka | decyzja | zamknięte, OK Testera (prawdziwa baza zmieniona 2026-12-21, za zgodą właściciela) |
 | 10 | Nr 11: pomoc i odpowiedzialna gra | Pomocnik | średnia | kod i źródło | zamknięte, OK Testera |
 | 11 | Nr 13: krótsze nazwy i porządki w tekstach | Pomocnik | średnia | pliki | zamknięte, OK Testera (nazwy w bazie zostają stare, decyzja właściciela) |
-| 12 | Nr 17: darmowe koło | Grafik 3D, Pomocnik | średnia | decyzja | do zrobienia |
-| 13 | Nr 4: dźwięk na iPhonie | Grafik 3D, właściciel sprawdza | średnia | przypuszczenie z kodu | do zrobienia |
+| 12 | Nr 17: darmowe koło | Grafik 3D, Pomocnik | średnia | decyzja | zamknięte, OK Testera (prawdziwa baza i publikacja czekają na zgodę właściciela) |
+| 13 | Nr 4: dźwięk na iPhonie | Grafik 3D, właściciel sprawdza | średnia | przypuszczenie z kodu | w toku (Grafik 3D) |
 | 14 | Nr 5: stół ruletki bez myszy | Grafik 3D, Pomocnik | średnia | przeglądarka i kod | do zrobienia |
 | 15 | Nr 3: utrata grafiki i pamięć | Grafik 3D | średnia | próba w przeglądarce | do zrobienia |
 | 16 | Nr 12: ograniczenie ruchu | Grafik 3D | średnia | przeglądarka | do zrobienia |
@@ -107,7 +107,7 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 - **Test:** Tester sprawdza połączoną wersję lokalnie, krótko.
 - **Baza i publikacja:** po OK Testera Koordynator wgrywa `2026-12_usuniecie_kredytu.sql` do prawdziwej bazy i wypycha stronę.
 - **Baza:** `2026-12_usuniecie_kredytu.sql` wgrana do prawdziwej bazy 2026-12-21. Otwartych kredytów nie było, salda, transakcje i historia bez zmian. Ranking właściciela był już w bazie.
-- **Status:** baza gotowa, strona wypchnięta z tym commitem
+- **Status:** zamknięte, strona opublikowana 2026-12-21 (e947c71, wersja 162). Na żywo bez logowania sprawdzone: brak kredytu, stary link, 6 stron bez błędów
 
 ### 6. Plinko Auto i pusta plansza
 
@@ -230,6 +230,7 @@ Szukaj po tekście. Zmieniamy tylko napisy widoczne dla gracza, nie adresy, kody
 
 - **Co:** jedno darmowe kręcenie na 24 godziny dla każdego zaakceptowanego konta. Wynik losuje serwer. Koło nie zależy od przegranych ani pustego salda i nie zachęca do powrotu po przegranej. Nagrody: od 500 do 1000 ŻK, administrator może je zmienić.
 - **Pliki:** `supabase/schema.sql`, `docs/js/app.js` (promocje, 1472-1515), `docs/js/admin.js`, `docs/css/style.css`
+- **Stan (2026-12-21):** kod gotowy, `2026-12_darmowe_kolo.sql` wgrany dwa razy do bazy testowej, salda bez zmian. Domyślnie 10 pól po 10%: 500 ×3, 600 ×3, 700 ×2, 800, 1000, średnio 650 ŻK. Do bazy testowej wgrany też ranking właściciela. Prawdziwa baza po osobnej zgodzie.
 - **Gotowe, gdy:** drugie kręcenie przed czasem odrzuca serwer, także przy dwóch kliknięciach naraz, koło staje na wylosowanej nagrodzie, saldo rośnie dokładnie o nią, a szanse są podane na ekranie.
 
 ### 18. Ustawka 3D jako nowa, osobna gra

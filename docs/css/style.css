@@ -3229,3 +3229,45 @@ body.fx-bw-on .result-pop { visibility: hidden; }
   .rc-hn small { font-size: 11px; }
   .rc-hm { font-size: 14px; }
 }
+
+/* ───────── Promocje: darmowe koło ───────── */
+.fw-card { gap: 28px; background: radial-gradient(circle at 22% 50%, rgba(224,38,63,.24), transparent 52%), linear-gradient(120deg, #2c1119, #150c0f); }
+.fw-stage { position: relative; width: 320px; aspect-ratio: 1; flex: none; margin: 8px 0 0; }
+.fw-disc { position: absolute; inset: 0; will-change: transform; }
+.fw-disc svg { width: 100%; height: 100%; }
+.fw-rim { fill: #0e0709; stroke: rgba(255,255,255,.16); stroke-width: 1.5; }
+.fw-f { fill: #a3142f; stroke: #0e0709; stroke-width: 2.5; }
+.fw-f.odd { fill: #3a1822; }
+.fw-f.top { fill: #f0b431; }
+.fw-win { fill: rgba(255,255,255,.12); stroke: #fff; stroke-width: 4; stroke-linejoin: round; opacity: 0; }
+.fw-win.on { opacity: 1; }
+.fw-t text { fill: #fff; text-anchor: middle; font-family: var(--display); font-size: 36px; letter-spacing: .5px; }
+.fw-t .u { font-family: var(--font); font-size: 14px; font-weight: 700; opacity: .8; }
+.fw-t.top text { fill: var(--gold-ink); }
+.fw-peg { fill: #f3dfe3; }
+.fw-hub { position: absolute; inset: 0; margin: auto; width: 24%; height: 24%; border-radius: 50%; display: grid; place-items: center;
+  background: #150c0f; box-shadow: 0 0 0 4px #0e0709, 0 6px 18px rgba(0,0,0,.55); }
+.fw-hub svg { width: 72%; height: 72%; }
+.fw-ptr { position: absolute; top: -12px; left: 50%; width: 9%; margin-left: -4.5%; transform-origin: 50% 28%; overflow: visible; filter: drop-shadow(0 3px 5px rgba(0,0,0,.6)); }
+.fw-ptr path { fill: #fff; }
+.fw-ptr circle { fill: #a3142f; }
+.fw-side { flex: 1; min-width: 260px; }
+.fw-side p { margin: 0 0 16px; }
+.fw-btn { min-width: 220px; font-variant-numeric: tabular-nums; }
+.fw-side .fw-msg { margin: 10px 0 0; min-height: 21px; color: var(--muted); }
+.fw-side .fw-msg.ok { color: var(--green); }
+.fw-side .fw-msg.err { color: #ff8da0; }
+.fw-odds { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 14px; font-size: 13px; }
+.fw-odds .k { color: var(--muted); }
+.fw-odds ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.fw-odds li { padding: 4px 10px; border-radius: 6px; background: rgba(255,255,255,.07); color: var(--muted); font-variant-numeric: tabular-nums; }
+.fw-odds li b { color: #fff; }
+@media (max-width: 640px) {
+  .fw-card { flex-direction: column; align-items: stretch; gap: 18px; padding: 22px 18px; }
+  .fw-stage { width: min(280px, 100%); margin: 8px auto 0; }
+  .fw-side { min-width: 0; }
+  .promo-card.fw-card h3 { padding-right: 0; font-size: 23px; }
+  .fw-btn { width: 100%; }
+}
+.fw-adm { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 10px; }
+.fw-adm label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }

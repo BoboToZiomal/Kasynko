@@ -136,6 +136,7 @@ const App = (() => {
     [/^\/me$/, () => ['dk_me', {}]],
     [/^\/me\/password$/, (m, b) => ['dk_change_password', { p_old: b.oldPassword, p_new: b.newPassword }]],
     [/^\/bonus\/(hourly|daily|weekly|monthly)$/, (m) => ['dk_claim_bonus', { p_kind: m[1] }]],
+    [/^\/games\/wheel\/spin$/, () => ['dk_wheel_spin', {}]],   // darmowe koło; /games/ = saldo pokazujemy dopiero, gdy koło stanie
     [/^\/rakeback$/, (m, b) => (b === undefined ? ['dk_rakeback', {}] : ['dk_rakeback_claim', {}])],
     [/^\/codes\/redeem$/, (m, b) => ['dk_redeem_code', { p_code: b.code }]],
     [/^\/admin\/codes$/, (m, b) => (b === undefined ? ['dk_admin_codes', {}] : ['dk_admin_code_save', {
@@ -286,10 +287,11 @@ const App = (() => {
       } catch (e) {
         // zakład w wyścigu ma identyfikator żądania (p_req) – powtórzony nie pobierze stawki drugi raz
         if ((readOnly || (fn === 'dk_race_bet' && args.p_req)) && canRetry) { await wait(400 * (attempt + 1)); continue; }
-        throw new Error(e?.name === 'AbortError'
+        // unclear: nie wiadomo, czy serwer zdążył zapisać operację
+        throw Object.assign(new Error(e?.name === 'AbortError'
           ? 'Baza danych nie odpowiada. Jeśli projekt Supabase był długo nieużywany, mógł zostać uśpiony – wejdź na supabase.com i kliknij „Restore project”.'
           : readOnly ? 'Brak połączenia z bazą danych. Sprawdź internet i spróbuj ponownie.'
-            : 'Połączenie zostało przerwane. Sprawdź saldo i historię gier, zanim zagrasz ponownie.');
+            : 'Połączenie zostało przerwane. Sprawdź saldo i historię gier, zanim zagrasz ponownie.'), { unclear: true });
       } finally {
         clearTimeout(timer);
       }
@@ -305,7 +307,7 @@ const App = (() => {
           if (state.user) { state.user = null; renderChrome(); }
         }
         if (res.status === 404 && data?.code === 'PGRST202') throw new Error('Baza nie jest skonfigurowana – uruchom plik supabase/schema.sql w Supabase.');
-        if (res.status >= 500 || transient) throw new Error('Serwer jest chwilowo przeciążony – spróbuj ponownie za moment.');
+        if (res.status >= 500 || transient) throw Object.assign(new Error('Serwer jest chwilowo przeciążony – spróbuj ponownie za moment.'), { unclear: !transient });
         throw new Error(data?.message || `Błąd (${res.status})`);
       }
       if (data && data.error) throw new Error(data.error);
@@ -338,6 +340,7 @@ const App = (() => {
       if (data?.user && Number.isFinite(data.user.balance)) {
         const u = data.user;
         snapshots.set(u, { order, account: accountNo, plinko: fn === 'dk_plinko_drop' });
+        if (u.wheel) u.wheel.readyAt = Date.now() + Number(u.wheel.waitMs || 0);   // liczone od odpowiedzi – zegar urządzenia może się spieszyć
         if (path.startsWith('/games/') && !readOnly && currentBalance(u)) {
           if (view !== viewNo) setUser(u, true);
           // Bezpieczny krok w Minach, Wieży lub Przeprawie nie ma wypłaty ani końcowego setUser.
@@ -1596,6 +1599,195 @@ const App = (() => {
     };
   }
 
+  // ───────────────────────── darmowe koło (promocje) ─────────────────────────
+  // Jedno kręcenie na 24 godziny. Pole losuje serwer (dk_wheel_spin) i on pilnuje czasu – strona tylko zatrzymuje koło
+  // na polu z odpowiedzi. Wszystkie pola są równe, więc szansa na kwotę = liczba pól z tą kwotą.
+  const wheelAmt = (v) => `${Number(v).toLocaleString('pl-PL')} ŻK`;
+  /** Szanse z listy pól: [[kwota, procent], …] od najmniejszej kwoty. */
+  function wheelOdds(prizes) {
+    const n = new Map();
+    prizes.forEach((p) => n.set(Number(p), (n.get(Number(p)) || 0) + 1));
+    return [...n].sort((a, b) => a[0] - b[0]).map(([p, k]) => [p, (k / prizes.length) * 100]);
+  }
+  function wheelDisc(prizes) {
+    const step = 360 / prizes.length, top = Math.max(...prizes), flat = top === Math.min(...prizes), R = 180;
+    const at = (deg, r) => { const a = ((deg - 90) * Math.PI) / 180; return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`; };
+    return `<svg viewBox="-200 -200 400 400" aria-hidden="true"><circle class="fw-rim" r="190"/>
+      ${prizes.map((p, i) => `<path class="fw-f ${!flat && p === top ? 'top' : i % 2 ? 'odd' : ''}" d="M0 0L${at((i - 0.5) * step, R)}A${R} ${R} 0 0 1 ${at((i + 0.5) * step, R)}Z"/>`).join('')}
+      <path class="fw-win" d="M0 0L${at(-0.5 * step, R)}A${R} ${R} 0 0 1 ${at(0.5 * step, R)}Z"/>
+      ${prizes.map((p, i) => `<g class="fw-t ${!flat && p === top ? 'top' : ''}" transform="rotate(${i * step})"><text y="-126">${Number(p)}</text><text class="u" y="-104">ŻK</text></g>`).join('')}
+      ${prizes.map((p, i) => `<circle class="fw-peg" r="4.5" transform="rotate(${(i + 0.5) * step}) translate(0 -186)"/>`).join('')}</svg>`;
+  }
+  /** Ile zostało do kręcenia: „23 godz. 59 min”, „59 min 12 s”, „12 s”. */
+  function wheelLeft(ms) {
+    const s = Math.max(1, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return h ? `${h} godz. ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`;
+  }
+
+  function wheelCard(host) {
+    let prizes = state.config.wheelPrizes;
+    if (!host || !Array.isArray(prizes) || !prizes.length) return;   // baza bez koła: karty nie ma
+    const DAY = 864e5, FULL = 620;                    // FULL: pełna prędkość koła w stopniach na sekundę
+    host.innerHTML = `<div class="promo-card fw-card">
+      <div class="fw-stage"><div class="fw-disc"></div><div class="fw-hub">${logoSvg()}</div>
+        <svg class="fw-ptr" viewBox="0 0 36 50" aria-hidden="true"><path d="M18 48L4.5 17a14.5 14.5 0 1 1 27 0z"/><circle cx="18" cy="14" r="5"/></svg></div>
+      <div class="fw-side">
+        <div class="tag">#DARMOWE KOŁO</div>
+        <h3></h3>
+        <p class="muted">Wynik losuje serwer. Nie zależy od salda, poziomu VIP ani od tego, jak Ci idzie w grach.</p>
+        <button type="button" class="btn btn-lg fw-btn"></button>
+        <p class="fw-msg" role="status"></p>
+        <div class="fw-odds"></div>
+      </div></div>`;
+    const disc = $('.fw-disc', host), ptr = $('.fw-ptr', host), btn = $('.fw-btn', host), msg = $('.fw-msg', host);
+    let busy = false, lost = false, note = null, startedAt = 0, hit = -1;
+    let ang = 0, vel = 0, goal = null, plan = null, raf = 0, prev = 0, ptrA = 0, tickAt = 0;
+
+    const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || (typeof FX !== 'undefined' && !FX.enabled());
+    const left = () => { const w = state.user?.wheel; return w ? (w.readyAt ?? 0) - Date.now() : 0; };
+    const place = () => { disc.style.transform = `rotate(${ang.toFixed(3)}deg)`; ptr.style.transform = `rotate(${(-ptrA).toFixed(2)}deg)`; };
+
+    function drawPrizes() {
+      const low = Math.min(...prizes), high = Math.max(...prizes);
+      $('h3', host).textContent = `${low === high ? wheelAmt(low) : `Od ${Number(low).toLocaleString('pl-PL')} do ${wheelAmt(high)}`} raz na 24\u00a0godziny`;
+      disc.innerHTML = wheelDisc(prizes);
+      $('.fw-odds', host).innerHTML = `<span class="k">Szanse</span><ul>${wheelOdds(prizes).map(([p, c]) => `<li><b>${wheelAmt(p)}</b> ${Math.round(c * 10) / 10}%</li>`).join('')}</ul>`;
+    }
+    const fieldOf = (cents) => prizes.findIndex((p) => Math.round(p * 100) === Number(cents));
+    /** Obrót, przy którym podane pole jest pod wskaźnikiem (-1 = bez nagrody, wtedy najmniejsza kwota). */
+    const angleOf = (i) => -(i < 0 ? prizes.indexOf(Math.min(...prizes)) : i) * (360 / prizes.length);
+    function rest(i) {
+      hit = i; ang = angleOf(i); ptrA = 0;
+      place(); mark();
+    }
+    /** Podświetlenie wylosowanego pola (osobny kształt na wierzchu – sąsiednie pola nie zasłaniają obrysu). */
+    function mark() {
+      const win = $('.fw-win', disc);
+      win.classList.toggle('on', !busy && hit >= 0);
+      win.setAttribute('transform', `rotate(${Math.max(0, hit) * (360 / prizes.length)})`);
+    }
+
+    function paint() {
+      const u = state.user, wait = left();
+      const look = (text, cls, on, icon = I.gift) => { btn.className = `btn btn-lg fw-btn ${cls}`; btn.disabled = !on; btn.innerHTML = `${icon}<span>${text}</span>`; };
+      let info = note;
+      if (!u) look('Zaloguj się, aby zakręcić', 'btn-white', true, '');
+      else if (busy) look(lost ? 'Sprawdzam…' : 'Losowanie…', 'btn-green', false);
+      else if (u.approved === false) { look('Zakręć kołem', 'btn-green', false); info ||= { text: 'Twoje konto czeka na akceptację administratora. Zakręcisz, gdy zostanie zaakceptowane.' }; }
+      else if (lost) look('Sprawdź ponownie', 'btn-blue', true, '');
+      else if (wait > 0) { look(`Kolejne za ${wheelLeft(wait)}`, 'btn-green', false, ''); if (u.wheel?.last) info ||= { text: `Ostatnia nagroda: ${wheelAmt(u.wheel.last / 100)}.` }; }
+      else look('Zakręć kołem', 'btn-green', true);
+      msg.textContent = info?.text || '';
+      msg.className = `fw-msg ${info?.cls || ''}`;
+      mark();
+    }
+
+    // ── ruch: rozpęd → stała prędkość do odpowiedzi serwera → płynne hamowanie na wylosowanym polu ──
+    function frame(ts) {
+      raf = 0;
+      if (!host.isConnected) { plan?.done(); return; }
+      const step = 360 / prizes.length, dt = Math.min(0.2, (ts - prev) / 1000), was = Math.floor((ang + step / 2) / step);
+      prev = ts;
+      if (!plan && goal && vel >= FULL) {
+        // droga hamowania dobrana tak, żeby prędkość na jej początku była równa obecnej (bez szarpnięcia)
+        let dist = (((goal.to - ang) % 360) + 360) % 360 + (goal.fast ? 0 : 720);
+        if (dist < 150) dist += 360;
+        plan = { from: ang, dist, t0: ts, ms: (3000 * dist) / FULL, done: goal.done };
+        goal = null;
+      }
+      if (plan) {
+        const f = Math.min(1, (ts - plan.t0) / plan.ms);
+        ang = plan.from + plan.dist * (1 - (1 - f) ** 3);
+        if (f === 1) { const { done } = plan; plan = null; vel = 0; ptrA = 0; place(); done(); return; }
+      } else {
+        vel = Math.min(FULL, vel + (FULL * dt) / 0.35);
+        ang += vel * dt;
+      }
+      // kołek na granicy pól odchyla wskaźnik i go puszcza
+      const phase = ((((ang + step / 2) % step) + step) % step) / step;
+      ptrA = phase < 0.2 ? Math.max(ptrA * 0.8, phase * 110) : ptrA * 0.8;
+      if (Math.floor((ang + step / 2) / step) !== was && ts - tickAt > 60) { tickAt = ts; Sound.play('tick', 0.7); }
+      place();
+      raf = requestAnimationFrame(frame);
+    }
+    function go() { vel = 0; goal = plan = null; prev = performance.now(); raf ||= requestAnimationFrame(frame); }
+    const halt = (g) => new Promise((done) => { if (raf) goal = { ...g, done }; else done(); });
+
+    /** Nagroda na pasek salda. Gdy w trakcie losowania doszła inna odpowiedź (np. odebrany bonus), jej saldo może nie mieć nagrody – wtedy pytamy o aktualne. */
+    async function settle(u, instant) {
+      setUser(u, instant);
+      if (betUser() !== u) try { setUser((await api('/me')).user, instant); } catch { /* pokaże je następne odświeżenie */ }
+    }
+
+    async function spin() {
+      if (busy) return;
+      busy = true; note = null; startedAt = Date.now();
+      paint();
+      if (!calm()) go();                               // ograniczony ruch: od razu wynik, bez kręcenia
+      let r;
+      try { r = await api('/games/wheel/spin', {}); } catch (e) { await halt({ to: angleOf(-1), fast: true }); check(e); return; }   // bez wyniku koło staje na najmniejszej kwocie
+      if (!host.isConnected) { settle(r.user, true); return; }
+      if (JSON.stringify(r.prizes) !== JSON.stringify(prizes)) { prizes = state.config.wheelPrizes = r.prizes; drawPrizes(); }   // admin zmienił nagrody
+      // miejsce zatrzymania wewnątrz pola jest przypadkowe i zawsze z dala od granicy
+      await halt({ to: -(r.field + (Math.random() - 0.5) * 0.5) * (360 / prizes.length), fast: typeof FX !== 'undefined' && FX.turbo() });
+      busy = false; hit = r.field;
+      if (calm()) rest(r.field);
+      if (!host.isConnected) { settle(r.user, true); return; }
+      note = { text: `Nagroda: ${wheelAmt(r.amount / 100)}. Żetony są już na Twoim saldzie.`, cls: 'ok' };
+      settle(r.user);
+      paint();
+      giftCoins(ptOf($('.fw-hub', host)), r.amount);
+      Sound.play('bonus');
+    }
+
+    /** Po błędzie pytamy serwer o stan konta, zamiast kręcić w ciemno: zapis mógł się udać mimo zerwanego połączenia. */
+    async function check(err) {
+      if (!host.isConnected) return;
+      busy = true; paint();
+      let me = null;
+      if (state.user) try { me = (await api('/me')).user; } catch { /* nadal bez połączenia */ }
+      if (!host.isConnected) return;
+      busy = false; lost = false; note = null;
+      if (!state.user) { toast(err.message, 'err'); paint(); return; }
+      if (!me) {
+        lost = true;
+        note = { text: 'Brak połączenia z serwerem. Nie wiadomo, czy kręcenie się zapisało. Sprawdź ponownie, gdy wróci internet.', cls: 'err' };
+      } else {
+        setUser(me);
+        const mine = me.wheel && me.wheel.waitMs > 0 && me.wheel.readyAt - DAY > startedAt - 5000;   // zapisane po kliknięciu
+        if (me.wheel?.waitMs > 0) rest(fieldOf(me.wheel.last));
+        if (!err.unclear) note = { text: err.message, cls: 'err' };
+        else if (mine) note = { text: `Połączenie się zerwało, ale kręcenie się zapisało. Nagroda: ${wheelAmt(me.wheel.last / 100)}, żetony są już na Twoim saldzie.`, cls: 'ok' };
+        else if (!(me.wheel?.waitMs > 0)) note = { text: 'Połączenie się zerwało i kręcenie się nie zapisało. Możesz zakręcić jeszcze raz.', cls: 'err' };
+      }
+      paint();
+    }
+
+    btn.onclick = () => (!state.user ? authModal('login') : lost ? check({ unclear: true, message: '' }) : spin());
+    // co sekundę tylko odliczanie; pełne przemalowanie, gdy kręcenie znów jest dostępne
+    let waiting = left() > 0;
+    const clock = setInterval(() => {
+      if (!host.isConnected) { stop(); return; }
+      if (busy || lost || !state.user || state.user.approved === false) return;
+      const ms = left();
+      if (ms > 0) { waiting = true; $('span', btn).textContent = `Kolejne za ${wheelLeft(ms)}`; }
+      else if (waiting) { waiting = false; note = null; paint(); }
+    }, 1000);
+    const onUser = () => {
+      if (!host.isConnected) { stop(); return; }
+      if (busy) return;
+      if (hit < 0 && left() > 0) rest(fieldOf(state.user.wheel.last));   // wynik doszedł po przerysowaniu strony (np. odebrano bonus w trakcie)
+      paint();
+    };
+    const stop = () => { clearInterval(clock); document.removeEventListener('dk:user', onUser); };
+    document.addEventListener('dk:user', onUser);
+    onLeave(() => { stop(); cancelAnimationFrame(raf); });
+
+    drawPrizes();
+    rest(left() > 0 ? fieldOf(state.user.wheel.last) : -1);
+    paint();
+  }
+
   // ───────────────────────── promocje / VIP ─────────────────────────
   function promotionsView(view) {
     const u = state.user;
@@ -1621,6 +1813,7 @@ const App = (() => {
       <h1 class="page-title">${I.gift}Promocje</h1>
       <div class="card code-card">${codeForm('p-code')}</div>
       <div class="promo-list">
+        ${Array.isArray(c.wheelPrizes) ? '<div id="p-wheel"></div>' : ''}
         ${card('hourly', '#BONUS GODZINNY', 'Co godzinę darmowe żetony – ta sama kwota dla każdego gracza.', 'background:radial-gradient(circle at 85% 30%, rgba(255,122,61,.32), transparent 45%), linear-gradient(120deg, #5a1a10, #1c0b0c)')}
         ${card('daily', '#BONUS DZIENNY', 'Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.', '')}
         ${card('weekly', '#BONUS TYGODNIOWY', 'Raz w tygodniu większa porcja żetonów.', 'background:radial-gradient(circle at 85% 30%, rgba(224,38,63,.35), transparent 45%), linear-gradient(120deg, #5a0f22, #1a0810)')}
@@ -1637,6 +1830,7 @@ const App = (() => {
     $$('[data-login]', view).forEach((b) => b.addEventListener('click', () => authModal('login')));
     $$('[data-bonus]', view).forEach((b) => b.addEventListener('click', () => claimBonus(b.dataset.bonus, b)));
     $('[data-wallet]', view)?.addEventListener('click', walletModal);
+    wheelCard($('#p-wheel', view));
     wireCodeForm(view, 'p-code');
     window.Ads?.bindReward(view, () => { if (location.hash === '#/promotions') promotionsView(view); });
     window.Ads?.fill(view);
