@@ -1,8 +1,8 @@
 /* Piekielny Wyścig – strona podglądu jednego konia (race-podglad.html). Bez linku w menu; do oglądania galopu.
-   Parametry adresu: ?ph=0.25 (zatrzymana faza), ?cam=side|front|rear|legs, ?ui=0 (bez panelu). */
+   Parametry adresu: ?v=1…6 (koń), ?ph=0.25 (zatrzymana faza), ?cam=side|front|rear|legs, ?stand=1 (stoi), ?ui=0 (bez panelu). */
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { createHorse } from './horse.js';
-import { DUTY } from './gait.js';
+import { VARIANTS } from './variants.js';
 
 const q = new URLSearchParams(location.search);
 const cv = document.getElementById('cv');
@@ -44,7 +44,10 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(36, 18), new THREE.MeshSta
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
-const horse = createHorse();
+const VAR = Math.min(6, Math.max(1, +(q.get('v') || 1)));
+const horse = createHorse({ variant: VAR, number: VAR });
+document.querySelector('.t').textContent = `${VARIANTS[VAR].name} – podgląd galopu`;
+const STAND = +(q.get('stand') || 0);
 scene.add(horse.root);
 
 const CAMS = {
@@ -63,7 +66,7 @@ const setCam = (k) => {
 setCam(cam);
 
 const FREQ = 2.2, L = 0.82;                         // kroki galopu na sekundę, długość podpory (m)
-const SPEED = (L / DUTY) * FREQ;                    // prędkość biegu wynikająca z podpory (m/s) – kopyta nie ślizgają się
+const SPEED = horse.stride * FREQ;                  // prędkość biegu wynikająca z podpory (m/s) – kopyta nie ślizgają się
 let ph = +(q.get('ph') || 0), paused = q.has('ph'), tempo = 1, groundX = 0;
 if (q.get('ui') === '0') document.getElementById('ui').style.display = 'none';
 
@@ -79,11 +82,11 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (!paused) {
     ph = (ph + dt * FREQ * tempo) % 1;
-    groundX += dt * SPEED * tempo;
+    groundX += dt * SPEED * tempo * (1 - STAND);
     document.getElementById('phase').value = ph;
   }
   groundTex.offset.x = (groundX / 6) % 1;
-  horse.update(ph, { L, t: performance.now() / 1000 });
+  horse.update(ph, { L, t: performance.now() / 1000, stand: STAND });
   lava.intensity = 16 + Math.sin(now / 300) * 2 + Math.sin(now / 77) * 1.2;
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

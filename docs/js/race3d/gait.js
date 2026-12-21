@@ -44,13 +44,29 @@ export const LEGS = [
 ];
 export const DUTY = 0.24;                        // udział podpory w cyklu (szybki galop)
 
+/** Chody: zwykły galop i „kuśtykający” galop Trzynogi (bez lewej tylnej nogi: dłuższa podpora, mocniejsze kołysanie). */
+export const GAITS = {
+  gallop: { legs: LEGS, duty: DUTY, bob: 0.05, pitch: 0.065, roll: 0 },
+  tri: {
+    legs: [
+      { id: 'RH', fore: false, z: -0.155, td: 0.00 },
+      { id: 'LF', fore: true, z: 0.165, td: 0.30 },
+      { id: 'RF', fore: true, z: -0.165, td: 0.46 },
+    ],
+    duty: 0.30, bob: 0.075, pitch: 0.1, roll: 0.07,
+  },
+};
+/** Długość pełnego cyklu (m): w tylu metrach mija jeden cykl – faza = droga / stride, więc kopyta nie ślizgają się. */
+export const strideOf = (gait = GAITS.gallop, L = 0.82) => L / gait.duty;
+
 /** Tułów w fazie ph: wysokość środka grzbietu, pochylenie (+ = przód w górę), zgięcie lędźwi (+ = grzbiet zaokrąglony),
     szyja (+ = głowa w górę). amp – siła ruchu (0 = stój, 1 = pełny galop). */
-export function body(ph, amp = 1) {
+export function body(ph, amp = 1, G = GAITS.gallop) {
   const c = (o) => Math.cos(TAU * (ph - o));
   return {
-    y: DIM.pivotY + 0.05 * amp * c(0.84),        // najwyżej w fazie lotu
-    pitch: 0.065 * amp * c(0.12),                // przód w górę, gdy lądują tylne nogi
+    y: DIM.pivotY + G.bob * amp * c(0.84),       // najwyżej w fazie lotu
+    pitch: G.pitch * amp * c(0.12),              // przód w górę, gdy lądują tylne nogi
+    roll: G.roll * amp * Math.sin(TAU * ph),     // przechył na bok (tylko Trzynoga)
     flex: 0.065 * amp * c(0.96),                  // grzbiet zaokrąglony przy zbieraniu nóg pod siebie
     neck: 0.14 * amp * c(0.80),                  // głowa w górę w locie, w dół przy lądowaniu przodu
   };
@@ -98,9 +114,9 @@ const SWING = {
 };
 const KEYS = ['x', 'y', 'a', 'p'];
 /** Przeniesienie: krzywa Hermite'a przez klatki; końce i ich prędkości = podpora (ruch ciągły, bez skoków). */
-function swingAt(fore, w, L) {
+function swingAt(fore, w, L, duty = DUTY) {
   const lo = stanceAt(fore, 1, L), td = stanceAt(fore, 0, L);
-  const e = 1e-3, sc = (1 - DUTY) / DUTY;          // pochodna po u → po w
+  const e = 1e-3, sc = (1 - duty) / duty;          // pochodna po u → po w
   const dlo = stanceAt(fore, 1 - e, L), dtd = stanceAt(fore, e, L);
   const flat = (s) => ({ x: s.mid.x, y: s.mid.y, a: s.a, p: s.p });
   const F0 = flat(lo), F1 = flat(td), G0 = flat(dlo), G1 = flat(dtd);
@@ -133,9 +149,9 @@ function ik2(R, C, l1, l2, bend) {
 }
 
 /** Faza nogi: podpora (u) albo przeniesienie (w). */
-export function legPhase(leg, ph) {
+export function legPhase(leg, ph, duty = DUTY) {
   const q = (((ph - leg.td) % 1) + 1) % 1;
-  return q < DUTY ? { stance: true, u: q / DUTY } : { stance: false, w: (q - DUTY) / (1 - DUTY) };
+  return q < duty ? { stance: true, u: q / duty } : { stance: false, w: (q - duty) / (1 - duty) };
 }
 
 /** Kąt łopatki: w podporze obraca się do tyłu razem z nogą, w przeniesieniu wraca do przodu. */
@@ -145,26 +161,34 @@ function scapAngle(lp) {
 }
 
 /**
- * Cała poza konia w fazie ph (0…1 cyklu galopu). opts: { L – krok podpory (m), amp – siła ruchu tułowia }.
- * Zwraca tułów i dla każdej nogi punkty stawów w układzie konia (x do przodu, y w górę; z bierz z LEGS).
+ * Cała poza konia w fazie ph (0…1 cyklu galopu). opts: { L – krok podpory (m), amp – siła ruchu tułowia,
+ * gait – chód z GAITS, stand – 0 galop … 1 stoi (płynne przejście: start z bramek, podium) }.
+ * Zwraca tułów i dla każdej nogi punkty stawów w układzie konia (x do przodu, y w górę; z w polu z).
  */
-export function pose(ph, { L = 0.82, amp = 1 } = {}) {
+export function pose(ph, { L = 0.82, amp = 1, gait = GAITS.gallop, stand = 0 } = {}) {
   ph = ((ph % 1) + 1) % 1;
-  const B = body(ph, amp);
-  const legs = LEGS.map((leg) => {
+  stand = clamp(stand, 0, 1);
+  const B = body(ph, amp * (1 - stand), gait);
+  const legs = gait.legs.map((leg) => {
     const D = leg.fore ? DIM.fore : DIM.hind;
-    const lp = legPhase(leg, ph);
-    const s = lp.stance ? stanceAt(leg.fore, lp.u, L) : swingAt(leg.fore, lp.w, L);
+    let lp = legPhase(leg, ph, gait.duty);
+    let s = lp.stance ? stanceAt(leg.fore, lp.u, L) : swingAt(leg.fore, lp.w, L, gait.duty);
+    if (stand > 0) {                                // poza stojąca: kopyto pod stawem, noga prawie prosta
+      const st = stanceAt(leg.fore, 0.5, 0), k = smooth(stand);
+      s = { mid: { x: lerp(s.mid.x, st.mid.x, k), y: lerp(s.mid.y, st.mid.y, k) }, a: lerp(s.a, st.a, k), p: lerp(s.p, st.p * 0.75, k) };
+      if (stand > 0.999) lp = { stance: true, u: 0.5 };
+    }
     let root, scap = null;
     if (leg.fore) {
-      scap = scapAngle(lp);
+      scap = lerp(scapAngle(lp), DIM.fore.scapBase, smooth(stand));
       root = toRoot(true, B, add(D.scapTop, down(scap, D.scapLen)));
     } else root = toRoot(false, B, D.hip);
     const k = ik2(root, s.mid, D.l1, D.l2, leg.fore ? -1 : 1);
     const fet = add(k.E, down(s.a, D.lc));
     const hoof = add(fet, down(s.p, D.lp));
     // kopyto: płasko na ziemi w podporze (pod koniec przetacza się na czubek), w locie idzie za pęciną
-    const hoofAng = lp.stance ? (lp.u > 0.7 ? s.p * smooth((lp.u - 0.7) / 0.3) : 0) : s.p * (1 - smooth((lp.w - 0.78) / 0.22));
+    let hoofAng = lp.stance ? (lp.u > 0.7 ? s.p * smooth((lp.u - 0.7) / 0.3) : 0) : s.p * (1 - smooth((lp.w - 0.78) / 0.22));
+    hoofAng *= 1 - smooth(stand);
     return { ...leg, ...lp, root, scap, knee: k.M, mid: k.E, fet, hoof, a: s.a, p: s.p, hoofAng, reach: k.reach };
   });
   return { ph, body: B, legs };
