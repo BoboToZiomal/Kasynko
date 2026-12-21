@@ -45,7 +45,7 @@ Stan na: 2026-12-21, gałąź `Agenci`. Zgoda na start: 2026-12-18. Zadania zamk
 - **Kto:** Grafik 3D, potem Tester
 - **Pliki:** `docs/js/roulette3d/roulette.js` (`begin`), `docs/js/roulette3d/audio.js`, `docs/js/games.js`, `docs/js/live.js`
 - **Gotowe, gdy:** na iPhonie w Safari słychać pierwszy obrót solo oraz pierwszy obrót Live po dotknięciu strony, a wyciszenie nadal działa. Potrzebny prawdziwy iPhone.
-- **Status:** do zrobienia
+- **Status:** OK Testera na komputerze (2026-12-21), czeka na próbę właściciela na iPhonie
 
 ## 5. Wygodniejszy stół do obstawiania
 
@@ -54,7 +54,7 @@ Stan na: 2026-12-21, gałąź `Agenci`. Zgoda na start: 2026-12-18. Zadania zamk
 - **Kto:** najpierw Grafik 3D (logika), potem Pomocnik (opisy pól, widoczne zaznaczenie), na końcu Tester
 - **Pliki:** `docs/js/games.js` (wiersze 600-685 i 903-932), `docs/js/live.js` (wiersze 724-766), `docs/css/style.css`
 - **Gotowe, gdy:** samą klawiaturą da się postawić zakład, zdjąć go i zakręcić, każde pole ma czytelny opis, a jedno "Cofnij" cofa całe "2×".
-- **Status:** do zrobienia
+- **Status:** w toku (Grafik 3D)
 
 ## Czego nie sprawdzono
 
@@ -86,8 +86,8 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 | 10 | Nr 11: pomoc i odpowiedzialna gra | Pomocnik | średnia | kod i źródło | zamknięte, OK Testera |
 | 11 | Nr 13: krótsze nazwy i porządki w tekstach | Pomocnik | średnia | pliki | zamknięte, OK Testera (nazwy w bazie zostają stare, decyzja właściciela) |
 | 12 | Nr 17: darmowe koło | Grafik 3D, Pomocnik | średnia | decyzja | zamknięte, OK Testera (prawdziwa baza i publikacja czekają na zgodę właściciela) |
-| 13 | Nr 4: dźwięk na iPhonie | Grafik 3D, właściciel sprawdza | średnia | przypuszczenie z kodu | w toku (Grafik 3D) |
-| 14 | Nr 5: stół ruletki bez myszy | Grafik 3D, Pomocnik | średnia | przeglądarka i kod | do zrobienia |
+| 13 | Nr 4: dźwięk na iPhonie | Grafik 3D, właściciel sprawdza | średnia | przypuszczenie z kodu | OK Testera na komputerze, czeka na próbę właściciela na iPhonie |
+| 14 | Nr 5: stół ruletki bez myszy | Grafik 3D, Pomocnik | średnia | przeglądarka i kod | w toku (Grafik 3D) |
 | 15 | Nr 3: utrata grafiki i pamięć | Grafik 3D | średnia | próba w przeglądarce | do zrobienia |
 | 16 | Nr 12: ograniczenie ruchu | Grafik 3D | średnia | przeglądarka | do zrobienia |
 | 17 | Nr 18: Ustawka 3D jako nowa, osobna gra | Grafik 3D | średnia | decyzja | do zrobienia |
@@ -209,7 +209,7 @@ Szukaj po tekście. Zmieniamy tylko napisy widoczne dla gracza, nie adresy, kody
 - **Pliki:** `docs/config.js` (wybór bazy dla adresu lokalnego), `supabase/schema.sql` (tylko do wgrania)
 - **Gotowe, gdy:** strona uruchomiona lokalnie używa wyłącznie bazy testowej, strona publiczna nadal prawdziwej, a Tester może się zalogować i postawić zakład testowy.
 - **Zrobione:** projekt `kasynko-test` z czystym schematem, adres `https://tgzpqupijwusmhubupwt.supabase.co`, klucz publiczny `sb_publishable_XvUSnUhyFL3aTRhRcPdudw_1FS8F2iC`. Konta testowe są w pliku `kasynko-test-konta.txt` w folderze `Shared`, poza repo.
-- **Uwaga:** testową bazę wybiera tylko adres `localhost` i `127.0.0.1`. Lokalna kopia otwarta na telefonie przez adres sieciowy (np. 192.168...) użyje prawdziwej bazy. Trzeba to rozwiązać przed testem na iPhonie (nr 4).
+- **Uwaga:** testową bazę wybiera tylko adres `localhost` i `127.0.0.1`. Lokalna kopia otwarta na telefonie przez adres sieciowy (np. 192.168...) użyje prawdziwej bazy. Rozwiązane w zadaniu 4: adresy sieci domowej też używają bazy testowej.
 - **Uwaga:** zadania 16, 17 i 18 zmieniają bazę. Najpierw sprawdzamy je w bazie testowej, do prawdziwej trafiają tylko po zgodzie właściciela. Darmowy projekt zasypia po ok. tygodniu bez ruchu, wtedy trzeba go wznowić w Supabase.
 
 ### 15. Wyłączenie Ustawki 3D

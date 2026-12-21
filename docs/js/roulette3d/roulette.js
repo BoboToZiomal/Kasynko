@@ -19,7 +19,7 @@ import * as F from './physics.js';
 import { CONFIG, ANIM_CONFIG as A, WHEEL, colorOf } from './config.js?v=136';
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
 import { buildScene, W, numAt, indexOf } from './scene.js?v=137';
-import { createAudio } from './audio.js';
+import { createAudio } from './audio.js?v=164';
 import { QualityGovernor } from '../fx/quality.js';
 
 const { TAU, P, SEG, OMEGA, clamp, smooth, mod } = F;
@@ -165,7 +165,6 @@ export async function createRoulette(container, options = {}) {
     if (target === undefined || target === null) target = fairNumber();
     target = Number(target);
     if (!Number.isInteger(target) || target < 0 || target > 36) return Promise.reject(new Error('Zły numer: ' + target));
-    audio.unlock();
     const full = Number(ms) > 0 ? Number(ms) : options.spinMs ?? CONFIG.spinMs;      // ms – np. czas do końca fazy kręcenia w Live
     const duration = reduced ? Math.min(CONFIG.reducedSpinMs, full) : full;
     const T = duration / 1000 - LIFT;

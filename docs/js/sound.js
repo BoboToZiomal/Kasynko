@@ -1,5 +1,6 @@
 /* Diabełskie Kasyno – dźwięki generowane w przeglądarce (Web Audio), bez plików audio.
-   Sound.play('card'), Sound.play('win') itd. Wyciszenie zapamiętywane w przeglądarce. */
+   Sound.play('card'), Sound.play('win') itd. Wyciszenie zapamiętywane w przeglądarce.
+   Jeden kontekst audio dla całej strony (gry biorą go z Sound.context()): odblokowany raz, działa wszędzie. */
 'use strict';
 
 const Sound = (() => {
@@ -8,6 +9,11 @@ const Sound = (() => {
   let enabled = true;
   try { enabled = localStorage.getItem('dk.sound') !== 'off'; } catch { /* brak dostępu */ }
 
+  let ran = false, tapAt = -Infinity;                    // czy kontekst już kiedyś grał; chwila ostatniego dotknięcia
+  const tapped = () => performance.now() - tapAt < 1000;
+
+  /** Wspólny kontekst. Wznawiany tylko wtedy, gdy przeglądarka może się zgodzić: po dotknięciu albo gdy już kiedyś grał.
+      Safari na iPhonie ma też stan „interrupted” (blokada telefonu, inna aplikacja), dlatego sprawdzamy „nie gra”. */
   function ac() {
     if (!ctx) {
       const C = window.AudioContext || window.webkitAudioContext;
@@ -19,11 +25,33 @@ const Sound = (() => {
       master.connect(comp); comp.connect(ctx.destination);
       newBus();
     }
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state === 'running') ran = true;
+    else if (ran || tapped()) ctx.resume()?.catch(() => { /* jeszcze nie wolno – następne dotknięcie spróbuje znowu */ });
     return ctx;
   }
-  // Przeglądarki pozwalają na dźwięk dopiero po geście użytkownika.
-  ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => ac(), { capture: true, passive: true }));
+  // Przeglądarki pozwalają na dźwięk dopiero po geście użytkownika. Przy dotyku liczy się oderwanie palca (pointerup, touchend),
+  // samo dotknięcie nie wystarcza. Nasłuch zostaje na stałe: po przerwaniu dźwięku następne dotknięcie włącza go znowu.
+  ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach((ev) => window.addEventListener(ev, (e) => {
+    if (ev === 'pointerdown' && e.pointerType !== 'mouse') return;
+    tapAt = performance.now();
+    if (enabled) ac();
+  }, { capture: true, passive: true }));
+
+  /** Powrót na stronę (odblokowany telefon, inna aplikacja, przycisk „wstecz”): wznawia dźwięk, jeśli nie jest wyciszony. */
+  let wakeTimer = 0;
+  function wake() {
+    clearTimeout(wakeTimer);
+    if (!ctx || !enabled || document.visibilityState === 'hidden') return;
+    if (ctx.state !== 'running') newBus();                // dźwięki sprzed przerwy są już nieaktualne
+    ac();
+    // Safari potrafi wrócić z kontekstem „running”, w którym czas stoi i nic nie słychać – pomaga wstrzymanie i wznowienie
+    const t = ctx.currentTime;
+    wakeTimer = setTimeout(() => {
+      if (ctx.state === 'running' && ctx.currentTime === t) ctx.suspend().then(() => { if (enabled) ac(); }).catch(() => { /* dźwięk nie jest krytyczny */ });
+    }, 400);
+  }
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('pageshow', wake);
 
   /** Osobna szyna – Sound.cancel() odcina zaplanowane dźwięki (np. po wyjściu z gry). */
   function newBus() {
@@ -220,7 +248,8 @@ const Sound = (() => {
     play(name, ...args) {
       if (!enabled || !S[name]) return;
       const a = ac();
-      if (!a) return;
+      // zablokowany dźwięk przepada – inaczej wszystkie zaległe zagrałyby naraz przy pierwszym dotknięciu
+      if (!a || (a.state !== 'running' && !tapped())) return;
       if (name === 'tick' || name === 'fret' || name === 'peg' || name === 'clink' || name === 'hoof') { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; }
       try { S[name](...args); } catch { /* dźwięk nie jest krytyczny */ }
     },
@@ -246,6 +275,7 @@ const Sound = (() => {
       enabled = !enabled;
       try { localStorage.setItem('dk.sound', enabled ? 'on' : 'off'); } catch { /* brak dostępu */ }
       if (enabled) this.play('chip');
+      else this.cancel();                                // wyciszenie ucina też dźwięki już zaplanowane
       subs.forEach((fn) => { try { fn(enabled); } catch { /* słuchacz nie jest krytyczny */ } });
       return enabled;
     },

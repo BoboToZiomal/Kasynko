@@ -2,19 +2,26 @@
    - toczenie: szum przez filtr pasmowy; wysokość i głośność zależą od prędkości kulki,
    - stuknięcia: krótkie trzaski przy uderzeniu w romb lub przegródkę,
    - wynik: krótki akord.
-   Wyciszenie idzie za globalnym przełącznikiem strony (window.Sound), jeśli jest; inaczej – własny stan. */
-import { CONFIG } from './config.js';
+   Kontekst audio i wyciszenie są wspólne dla całej strony (window.Sound z js/sound.js): dźwięk odblokowany pierwszym
+   dotknięciem strony działa też tutaj, chociaż koło rusza dopiero po odpowiedzi serwera. */
+import { CONFIG } from './config.js?v=136';
 
 export function createAudio() {
-  let ctx = null, master = null, roll = null, muted = false;
+  let ctx = null, master = null, roll = null, level = 0, off = null, disposed = false;
   const site = () => (typeof window !== 'undefined' ? window.Sound : null);
-  const enabled = () => (site() ? !!site().enabled : !muted);
+  const enabled = () => !!site()?.enabled;
 
-  /** AudioContext powstaje dopiero po geście użytkownika (zasada przeglądarek). */
-  function ensure() {
-    if (ctx || typeof AudioContext === 'undefined') return ctx;
-    ctx = new AudioContext();
+  /** Czy można teraz grać. Przy pierwszym dźwięku buduje warstwy koła na wspólnym kontekście strony. */
+  function ready() {
+    if (disposed || !enabled()) return false;
+    if (!ctx) build(site().context());
+    return ctx?.state === 'running';
+  }
+  function build(shared) {
+    if (!shared) return;                                 // nikt jeszcze nie dotknął strony
+    ctx = shared;
     master = ctx.createGain(); master.gain.value = CONFIG.audio.volume; master.connect(ctx.destination);
+    off = site().onToggle((on) => { master.gain.value = on ? CONFIG.audio.volume : 0; });    // wyciszenie ucina też trwający akord
     // szum do toczenia: 2 s, zapętlony
     const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
     let b = 0;
@@ -23,26 +30,25 @@ export function createAudio() {
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4; bp.frequency.value = CONFIG.audio.rollMin;
     const g = ctx.createGain(); g.gain.value = 0;
     src.connect(bp); bp.connect(g); g.connect(master); src.start();
-    roll = { bp, g };
-    return ctx;
+    roll = { bp, g, src };
   }
 
   return {
-    /** Wywołać w obsłudze kliknięcia (np. przy starcie losowania). */
-    unlock() { if (ensure() && ctx.state === 'suspended') ctx.resume(); },
     get muted() { return !enabled(); },
-    toggle() { if (site() && site().toggle) site().toggle(); else muted = !muted; if (!enabled()) this.rolling(0); return !enabled(); },
+    toggle() { site()?.toggle(); return !enabled(); },
     /** Toczenie: speed 0..1 (0 = cisza). Wołane co klatkę; płynne przejścia przez setTargetAtTime. */
     rolling(speed, onRotor = false) {
-      if (!ctx || !roll) return;
-      const t = ctx.currentTime, s = enabled() ? Math.max(0, Math.min(1, speed)) : 0;
+      const s = speed > 0 && ready() ? Math.min(1, speed) : 0;
+      if (!roll || (s === 0 && level === 0)) return;       // cisza już ustawiona
+      level = s;
+      const t = ctx.currentTime;
       const { rollMin, rollMax } = CONFIG.audio;
       roll.bp.frequency.setTargetAtTime(rollMin + (rollMax - rollMin) * s * (onRotor ? 0.7 : 1), t, 0.05);
       roll.g.gain.setTargetAtTime(s > 0.01 ? 0.08 + 0.5 * s : 0, t, 0.06);
     },
     /** Stuknięcie o romb / przegródkę; v 0..1 = siła uderzenia. */
     click(v = 0.5, metal = false) {
-      if (!ctx || !enabled()) return;
+      if (!ready()) return;
       const t = ctx.currentTime, len = 0.035;
       const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate), d = buf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.18));
@@ -53,7 +59,7 @@ export function createAudio() {
     },
     /** Wynik: miękki akord (molowy dla czerwonych/czarnych byłby smutny – zawsze jasny, zero niżej). */
     result(zero = false) {
-      if (!ctx || !enabled()) return;
+      if (!ready()) return;
       const t = ctx.currentTime, base = zero ? 196 : 262;
       [1, 1.26, 1.5, 2].forEach((m, i) => {
         const o = ctx.createOscillator(), g = ctx.createGain();
@@ -64,6 +70,12 @@ export function createAudio() {
         o.connect(g); g.connect(master); o.start(t + i * 0.05); o.stop(t + i * 0.05 + 1.2);
       });
     },
-    dispose() { if (ctx) ctx.close(); ctx = null; roll = null; },
+    /** Kontekst zostaje (jest wspólny), znikają tylko warstwy koła. */
+    dispose() {
+      disposed = true;
+      off?.();
+      roll?.src.stop(); master?.disconnect();
+      ctx = null; roll = null;
+    },
   };
 }
