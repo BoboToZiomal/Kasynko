@@ -16,6 +16,7 @@ HERO = {
     'poradniki/blackjack.html': ('21', G(*FELT), 'blackjack', 'Usiądź przy stole', '#BLACKJACK'),
     'poradniki/poker-texas-holdem.html': ('A♠ K♠', G(*FELT), 'spin', 'Zagraj w Poker Spin', '#POKER'),
     'poradniki/kosci.html': ('99/x', G(*VIOL), 'dice', 'Rzuć kośćmi', '#KOŚCI'),
+    'poradniki/piekielny-wyscig.html': ('1-2', G('#ff7a1a', '#b5122e', '#2a0a0a'), 'race', 'Zagraj w Piekielny Wyścig', '#WYŚCIG'),
     'poradniki/crash.html': ('×2,00', G(*VIOL), 'crash', 'Zagraj w Crash', '#CRASH'),
     'poradniki/miny-i-wieza.html': ('5×5', G(*VIOL), 'mines', 'Zagraj w Miny', '#MINY · WIEŻA'),
     'poradniki/plinko.html': ('C(n,k)', G(*VIOL), 'plinko', 'Zagraj w Plinko', '#PLINKO'),
