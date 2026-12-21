@@ -37,11 +37,23 @@ const time = document.getElementById('time'), hud = document.getElementById('hud
 function resize() { sc.resize(innerWidth, innerHeight); }
 addEventListener('resize', resize); resize();
 
+const standButton = document.getElementById('stands');
+let standView = q.get('stands') === '1';
+function showStands(on) {
+  standView = on;
+  standButton.setAttribute('aria-pressed', String(on));
+}
+showStands(standView);
+standButton.onclick = () => {
+  if (!standView && t >= RACE_START + TIMING.RACE) t = RACE_START;
+  showStands(!standView);
+};
 let last = performance.now(), fpsN = 0, fpsT = 0, fps = 0;
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (playing) { t += dt * 1000; if (t >= TIMING.CYCLE) { t = 0; round++; load(); } }
-  sc.frame(t, playing ? dt : 0);
+  if (standView && t >= RACE_START + TIMING.RACE) showStands(false);
+  sc.frame(t, playing ? dt : 0, standView);
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
   time.value = t;
   const inf = sc.info(t), r = sc.race;
@@ -55,11 +67,11 @@ requestAnimationFrame(loop);
 
 document.getElementById('play').onclick = (e) => { playing = !playing; e.target.textContent = playing ? 'Pauza' : 'Graj'; };
 time.oninput = () => { t = +time.value; };
-document.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => { const j = b.dataset.jump; t = j === 'fin' ? RACE_START + sc.race.slowFrom - 400 : +j; }));
+document.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => { showStands(false); const j = b.dataset.jump; t = j === 'fin' ? RACE_START + sc.race.slowFrom - 400 : +j; }));
 document.getElementById('next').onclick = () => { round++; t = 0; load(); };
 window.__scn = {
   renderer: sc.renderer, sc,
-  seek: (ms) => { t = ms; playing = false; sc.frame(t, 0); },
+  seek: (ms) => { t = ms; playing = false; sc.frame(t, 0, standView); },
   info: () => ({ t, round, order: sc.race?.order, finishMs: sc.race?.finishMs, slowFrom: sc.race?.slowFrom, ...sc.info(t) }),
   get fps() { return fps; },
   setRound: async (n) => { round = n; await load(); },

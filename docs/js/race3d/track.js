@@ -3,6 +3,7 @@
    (podskoki demonów liczone w shaderze – zero pracy CPU na klatkę). Prosta: start x = 0, meta x = D, konie biegną w +x. */
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { mergeGeometries } from '../../vendor/three/addons/BufferGeometryUtils.js';
+import { createCrowd } from './crowd.js';
 import { RACE, laneZ } from './sim.js';
 
 const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
@@ -257,19 +258,76 @@ export function createTrack(opts = {}) {
   }
   group.add(new THREE.Mesh(keep(merge(braz)), keep(new THREE.MeshStandardMaterial({ color: 0x2a2220, roughness: 0.5, metalness: 0.6 }))));
 
-  // ── trybuny: kamienne stopnie za rzeką lawy, na nich demony (instancje) z oczami świecącymi w mroku
-  const TIERS = 5, TZ = -14.6;
-  const st = [];
-  for (let i = 0; i < TIERS; i++) st.push(placed(new THREE.BoxGeometry(150, 1, 2.0), { x: RACE.D / 2 + 10, y: (i + 1) * 0.5, z: TZ - i * 2, sy: i + 1 }));
-  for (let x = -10; x <= RACE.D + 30; x += 14) st.push(bone(V(x, 0, TZ + 1.05), V(x, 6.2, TZ + 1.05), 0.16, 1.7), ...mask(x, 6.55, TZ + 1.05, 1.6, Math.PI / 2));
-  st.push(placed(new THREE.BoxGeometry(150, 9, 0.6), { x: RACE.D / 2 + 10, y: 4.5, z: TZ - TIERS * 2 + 0.6 }));
+  // Siedem rzędów pod arkadami. Schody biegną w przerwach między sektorami.
   const stands = new THREE.Group();
-  stands.add(new THREE.Mesh(keep(merge(standSockets)), socketMat), new THREE.Mesh(keep(merge(standPupils)), pupilMat));
   group.add(stands);
-  stands.add(new THREE.Mesh(keep(merge(st)), keep(new THREE.MeshStandardMaterial({ color: 0x2a1c18, roughness: 0.95, emissive: 0x0e0403 }))));
-
-  // Arkady trybun i wiszące sztandary.
-  const masonry = [], gilding = [], fire = [], flags = [];
+  const masonry = [], gilding = [], fire = [], flags = [], terraces = [], seats = [];
+  const tiers = 7, depth = 1.33, rise = .76, front = -13.6, width = 14;
+  const bayCount = Math.ceil((RACE.D+48)/width);
+  const block = (w,h,d,x,y,z) => new THREE.BoxGeometry(w,h,d).translate(x,y,z);
+  const audienceRand = rand(103);
+  for (let bay=0; bay<bayCount; bay++) {
+    const x = -14 + bay*width, center = x+width/2;
+    for (let row=0;row<tiers;row++) {
+      const z = front-row*depth, y = 1.12+row*rise;
+      terraces.push(block(width-1.6,y,depth,center,y/2,z-depth/2));
+      masonry.push(block(width-1.55,.105,depth+.06,center,y-.055,z-depth/2));
+      for (let j=0;j<3;j++) {
+        const h = y-(2-j)*rise/3;
+        masonry.push(block(1.59,h,depth/3,x,h/2,z-(j+.5)*depth/3));
+        if (j===2) gilding.push(block(1.46,.036,.035,x,h-.035,z-j*depth/3));
+      }
+      const n = low ? 12 : 16;
+      for (let i=0;i<n;i++) {
+        const lateral = (i+.5+(row%2-.5)*.37+(audienceRand()-.5)*.18)/n;
+        seats.push({x:x+1.05+lateral*(width-2.1),y,z:z-.58+(.5-audienceRand())*.28});
+      }
+    }
+    // Cokoły z płonącymi szczelinami, barierka i kamienne filary na końcu schodów.
+    for (let j=0;j<8;j++) {
+      const px=x+1.24+j*1.65;
+      masonry.push(block(.11,.56,.11,px,1.4,front+.04));
+      if (j%2===0) gilding.push(placed(new THREE.OctahedronGeometry(.155), {x:px,y:.68,z:front+.09,sy:1.55}));
+    }
+    gilding.push(block(11.9,.063,.1,center,1.68,front+.045));
+    fire.push(block(12.32,.035,.038,center,1.013,front+.047));
+    masonry.push(block(.8,2.4,.74,x,1.2,front+.22),block(1.03,.22,1,x,2.38,front+.22));
+    gilding.push(block(.9,.13,.86,x,2.17,front+.22),block(.98,.1,.94,x,.48,front+.22));
+    masonry.push(...mask(x,2.79,front+.22,2,-Math.PI/2));
+    for (const sign of [-1,1]) {
+      masonry.push(placed(new THREE.ConeGeometry(.095,.55,7), {x:x+sign*.258,y:3.068,z:front+.2,rz:-sign*.52}));
+      fire.push(block(.052,1.24,.05,x+sign*.24,1.34,front+.605));
+    }
+    flags.push(placed(new THREE.PlaneGeometry(1.85,3.98),{x,y:8.06,z:-22.27}));
+    for (const dx of [0,7]) {
+      const px=x+dx;
+      masonry.push(block(.73,10.15,1.08,px,5.075,-23.65),
+        block(1.04,.36,1.42,px,9.97,-23.65),
+        placed(new THREE.ConeGeometry(.69,dx ? 1.56 : 2.55,4),{x:px,y:dx ? 10.92 : 11.42,z:-23.65,ry:Math.PI/4}));
+      gilding.push(block(1.08,.12,1.48,px,9.76,-23.65),block(1,.17,1.35,px,6.32,-23.65));
+      // Kliny łuku ze szczelinami pomiędzy kamieniami.
+      const segments = low ? 9 : 15;
+      for (let k=0;k<segments;k++) {
+        const a = (k+.5)*Math.PI/segments;
+        masonry.push(placed(new THREE.BoxGeometry(10.47/segments,k === Math.floor(segments/2) ? .92 : .61,.88),
+          {x:px+3.5+3.48*Math.cos(a),y:6.14+3.48*Math.sin(a),z:-23.64,rz:a-Math.PI/2}));
+      }
+      fire.push(placed(new THREE.TorusGeometry(3.13,.037,5,20,Math.PI),{x:px+3.5,y:6.14,z:-23.21}));
+    }
+  }
+  const basaltWall = keep(canvasTex(512,256,(ctx,w,h) => {
+    const rnd = rand(616);
+    ctx.fillStyle = '#190f18'; ctx.fillRect(0,0,w,h);
+    for (let row=0;row<4;row++) for (let j=-1;j<4;j++) {
+      const x=j*128+(row%2)*64, y=row*64;
+      ctx.fillStyle = ['#463543','#493442','#392935','#543e48'][Math.floor(rnd()*4)];
+      ctx.fillRect(x+2,y+2,124,60);
+      ctx.fillStyle = '#715154'; ctx.fillRect(x+2,y+2,124,3);
+    }
+  },[3,1]));
+  stands.add(new THREE.Mesh(keep(merge(terraces)),keep(new THREE.MeshStandardMaterial({map:basaltWall,roughness:.94}))),
+    new THREE.Mesh(keep(merge(standSockets)),socketMat),new THREE.Mesh(keep(merge(standPupils)),pupilMat));
+  const crowd = createCrowd({stands,seats,random:audienceRand,low,keep});
   const banner = keep(canvasTex(128,256,(ctx,w,h) => {
     const silk = ctx.createLinearGradient(0,0,w,0);
     for (const [t,c] of [[0,'#5b0d1e'],[0.3,'#b82229'],[0.56,'#710e16'],[0.8,'#aa161e'],[1,'#440912']]) silk.addColorStop(t,c);
@@ -281,57 +339,6 @@ export function createTrack(opts = {}) {
     ctx.beginPath(); ctx.moveTo(-44,-62); ctx.lineTo(0,58); ctx.lineTo(44,-62); ctx.lineTo(0,-12); ctx.closePath();
     ctx.fillStyle = '#ffc66a'; ctx.fill();
   }));
-  for (let x = -14; x < RACE.D + 38; x += 7) {
-    masonry.push(placed(new THREE.BoxGeometry(0.82,10,1.3), { x,y:5,z:-23.18 }),
-      placed(new THREE.ConeGeometry(0.67,2.4,4), { x,y:11,z:-23.18,ry:Math.PI/4 }),
-      placed(new THREE.TorusGeometry(3.5,0.29,6,16,Math.PI), { x:x+3.5,y:5.7,z:-23.1 }));
-    gilding.push(placed(new THREE.BoxGeometry(1.13,0.22,1.52), { x,y:9.84,z:-23.18 }));
-    fire.push(placed(new THREE.TorusGeometry(3.15,0.047,5,16,Math.PI), { x:x+3.5,y:5.7,z:-22.98 }));
-    if (x%14 === 0) flags.push(placed(new THREE.PlaneGeometry(1.66,3.8), { x,y:8,z:-22.44 }));
-  }
-  const demonGeo = keep(merge([
-    placed(new THREE.CylinderGeometry(0.17, 0.27, 0.62, 6), { y: 0.31 }),
-    placed(new THREE.SphereGeometry(0.17, 7, 5), { y: 0.76 }),
-    placed(new THREE.ConeGeometry(0.045, 0.2, 4), { y: 0.94, x: 0.09, rz: -0.5 }), placed(new THREE.ConeGeometry(0.045, 0.2, 4), { y: 0.94, x: -0.09, rz: 0.5 }),   // rogi
-    placed(new THREE.CylinderGeometry(0.04, 0.035, 0.46, 4), { y: 0.72, x: 0.24, rz: -0.5 }), placed(new THREE.CylinderGeometry(0.04, 0.035, 0.46, 4), { y: 0.72, x: -0.24, rz: 0.5 }),   // ręce w górze
-  ]));
-  const eyeG = keep(merge([-1, 1].map((s) => placed(new THREE.SphereGeometry(0.026, 4, 3), { x: 0.06 * s, y: 0.8, z: 0.15 }))));
-  const crowdU = { uTime: { value: 0 }, uHype: { value: 0 } };
-  const bob = (m) => {
-    m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, crowdU);
-      sh.vertexShader = 'uniform float uTime;\nuniform float uHype;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec4 ip = instanceMatrix[3];
-          float ph = ip.x * 1.73 + ip.z * 3.11;
-          if (abs(position.x) > 0.188 && position.y > 0.48) {
-            transformed.y += 0.15*sin(ph + sign(position.x)*1.7 + uTime*5.0*uHype);
-            transformed.x += 0.08*sin(ph+uTime*4.0);
-          }
-          transformed.y += (0.04 + 0.24 * uHype) * max(0.0, sin(uTime * (3.5 + mod(ph, 3.0)) + ph));
-        #endif`);
-    };
-    return m;
-  };
-  const demonMat = keep(bob(new THREE.MeshLambertMaterial({ color: 0xffffff })));
-  const eyeMat = keep(bob(new THREE.MeshBasicMaterial({ color: 0xffb030 })));
-  const spots = [];
-  const stepX = low ? 1.7 : 0.9;
-  for (let i = 0; i < TIERS; i++) for (let x = -12; x <= RACE.D + 32; x += stepX * (0.85 + R() * 0.3)) spots.push({ x, y: (i + 1) * 1.0, z: TZ - i * 2 + (R() - 0.5) * 0.5, s: 0.85 + R() * 0.45 });
-  for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }   // przerzedzanie tłumu (count) zabiera widzów równo z całych trybun
-  const demons = new THREE.InstancedMesh(demonGeo, demonMat, spots.length);
-  const eyes = new THREE.InstancedMesh(eyeG, eyeMat, spots.length);
-  const cols = [0x6a1410, 0x8a2010, 0x3e0c18, 0x5a2a12, 0x2a1c22, 0x9a3a14].map((c) => new THREE.Color(c));
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
-  spots.forEach((p, i) => {
-    q.setFromAxisAngle(V(0, 1, 0), (R() - 0.5) * 0.6);                  // twarzą do toru (+z)
-    m4.compose(V(p.x, p.y, p.z), q, V(p.s*(0.78+R()*0.52), p.s*(0.82+R()*0.4), p.s));
-    demons.setMatrixAt(i, m4); eyes.setMatrixAt(i, m4);
-    demons.setColorAt(i, cols[Math.floor(R() * cols.length)]);
-  });
-  demons.frustumCulled = eyes.frustumCulled = false;
-  stands.add(demons, eyes);
-
   // ── podium za metą: trzy obsydianowe stopnie z żarzącymi się krawędziami i numerami
   const stage = new THREE.Group();
   stage.position.set(PODIUM.x,0,PODIUM.z);
@@ -409,12 +416,12 @@ export function createTrack(opts = {}) {
 
   const reflected = low ? null : new THREE.PointLight(0xff5115, 65, 16, 1.7);
   if (reflected) group.add(reflected);
-  let lastT = 0;
+
   return {
     group,
     /** t – czas sceny (s), gate – 0 zamknięte … 1 otwarte, hype – emocje tłumu 0…1, podium – płomienie podium. */
-    update(t, { gate = 0, hype = 0, podium = false, focus = 0 } = {}) {
-      const dt = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
+    update(t, { gate = 0, hype = 0, podium = false, focus = 0, standView = false } = {}) {
+
       stage.visible = !!podium;
       stands.visible = !podium;
       const pulse = 0.12*Math.sin(5.1*t) + 0.07*Math.sin(12.7*t);
@@ -424,7 +431,7 @@ export function createTrack(opts = {}) {
         reflected.intensity = (podium ? 24 : 76)*(1+pulse);
       }
       lavaTex.offset.x = (t * 0.012) % 1; lavaTex.offset.y = Math.sin(t * 0.3) * 0.03;
-      crowdU.uTime.value = t; crowdU.uHype.value += (hype - crowdU.uHype.value) * Math.min(1, dt * 3);
+      crowd.update(t, hype, focus, standView);
       const a = (Math.PI / 2) * 0.92 * gate;
       for (const d of doors) d.rotation.y = (d.userData.s > 0 ? Math.PI : 0) + d.userData.s * a;
       for (const f of flames) { const k = f.userData.base * (0.85 + 0.15 * Math.sin(t * 9 + f.userData.ph) + 0.08 * Math.sin(t * 23 + f.userData.ph)); f.scale.set(k * 0.55, k, 1); }
@@ -432,10 +439,9 @@ export function createTrack(opts = {}) {
       lineMat.color.setHSL(0.08, 1, 0.68 + 0.08 * Math.sin(t * 4));
     },
     /** Regulator jakości: część widzów na trybunach (k = 1 – wszyscy). */
-    setCrowd(k) { demons.count = eyes.count = Math.max(1, Math.round(spots.length * Math.max(0.3, Math.min(1, k)))); },
+    setCrowd(k) { crowd.setDensity(Math.max(.3, Math.min(1,k))); },
     dispose() {
       disposables.forEach((d) => d.dispose && d.dispose());
-      demons.dispose(); eyes.dispose();
     },
   };
 }

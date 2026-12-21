@@ -81,7 +81,7 @@ export function createRaceScene(canvas, { low = false } = {}) {
     return race.at(Math.min(TIMING.RACE, roundMs - RACE_START));
   }
 
-  function frame(roundMs, dt = 1 / 60) {
+  function frame(roundMs, dt = 1 / 60, standView = false) {
     const raceMs = roundMs - RACE_START;
     const st = raceMs >= 0 ? stateAt(roundMs) : null;
     const rate = st ? st.rate : 1;
@@ -118,7 +118,7 @@ export function createRaceScene(canvas, { low = false } = {}) {
     let hype = 0.12;
     if (st) hype = 0.35 + 0.65 * smooth((raceMs - (race.finishMs - 3500)) / 3000);
     if (podium) hype = 0.9;
-    track.update(sceneT, { gate, hype, podium, focus: mid });
+    track.update(sceneT, { gate, hype, podium, focus: mid, standView });
     fx.update(dt * rate, sceneT);
 
     const c = director.frame(roundMs / 1000, { lead, mid });
@@ -133,6 +133,10 @@ export function createRaceScene(canvas, { low = false } = {}) {
     if (camera.aspect < minAspect) {
       const distance = minAspect / Math.max(0.25, camera.aspect);
       camera.position.sub(target).multiplyScalar(distance).add(target);
+    }
+    if (standView && !podium) {
+      camera.position.set(mid+4,3.25,-5.7);
+      target.set(mid,3.85,-17);
     }
     camera.lookAt(target);
     // ekran wąski (telefon): szerszy kąt w pionie, żeby stawka mieściła się w poziomie
