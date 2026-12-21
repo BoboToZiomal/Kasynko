@@ -195,6 +195,23 @@ const Sound = (() => {
     },
     // moneta odbija się od dołu ekranu (cichy brzęk)
     clink: (v = 1) => tone(2600 + Math.random() * 1400, 0.05, { type: 'triangle', vol: 0.025 + 0.03 * v, attack: 0.002 }),
+    // ── Piekielny Wyścig ──
+    hoof: (v = 1) => {                                   // jedno uderzenie kopyta o ziemię (głuchy stuk + piasek)
+      tone(95 + Math.random() * 30, 0.09, { vol: 0.12 * v, slide: 55, attack: 0.002 });
+      hiss(0.05, { freq: 900 + Math.random() * 500, q: 1.2, vol: 0.05 * v, attack: 0.002 });
+    },
+    crowd: (dur = 2, k = 1) => {                         // pomruk i wrzawa trybun (narasta i opada)
+      hiss(dur, { freq: 650, q: 0.6, vol: 0.07 * k, attack: dur * 0.35 });
+      hiss(dur * 0.9, { freq: 1500, slideTo: 1900, q: 1.4, vol: 0.035 * k, attack: dur * 0.4, delay: 0.05 });
+      tone(140, dur, { type: 'sawtooth', vol: 0.012 * k, filter: 420, attack: dur * 0.4 });
+    },
+    horn: () => {                                        // róg piekielny: start biegu
+      [[147, 0], [220, 0.02], [294, 0.04]].forEach(([f, d]) => {
+        tone(f, 1.25, { type: 'sawtooth', vol: 0.06, filter: 900, attack: 0.09, delay: d });
+        tone(f * 1.006, 1.2, { type: 'sawtooth', vol: 0.03, filter: 700, attack: 0.12, delay: d + 0.03 });
+      });
+      tone(110, 1.3, { type: 'triangle', vol: 0.08, attack: 0.1 });
+    },
   };
 
   let lastTick = 0;
@@ -204,7 +221,7 @@ const Sound = (() => {
       if (!enabled || !S[name]) return;
       const a = ac();
       if (!a) return;
-      if (name === 'tick' || name === 'fret' || name === 'peg' || name === 'clink') { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; }
+      if (name === 'tick' || name === 'fret' || name === 'peg' || name === 'clink' || name === 'hoof') { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; }
       try { S[name](...args); } catch { /* dźwięk nie jest krytyczny */ }
     },
     /** Dźwięk z opóźnieniem w ms (np. do animacji rozdawania kart). */

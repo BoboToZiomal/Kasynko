@@ -2267,4 +2267,7 @@
     leaveBtn.onclick = () => act('/live/blackjack/leave', {});
     actBtns.forEach((b) => (b.onclick = () => act('/live/blackjack/action', { action: b.dataset.a })));
   });
+
+  // wspólne narzędzia gier na żywo dla osobnych plików (race.js – Piekielny Wyścig)
+  window.Live = { fetchState, srvNow, syncUser, poller, secs, connError, liveBadge, resultsList, liveExtras, fmtX };
 })();
