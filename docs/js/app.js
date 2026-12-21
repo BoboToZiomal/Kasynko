@@ -81,7 +81,7 @@ const App = (() => {
     </svg>`;
   }
   const BRAND = 'Diabełskie Kasyno';
-  const logo = () => `<a href="#/" class="logo">${logoSvg()}<span class="logo-text">Diabełskie <span>Kasyno</span></span></a>`;
+  const logo = () => `<a href="#/" class="logo" aria-label="Diabełskie Kasyno – strona główna">${logoSvg()}<span class="logo-text">Diabełskie <span>Kasyno</span></span></a>`;
 
   // ───────────────────────── pomocnicze ─────────────────────────
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -91,6 +91,8 @@ const App = (() => {
   function fmt(cents) {
     return (cents / 100).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
+  /** Mnożnik po polsku, zawsze dwa miejsca: 2,00×. */
+  const x2 = (v) => `${Number(v).toFixed(2).replace('.', ',')}×`;
   const amt = (cents, cls = '') => `<span class="coin-inline ${cls}">${coin()}${fmt(cents)}</span>`;
   function ago(ts) {
     const s = Math.max(0, (Date.now() - ts) / 1000);
@@ -1127,7 +1129,7 @@ const App = (() => {
       ${u ? `
         <div class="wallet">
           <div class="bal">${coin()}<span id="bal-amount">${fmt(shown)}</span></div>
-          <button class="wallet-btn" id="wallet-btn">${I.wallet}<span>Portfel</span></button>
+          <button class="wallet-btn" id="wallet-btn" aria-label="Portfel">${I.wallet}<span>Portfel</span></button>
         </div>
         <div class="top-actions">
           <button class="icon-btn bell" id="bell-btn" aria-label="Powiadomienia">${I.bell}${u.unread ? `<span class="bell-dot">${u.unread > 9 ? '9+' : u.unread}</span>` : ''}</button>
@@ -1505,7 +1507,7 @@ const App = (() => {
           <div class="win-card">${gameThumb(w.game)}
             <div style="min-width:0"><div class="who">${nk(w.username)} wygrał(a)</div>
             <div class="amt">${fmt(w.payout)} ŻK</div>
-            <div class="game">w grze ${esc(gameName(w.game))} · ${(w.payout / w.bet).toFixed(2)}×</div></div>
+            <div class="game">w grze ${esc(gameName(w.game))} · ${x2(w.payout / w.bet)}</div></div>
           </div>`).join('') : '<div class="wins-empty">Jeszcze nikt nic nie wygrał. Może Ty będziesz pierwszy?</div>';
         strip();
       }
@@ -1749,13 +1751,13 @@ const App = (() => {
       let html;
       if (!rows.length) html = '<div class="empty">Brak danych — zagraj, żeby trafić do rankingu!</div>';
       else if (tab === 'richest') {
-        html = `<table class="tbl"><thead><tr><th>#</th><th>Gracz</th><th class="num">Saldo</th><th class="num">Obrót</th></tr></thead><tbody>
-          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${ava(r.username, r.av, 'ava-xs')}${nk(r.username)}</button></td><td class="num">${amt(r.balance)}</td><td class="num">${amt(r.wagered)}</td></tr>`).join('')}</tbody></table>`;
+        html = `<table class="tbl tbl-cards lb-cards"><thead><tr><th>#</th><th>Gracz</th><th class="num">Saldo</th><th class="num">Obrót</th></tr></thead><tbody>
+          ${rows.map((r, i) => `<tr><td class="c-rk">${rk(i)}</td><td class="c-a"><button type="button" class="plink" data-user="${esc(r.username)}">${ava(r.username, r.av, 'ava-xs')}${nk(r.username)}</button></td><td class="num c-b">${amt(r.balance)}</td><td class="num c-c" data-l="Obrót">${amt(r.wagered)}</td></tr>`).join('')}</tbody></table>`;
       } else {
-        html = `<table class="tbl"><thead><tr><th>#</th><th>Gracz</th><th>Gra</th><th class="num">Stawka</th><th class="num">Mnożnik</th><th class="num">Wygrana</th><th>Kiedy</th></tr></thead><tbody>
-          ${rows.map((r, i) => `<tr><td>${rk(i)}</td><td><button type="button" class="plink" data-user="${esc(r.username)}">${ava(r.username, r.av, 'ava-xs')}${nk(r.username)}</button></td><td>${esc(gameName(r.game))}</td>
-            <td class="num">${amt(r.bet)}</td><td class="num">${(r.payout / r.bet).toFixed(2)}×</td>
-            <td class="num pos">${amt(r.payout)}</td><td class="muted">${ago(r.created_at)}</td></tr>`).join('')}</tbody></table>`;
+        html = `<table class="tbl tbl-cards lb-cards"><thead><tr><th>#</th><th>Gracz</th><th>Gra</th><th class="num">Stawka</th><th class="num">Mnożnik</th><th class="num" title="Wypłata minus stawka">Zysk</th><th>Kiedy</th></tr></thead><tbody>
+          ${rows.map((r, i) => `<tr><td class="c-rk">${rk(i)}</td><td class="c-a"><button type="button" class="plink" data-user="${esc(r.username)}">${ava(r.username, r.av, 'ava-xs')}${nk(r.username)}</button></td><td class="c-g">${esc(gameName(r.game))}</td>
+            <td class="num c-c" data-l="Stawka">${amt(r.bet)}</td><td class="num c-x">${x2(r.payout / r.bet)}</td>
+            <td class="num pos c-b">+${fmt(r.payout - r.bet)}</td><td class="muted c-t">${ago(r.created_at)}</td></tr>`).join('')}</tbody></table>`;
       }
       $('#lb-body').innerHTML = `<div class="table-wrap">${html}</div>`;
     };
@@ -1769,6 +1771,8 @@ const App = (() => {
 
   // ───────────────────────── historia ─────────────────────────
   const xTxt = (x) => `${String(Math.round(Number(x) * 100) / 100).replace('.', ',')}×`;
+  const pl2 = (v) => Number(v).toFixed(2).replace('.', ',');
+  const BJ_RES = { win: 'Wygrana', blackjack: 'Blackjack', push: 'Remis', lose: 'Przegrana', bust: 'Fura' };
   function betDesc(b) {
     const d = b.details || {};
     if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
@@ -1793,14 +1797,14 @@ const App = (() => {
       return `Moneta ${d.tier} ŻK · ${k ? `spadło ${k} ${k === 1 ? 'moneta' : k < 5 ? 'monety' : 'monet'}` : 'nic nie spadło'}${(d.items || []).length ? ` · nagrody: ${d.items.map((t) => nm[t] || t).join(', ')}` : ''}${d.jackpot ? ` · <b class="pos">JACKPOT ${fmt(d.jackpot)} ŻK</b>` : ''}`;
     }
     if (b.game === 'plinko') return `${esc(Games.PLINKO_RISKS[d.risk]?.name ?? d.risk)} · ${d.rows} rzędów · ${Number(d.multiplier).toLocaleString('pl-PL')}×`;
-    if (b.game === 'dice') return `Wynik ${Number(d.roll).toFixed(2)} (${d.mode === 'under' ? '<' : '>'} ${d.target})`;
+    if (b.game === 'dice') return `Wynik ${pl2(d.roll)} (${d.mode === 'under' ? '&lt;' : '&gt;'} ${pl2(d.target)})`;
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
     if (b.game === 'baccarat') return `${{ P: 'Gracz', B: 'Bankier', T: 'Remis' }[d.winner] ?? ''} ${d.pt}:${d.bt} · but #${d.shoe}`;
-    if (b.game === 'blackjack' || b.game === 'live_blackjack') return (d.hands || []).map((h) => esc(h.result)).join(', ');
+    if (b.game === 'blackjack' || b.game === 'live_blackjack') return (d.hands || []).map((h) => BJ_RES[h.result] ?? esc(h.result)).join(', ');
     if (b.game === 'mines') return `${d.mines} ${d.mines === 1 ? 'mina' : d.mines < 5 ? 'miny' : 'min'} · ${d.safe} ${d.safe === 1 ? 'kryształ' : d.safe > 1 && d.safe < 5 ? 'kryształy' : 'kryształów'}${d.hit !== null && d.hit !== undefined ? ' · trafiona bomba' : ''}`;
     if (b.game === 'tower') return `${esc(Games.TOWER_DIFFS[d.difficulty]?.name ?? d.difficulty)} · piętro ${d.level}/9${b.payout === 0 ? ' · czaszka' : ''}`;
     if (b.game === 'stock' || b.game === 'stock24') {
-      if (d.crashTick !== undefined) return d.cashout ? 'Sprzedaż przy ' + Number(d.cashout).toFixed(2) + '×' : 'Krach przed sprzedażą';
+      if (d.crashTick !== undefined) return d.cashout ? `Sprzedaż przy ${x2(d.cashout)}` : 'Krach przed sprzedażą';
       const n = (v) => Number(v).toFixed(2).replace('.', ',');
       if (d.round !== undefined) {
         const t = (x) => (Number(x) >= 60 ? `${Math.floor(x / 60)} min ${Math.round(x % 60)} s` : `${String(x).replace('.', ',')} s`);
@@ -1822,7 +1826,7 @@ const App = (() => {
       const bets = (d.bets || []).map((x) => `${T[x.type] ?? x.type}: <b>${x.type === 'exacta' ? `${x.h1}-${x.h2}` : `${x.h1}. ${N[x.h1] ?? ''}`}</b> ${xTxt(x.mult)}${x.payout > 0 ? ' ✓' : ''}`);
       return `Meta: ${d.order.slice(0, 3).map((h, i) => `${i + 1}. ${N[h] ?? h}`).join(' · ')}${bets.length ? '<br>' + bets.join(' · ') : ''}`;
     }
-    if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
+    if (b.game === 'crash') return `Wybuch ${x2(d.crash)} · ${d.cashout ? `wypłata ${x2(d.cashout)}` : 'bez wypłaty'}`;
     return '';
   }
   const TX_TYPES = { admin: 'Administrator', bonus: 'Bonus', start: 'Powitalne', loan: 'Kredyt', repay: 'Spłata kredytu', tokens: 'Żetony specjalne', bet: 'Zakład', win: 'Wygrana', refund: 'Zwrot zakładu', code: 'Kod promocyjny', prestige: 'Prestiż', ad: 'Reklama', achievement: 'Osiągnięcie' };
@@ -1832,16 +1836,16 @@ const App = (() => {
     view.innerHTML = `<h1 class="page-title">${I.history}Historia gier</h1><div id="h-body"><div class="empty">Ładowanie…</div></div>`;
     api('/history').then(({ bets, transactions }) => {
       $('#h-body').innerHTML = `
-        <div class="table-wrap">${bets.length ? `<table class="tbl"><thead><tr><th>Gra</th><th>Wynik</th><th class="num">Stawka</th><th class="num" title="Wszystkie wypłaty ÷ wszystkie stawki w tej rundzie">Mnożnik łączny</th><th class="num">Zysk</th><th>Kiedy</th></tr></thead><tbody>
-          ${bets.map((b) => `<tr><td><b>${esc(gameName(b.game))}</b></td><td>${betDesc(b)}${window.fairLink ? window.fairLink(b) : ''}</td><td class="num">${amt(b.bet)}</td>
-            <td class="num">${(b.payout / b.bet).toFixed(2)}×</td>
-            <td class="num ${b.payout - b.bet >= 0 ? 'pos' : 'neg'}">${b.payout - b.bet >= 0 ? '+' : ''}${fmt(b.payout - b.bet)}</td>
-            <td class="muted">${dateTime(b.created_at)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Nie rozegrałeś jeszcze żadnej gry.</div>'}</div>
+        <div class="table-wrap">${bets.length ? `<table class="tbl tbl-cards h-cards"><thead><tr><th>Gra</th><th>Wynik</th><th class="num">Stawka</th><th class="num" title="Wszystkie wypłaty ÷ wszystkie stawki w tej rundzie">Mnożnik łączny</th><th class="num">Zysk</th><th>Kiedy</th></tr></thead><tbody>
+          ${bets.map((b) => `<tr><td class="c-a"><b>${esc(gameName(b.game))}</b></td><td class="c-d">${betDesc(b)}${window.fairLink ? window.fairLink(b) : ''}</td><td class="num c-1" data-l="Stawka">${amt(b.bet)}</td>
+            <td class="num c-2" data-l="Mnożnik">${x2(b.payout / b.bet)}</td>
+            <td class="num c-b ${b.payout - b.bet >= 0 ? 'pos' : 'neg'}">${b.payout - b.bet >= 0 ? '+' : ''}${fmt(b.payout - b.bet)}</td>
+            <td class="muted c-3" data-l="Kiedy">${dateTime(b.created_at)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Nie rozegrałeś jeszcze żadnej gry.</div>'}</div>
         <div class="section"><div class="section-head"><h2>${I.wallet}Wpłaty i korekty salda</h2></div>
-          <div class="table-wrap">${transactions.length ? `<table class="tbl"><thead><tr><th>Typ</th><th>Opis</th><th class="num">Kwota</th><th class="num">Saldo po</th><th>Kiedy</th></tr></thead><tbody>
-          ${transactions.map((t) => `<tr><td><b>${TX_TYPES[t.type] ?? esc(t.type)}</b></td><td class="muted">${esc(t.note ?? '')}</td>
-            <td class="num ${t.amount >= 0 ? 'pos' : 'neg'}">${t.amount >= 0 ? '+' : ''}${fmt(t.amount)}</td>
-            <td class="num">${amt(t.balance_after)}</td><td class="muted">${dateTime(t.created_at)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Brak wpisów.</div>'}</div></div>`;
+          <div class="table-wrap">${transactions.length ? `<table class="tbl tbl-cards h-cards"><thead><tr><th>Typ</th><th>Opis</th><th class="num">Kwota</th><th class="num">Saldo po</th><th>Kiedy</th></tr></thead><tbody>
+          ${transactions.map((t) => `<tr><td class="c-a"><b>${TX_TYPES[t.type] ?? esc(t.type)}</b></td><td class="muted c-d">${esc(t.note ?? '')}</td>
+            <td class="num c-b ${t.amount >= 0 ? 'pos' : 'neg'}">${t.amount >= 0 ? '+' : ''}${fmt(t.amount)}</td>
+            <td class="num c-1" data-l="Saldo po">${amt(t.balance_after)}</td><td class="muted c-3" data-l="Kiedy">${dateTime(t.created_at)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Brak wpisów.</div>'}</div></div>`;
     }).catch((e) => toast(e.message, 'err'));
   }
 

@@ -226,7 +226,7 @@
       const tr = ctx.createLinearGradient(0, fl.Y + 6, 0, H); tr.addColorStop(0, '#05020a'); tr.addColorStop(1, '#1a0610');
       ctx.fillStyle = tr; ctx.fillRect(fl.X, fl.Y + 6, fr.X - fl.X, H - fl.Y - 6);
       ctx.font = `700 ${Math.max(11, Math.min(15, W * 0.03))}px Rubik, Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(255,213,74,.45)';
+      ctx.fillStyle = 'rgba(255,213,74,.85)';
       ctx.fillText(L.touch ? 'Dotknij stołu, aby wrzucić monetę w to miejsce' : 'Kliknij nad stołem, aby wrzucić monetę w to miejsce', L.cx, (fl.Y + 6 + H) / 2);
     }
     function drawPusher(now) {
@@ -271,7 +271,7 @@
         drawTexts(GL.project);
         const hp = GL.hintAt();
         ctx.font = `700 ${Math.max(11, Math.min(15, w * 0.03))}px Rubik, Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(255,213,74,.5)';
+        ctx.fillStyle = 'rgba(255,213,74,.85)';
         ctx.fillText(L.touch ? 'Dotknij stołu, aby wrzucić monetę w to miejsce' : 'Kliknij nad stołem, aby wrzucić monetę w to miejsce', w / 2, Math.min(h - 10, hp.Y));
         fx = fx.filter((f) => !f.gone);
         bodies = bodies.filter((b) => !b.gone);
