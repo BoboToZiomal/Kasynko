@@ -82,7 +82,7 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 | 7 | Nr 9: puste linki i komunikat dla nowych kont | Pomocnik | wysoka | linki: strona, komunikat: kod | zamknięte, OK Testera ("Sprawdź ponownie" po akceptacji w otwartej sesji niesprawdzone) |
 | 8 | Nr 10: przyciski na telefonie i tablecie | Grafik 3D | wysoka | tablet: pomiar, telefon: kod | zamknięte, OK Testera (prawdziwy telefon niesprawdzony) |
 | 8a | Nr 21: stawka widoczna przy przycisku na telefonie | Grafik 3D | średnia | pomiar | zamknięte, OK Testera (prawdziwa klawiatura telefonu niesprawdzona) |
-| 9 | Nr 16: usunięcie kredytu | Grafik 3D, Pomocnik | wysoka | decyzja | zamknięte, OK Testera (właściciel zgodził się 2026-12-21 na prawdziwą bazę razem z publikacją, w toku) |
+| 9 | Nr 16: usunięcie kredytu | Grafik 3D, Pomocnik | wysoka | decyzja | zamknięte, OK Testera (prawdziwa baza zmieniona 2026-12-21, za zgodą właściciela) |
 | 10 | Nr 11: pomoc i odpowiedzialna gra | Pomocnik | średnia | kod i źródło | zamknięte, OK Testera |
 | 11 | Nr 13: krótsze nazwy i porządki w tekstach | Pomocnik | średnia | pliki | zamknięte, OK Testera (nazwy w bazie zostają stare, decyzja właściciela) |
 | 12 | Nr 17: darmowe koło | Grafik 3D, Pomocnik | średnia | decyzja | do zrobienia |
@@ -106,7 +106,8 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 - **Połączenie:** `Agenci` z `origin/main` (8ff8317, poprawki właściciela). Robi Grafik 3D, konflikt dotyczy tylko numerów wersji w `docs/index.html`.
 - **Test:** Tester sprawdza połączoną wersję lokalnie, krótko.
 - **Baza i publikacja:** po OK Testera Koordynator wgrywa `2026-12_usuniecie_kredytu.sql` do prawdziwej bazy i wypycha stronę.
-- **Status:** w toku
+- **Baza:** `2026-12_usuniecie_kredytu.sql` wgrana do prawdziwej bazy 2026-12-21. Otwartych kredytów nie było, salda, transakcje i historia bez zmian. Ranking właściciela był już w bazie.
+- **Status:** baza gotowa, strona wypchnięta z tym commitem
 
 ### 6. Plinko Auto i pusta plansza
 
