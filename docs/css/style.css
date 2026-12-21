@@ -1150,7 +1150,7 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 #fair-check .fc-row { grid-template-columns: 1fr 120px; }
 .fair-out { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .fair-out:empty { display: none; }
-.fair-link { display: inline-flex; vertical-align: middle; margin-left: 4px; color: var(--green); }
+.fair-link { display: inline-flex; vertical-align: middle; padding: 8px; margin: -8px -8px -8px -4px; color: var(--green); }
 .fair-link svg { width: 15px; height: 15px; }
 @media (max-width: 900px) { .fair-grid { grid-template-columns: 1fr; } }
 /* ───────── wyzwania ───────── */
@@ -1222,7 +1222,7 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .ach-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .ach-top { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .ach-top b { line-height: 1.2; }
-.ach-rar { flex: none; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; padding: 2px 7px; border-radius: 99px; color: var(--rc); background: var(--rg); }
+.ach-rar { flex: none; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; padding: 2px 7px; border-radius: 99px; color: var(--rc); background: var(--rg); }
 .ach-txt > span { color: var(--muted); font-size: 13px; }
 .ach-txt small { color: var(--dim); font-size: 12px; }
 .ach-prog { height: 6px; border-radius: 99px; background: var(--bg); overflow: hidden; margin-top: 4px; }
@@ -1261,7 +1261,7 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .ha-txt b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ha-txt small { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ha-txt .ach-prog { display: block; margin-top: 2px; }
-.ha-item .ach-rar { position: absolute; top: -7px; right: 8px; font-size: 9px; padding: 1px 6px; background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--rc); }
+.ha-item .ach-rar { position: absolute; top: -7px; right: 8px; font-size: 11px; padding: 1px 6px; background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--rc); }
 @media (max-width: 900px) {
   .home-ach { grid-template-columns: 1fr auto; }
   .ha-claim { grid-column: 2; grid-row: 1; justify-self: end; }
@@ -1514,7 +1514,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .ch-prizes span { background: rgba(61, 220, 132, .12); color: var(--green); font-weight: 800; font-size: 13px; padding: 4px 9px; border-radius: 99px; white-space: nowrap; }
 .ch-prizes span.none { background: var(--bg); color: var(--muted); }
 .ch-list li.prize > b { color: var(--green); }
-.ch-tie { flex: none; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--gold); margin-left: -4px; }
+.ch-tie { flex: none; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--gold); margin-left: -4px; }
 .ch-prize-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .ch-prizes-adm { display: grid; gap: 12px; }
 
@@ -1679,7 +1679,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .gx-btns .btn { padding: 8px 8px; min-height: 44px; height: auto; font-size: 14px; line-height: 1.15; white-space: normal; }
 .gx-tk { font-weight: 800; letter-spacing: .5px; }
 .gx-nm { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.gx-mk { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; border-radius: 5px; padding: 1px 5px; background: rgba(255,255,255,.08); color: var(--muted); }
+.gx-mk { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; border-radius: 5px; padding: 1px 5px; background: rgba(255,255,255,.08); color: var(--muted); }
 .gx-mk-tech { background: rgba(167,139,250,.16); color: #c4b5fd; }
 .gx-mk-energy { background: rgba(251,146,60,.16); color: #fdba74; }
 .gx-mk-finance { background: rgba(56,189,248,.16); color: #7dd3fc; }
@@ -1697,7 +1697,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .gx-ni.new { animation: crIn .45s cubic-bezier(.22,1,.36,1); }
 .gx-nh { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
 .gx-nt { margin-left: auto; font-size: 11px; }
-.gx-q { font-size: 10px; font-weight: 800; color: #2a1d00; background: #ffd54a; border-radius: 4px; padding: 0 4px; }
+.gx-q { font-size: 11px; font-weight: 800; color: #2a1d00; background: #ffd54a; border-radius: 4px; padding: 0 4px; }
 .gx-ni.wait .gx-q { animation: gxBlink 1.2s ease-in-out infinite; }
 @keyframes gxBlink { 50% { opacity: .45; } }
 .gx-nres { margin-top: 3px; }
@@ -2064,7 +2064,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .sp-seat-in.won .sp-plate { border-color: var(--green); }
 .sp-seat-in.empty .sp-plate { border-style: dashed; background: rgba(0,0,0,.25); box-shadow: none; }
 .sp-name { font-weight: 800; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
-.sp-bot { font-size: 10px; background: var(--panel-3); color: var(--muted); border-radius: 4px; padding: 1px 4px; margin-right: 5px; vertical-align: 2px; }
+.sp-bot { font-size: 11px; background: var(--panel-3); color: var(--muted); border-radius: 4px; padding: 1px 4px; margin-right: 5px; vertical-align: 2px; }
 .sp-stack { display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 900; color: #ffd23d; font-size: 19px; line-height: 1.2; font-variant-numeric: tabular-nums; text-shadow: 0 1px 0 rgba(0,0,0,.6); transition: color .5s; }
 .sp-coin { width: 16px; height: 16px; border-radius: 50%; flex: none; background: radial-gradient(circle, #ffe680 0 38%, #e0a800 40% 100%);
   border: 2px dashed #fff6d0; box-shadow: 0 0 0 1.5px #7a4a00, 0 1px 3px rgba(0,0,0,.6); }
@@ -2156,6 +2156,7 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 .sp-lobby { display: flex; align-items: center; gap: 14px; color: #fff; }
 .sp-lobby svg { width: 110px; height: 110px; }
 .sp-lobby b { font-size: 22px; }
+.sp-lobby .dim { color: rgba(255,255,255,.88); }
 .sp-stage.lobby .sp-actions, .sp-stage.lobby .sp-log { display: none; }
 .m-lo { color: #b8c4d6; } .m-mid { color: #6fd3ff; } .m-hi { color: #c792ff; } .m-top { color: #ffd23d; }
 .sp-reel { position: relative; width: min(460px, 80vw); height: 70px; overflow: hidden; border-radius: 14px; background: linear-gradient(180deg, #07090f, #141a26 50%, #07090f);
@@ -2512,6 +2513,7 @@ body { background: radial-gradient(1200px 500px at 60% -120px, rgba(184,22,47,.1
   [data-dock] #gx-stage { display: contents; }
   [data-dock] #gx-stage > .gx-grid, [data-dock] #gx-stage > .live-results { order: 3; min-width: 0; }
   #view #gx-btn[data-slot] { display: block; }
+  #view #gx-btn[data-slot] svg { display: none; }   /* ikona zajmowała osobny wiersz i spychała cenę poza przycisk */
   #view #gx-btn[data-slot] .dock-symbol { display: inline; font: inherit; color: inherit; }
   #view #gx-btn[data-slot] .gx-course { display: block; font-size: 12px; }
   [data-dock] .r-dock { bottom: var(--nav); height: var(--strip); }
@@ -2554,7 +2556,7 @@ body { background: radial-gradient(1200px 500px at 60% -120px, rgba(184,22,47,.1
 .vip-tbl tr.cur td { background: rgba(255,210,87,.06); }
 @media (max-width: 640px) {
   .lb-tabs { width: 100%; }
-  .lb-tabs button { flex: 1; min-width: 0; white-space: normal; line-height: 1.2; font-size: 13px; padding: 8px 6px; }
+  .lb-tabs button { flex: 1; justify-content: center; min-width: 0; white-space: normal; line-height: 1.2; font-size: 13px; padding: 8px 6px; }
   .vip-tbl thead { display: none; }
   .vip-tbl, .vip-tbl tbody { display: block; }
   .vip-tbl tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
@@ -2563,6 +2565,37 @@ body { background: radial-gradient(1200px 500px at 60% -120px, rgba(184,22,47,.1
   .vip-tbl td.lvl { grid-column: 1 / -1; font-size: 16px; }
   .vip-tbl td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
   .pk-slot { margin: 0 .5px; letter-spacing: -.3px; }
+}
+
+/* telefon: szerokie tabele (historia, ranking) jako karty – wszystko widać bez przesuwania w bok */
+@media (max-width: 640px) {
+  .tbl-cards, .tbl-cards tbody { display: block; }
+  .tbl-cards thead { display: none; }
+  .tbl-cards tr { display: grid; gap: 6px 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); align-items: baseline; }
+  .tbl-cards tr:last-child { border-bottom: 0; }
+  .tbl.tbl-cards tbody tr td { padding: 0; border: 0; background: none; text-align: left; white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+  .tbl.tbl-cards tbody tr td.c-b { text-align: right; white-space: nowrap; font-size: 15px; font-weight: 700; }
+  .h-cards tr { grid-template-columns: 1fr 1fr 1.25fr; }
+  .h-cards .c-a { grid-area: 1 / 1 / 2 / 3; }
+  .h-cards .c-b { grid-area: 1 / 3; }
+  .h-cards .c-d { grid-area: 2 / 1 / 3 / -1; }
+  .h-cards .c-d:empty { display: none; }
+  .h-cards .c-1 { grid-area: 3 / 1; }
+  .h-cards .c-2 { grid-area: 3 / 2; }
+  .h-cards .c-3 { grid-area: 3 / 3; }
+  .tbl.h-cards tbody tr td.c-3 { text-align: right; }
+  .h-cards td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .lb-cards tr { grid-template-columns: 30px 1fr auto; }
+  .lb-cards .c-rk { grid-area: 1 / 1; }
+  .lb-cards .c-a { grid-area: 1 / 2; }
+  .lb-cards .c-b { grid-area: 1 / 3; }
+  .lb-cards .c-g { grid-area: 2 / 2; }
+  .lb-cards .c-x { grid-area: 2 / 3; }
+  .lb-cards .c-c { grid-area: 3 / 2; }
+  .lb-cards .c-t { grid-area: 3 / 3; }
+  .tbl.lb-cards tbody tr td.c-x, .tbl.lb-cards tbody tr td.c-t { text-align: right; }
+  .tbl.lb-cards tbody tr td.c-c { font-size: 13px; }
+  .lb-cards td[data-l]::before { content: attr(data-l) ' '; color: var(--muted); }
 }
 
 /* profil: 4 statystyki na całą szerokość; promocje na telefonie: żeton w rogu karty */
@@ -3138,7 +3171,7 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 .rc-live li.me { background: rgba(255,213,74,.2); box-shadow: inset 0 0 0 1px rgba(255,213,74,.7); color: #fff; }
 .rc-live li.fin span { color: #ffd54a; }
 .rc-live .rc-dot { width: 16px; height: 16px; font-size: 10px; }
-.rc-you { font-size: 10px; color: #1a0a06; background: #ffd54a; border-radius: 4px; padding: 0 4px; }
+.rc-you { font-size: 11px; color: #1a0a06; background: #ffd54a; border-radius: 4px; padding: 0 4px; }
 .rc-dot { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--silk); color: #fff;
   font: 800 12px/1 system-ui, sans-serif; font-style: normal; box-shadow: 0 0 0 2px #f3e6cf; text-shadow: 0 1px 1px rgba(0,0,0,.5); }
 .rc-strip { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--line); }

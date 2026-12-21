@@ -201,12 +201,12 @@ if (typeof App !== 'undefined') (() => {
       const N = ['Kościogrzmot', 'Popielec', 'Łańcuchowy', 'Zaraza', 'Mróz z Dna', 'Trzynoga'];
       return `Kolejność na mecie: ${r.raceOrder.map((h, i) => `${i + 1}. <b>${N[h - 1]}</b> (${h})`).join(' · ')}`;
     }
-    if ('roll' in r) return `Wynik rzutu: <b>${r.roll.toFixed(2)}</b>`;
+    if ('roll' in r) return `Wynik rzutu: <b>${r.roll.toFixed(2).replace('.', ',')}</b>`;
     if ('slot' in r) return `Ścieżka: ${r.path.map((d) => (d ? 'P' : 'L')).join('')} → przegródka <b>${r.slot}</b> (licząc od lewej od 0)`;
     if ('mines' in r) return `Miny na polach: <b>${r.mines.join(', ')}</b> (pola 0–24, od lewego górnego, wierszami)`;
     if ('crossCrash' in r) return r.crossCrash ? `Wózek przejeżdża na pasie <b>${r.crossCrash}</b> z ${r.crossLanes} – wcześniejsze pasy są bezpieczne` : `Wszystkie <b>${r.crossLanes}</b> pasów bezpieczne – koziołek dochodzi do mety`;
     if ('floors' in r) return `Pułapki na piętrach (od dołu): ${r.floors.map((f, i) => `${i + 1}: <b>${f.join(', ')}</b>`).join(' · ')}`;
-    if ('crashPoint' in r) return `Punkt wybuchu: <b>${r.crashPoint.toFixed(2)}×</b>`;
+    if ('crashPoint' in r) return `Punkt wybuchu: <b>${r.crashPoint.toFixed(2).replace('.', ',')}×</b>`;
     if ('stockPath' in r) {
       const P = r.stockPath, pr = (v) => (v / 1e6).toFixed(2).replace('.', ',');
       return `Krach po <b>${(r.stockCrash * 0.4).toFixed(1).replace('.', ',')} s</b> (tick ${r.stockCrash}) – ostatni kurs przed krachem <b>${pr(P[P.length - 1])}</b>, najwyżej <b>${pr(Math.max(...P))}</b>, najniżej <b>${pr(Math.min(...P))}</b> (start = 100)
@@ -269,11 +269,11 @@ if (typeof App !== 'undefined') (() => {
       <div class="fair-grid">
         <div class="card" id="fair-mine">${state.user ? '<div class="empty">Ładowanie…</div>' : `<p class="muted">Zaloguj się, aby zobaczyć swoje ziarna.</p><button class="btn btn-green" id="fair-login">Zaloguj się</button>`}</div>
         <form class="card" id="fair-check"><h3>${I.dice}Sprawdź wynik</h3>
-          <div class="field"><label>Gra</label><select class="select" id="fc-game">${Object.entries(GAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
-          <div class="field"><label>Ziarno serwera</label><input class="input mono" id="fc-seed" placeholder="64 znaki hex" autocomplete="off" spellcheck="false"></div>
-          <div class="fc-row"><div class="field"><label>Ziarno gracza</label><input class="input mono" id="fc-client" autocomplete="off" spellcheck="false"></div>
-            <div class="field"><label>Nonce</label><input class="input" id="fc-nonce" type="number" min="0" step="1"></div></div>
-          <div class="field" id="fc-pwrap"><label id="fc-plabel">Parametr</label><input class="input" id="fc-param"></div>
+          <div class="field"><label for="fc-game">Gra</label><select class="select" id="fc-game">${Object.entries(GAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+          <div class="field"><label for="fc-seed">Ziarno serwera</label><input class="input mono" id="fc-seed" placeholder="64 znaki hex" autocomplete="off" spellcheck="false"></div>
+          <div class="fc-row"><div class="field"><label for="fc-client">Ziarno gracza</label><input class="input mono" id="fc-client" autocomplete="off" spellcheck="false"></div>
+            <div class="field"><label for="fc-nonce">Nonce</label><input class="input" id="fc-nonce" type="number" min="0" step="1"></div></div>
+          <div class="field" id="fc-pwrap"><label id="fc-plabel" for="fc-param">Parametr</label><input class="input" id="fc-param"></div>
           <button class="btn btn-blue btn-block" type="submit">Oblicz w przeglądarce</button>
           <div class="fair-out" id="fc-out"></div>
         </form>
@@ -329,7 +329,7 @@ if (typeof App !== 'undefined') (() => {
         <div class="fair-kv"><span class="muted">Hash aktywnego ziarna serwera</span><code class="mono">${esc(d.hash)}</code></div>
         <div class="fair-kv"><span class="muted">Ziarno gracza</span><code class="mono">${esc(d.client)}</code></div>
         <div class="fair-kv"><span class="muted">Zakładów na tym ziarnie (nonce)</span><b>${d.nonce}</b></div>
-        <form id="fair-rot" class="fc-row" style="margin-top:12px"><input class="input mono" id="fr-client" maxlength="32" placeholder="nowe ziarno gracza (opcjonalnie)">
+        <form id="fair-rot" class="fc-row" style="margin-top:12px"><input class="input mono" id="fr-client" aria-label="Nowe ziarno gracza" maxlength="32" placeholder="nowe ziarno gracza (opcjonalnie)">
           <button class="btn btn-green" type="submit">Zmień ziarno</button></form>
         <p class="dim" style="font-size:12px;margin:6px 0 14px">Zmiana ujawnia obecne ziarno serwera (do sprawdzenia poniżej) i zaczyna nowe od nonce 0.</p>
         <h3>Ujawnione ziarna</h3>
@@ -361,7 +361,7 @@ if (typeof App !== 'undefined') (() => {
     const d = b.details, p = PARAMS[b.game];
     const pv = p === 'pos' ? d.pos : p === 'rows' ? d.rows : p === 'mines' ? d.mines : p === 'difficulty' ? d.difficulty : p === 'tier' ? d.tier : '';
     const qs = new URLSearchParams({ game: b.game, client: f.client, nonce: f.nonce, hash: f.hash, ...(f.seed ? { seed: f.seed } : {}), ...(pv ? { p: pv } : {}) });
-    return ` <a class="fair-link" href="#/fair?${qs}" title="Sprawdź uczciwość losowania">${I.shield}</a>`;
+    return ` <a class="fair-link" href="#/fair?${qs}" title="Sprawdź uczciwość losowania" aria-label="Sprawdź uczciwość losowania">${I.shield}</a>`;
   };
   void gameName;
 })();
