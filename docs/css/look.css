@@ -78,11 +78,12 @@ body { background: var(--bg); }
 .tile-art .t-title { font-size: 21cqw; bottom: 16%; left: 4px; right: 4px; }
 .tile-art .t-title.long { font-size: 14cqw; left: 8px; right: 8px; }
 .tile-art .t-sub { font-size: max(8px, 6.4cqw); letter-spacing: .12em; }
+/* najdłuższy podpis: ciaśniejsze litery, żeby zmieścił się w całości */
+.tile[href="#/stock24"] .t-sub { letter-spacing: .04em; }
 .tile-art .t-badge { width: 22px; height: 22px; top: 7px; left: 7px; }
 .tile-art .t-badge svg { width: 15px; height: 15px; }
 .tile:hover .tile-art { transform: translateY(-4px); box-shadow: 0 10px 18px rgba(0,0,0,.5); }
 .tile-meta { font-size: 12px; margin-top: 6px; }
-.tile-random .tr-ico svg { width: 38%; }
 @media (max-width: 640px) {
   .games-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .tile-art { border-radius: 10px; }

@@ -93,7 +93,7 @@
           <div class="cx-road" id="cx-road"><div class="cx-track" id="cx-track"></div></div>
         </div>
       </div>
-      ${G.gameFooter('Piekielna Przeprawa', 'cross')}`;
+      ${G.gameFooter('Przeprawa', 'cross')}`;
 
     const getBet = G.wireBet(view, 'cx-bet', 'cross');
     const diffSel = $('#cx-diff'), go = $('#cx-go'), stepBtn = $('#cx-step'), stage = $('#cx-stage'), road = $('#cx-road'), track = $('#cx-track');

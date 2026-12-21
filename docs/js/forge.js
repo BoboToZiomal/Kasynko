@@ -105,7 +105,7 @@
         <div class="game-stage kz-stage" id="kz-stage">
           <div class="recent-results"></div>
           <div class="kz-board">
-            <div class="kz-title">PIEKIELNA <span>KUŹNIA</span></div>
+            <div class="kz-title"><span>KUŹNIA</span></div>
             <div class="zl-hud"><div id="kz-fs" class="zl-chip hidden">Darmowe spiny: <b>0</b></div><div id="kz-tier" class="zl-chip gold hidden"><b></b></div></div>
             <div class="kz-gridwrap">
               <div class="kz-layer kz-heat" id="kz-heat"></div>
@@ -121,7 +121,7 @@
             <div><span class="zl-pi">${SYM.S}</span><span><b>Pieczęć</b><small>3 Żar · 4 Płomień · 5 Inferno</small></span></div></div>
         </div>
       </div>
-      ${G.gameFooter('Piekielna Kuźnia', 'forge')}`;
+      ${G.gameFooter('Kuźnia', 'forge')}`;
 
     const getBet = G.wireBet(view, 'kz-bet', 'forge');
     const gridEl = $('#kz-grid'), heatEl = $('#kz-heat'), badgeEl = $('#kz-badges'), over = $('#kz-over'), winEl = $('#kz-win'), stage = $('#kz-stage');

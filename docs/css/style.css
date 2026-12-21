@@ -924,32 +924,9 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 @keyframes pkHit { 0% { transform: translateY(0); } 30% { transform: translateY(7px); filter: brightness(1.5); } 100% { transform: translateY(0); } }
 @media (max-width: 640px) { .plinko-stage { min-height: 300px; padding: 4px 4px 20px; } .pk-slot { margin: 0 1px; border-radius: 4px; padding: 5px 0 4px; } }
 
-/* ───────── Kredyt ───────── */
+/* ───────── Plakietki w menu ───────── */
 .side-badge { margin-left: auto; font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 99px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
 .side-badge.ok { background: rgba(61,220,132,.15); color: var(--green); }
-.side-badge.bad { background: rgba(237,65,99,.2); color: #ff8aa2; }
-.credit-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: start; }
-.credit-score .cs-head { display: flex; justify-content: space-between; align-items: center; }
-.credit-score .cs-pts { font-weight: 800; color: var(--gold); }
-.credit-score .cs-level { font-size: 28px; font-weight: 800; margin: 6px 0 12px; }
-.credit-score .cs-pills { display: grid; gap: 8px; margin-top: 16px; }
-.cr-bar { height: 10px; border-radius: 99px; background: var(--bg); overflow: hidden; }
-.cr-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--red), var(--gold)); transition: width .8s cubic-bezier(.22,1,.36,1); }
-.cr-sum, .cr-terms { display: grid; gap: 6px; background: var(--bg); border-radius: var(--radius); padding: 12px 14px; margin: 4px 0 14px; }
-.cr-sum > div, .cr-terms > div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.cr-remaining { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
-.cr-remaining b { font-size: 26px; }
-.cr-offer { box-shadow: inset 0 0 0 2px rgba(61,220,132,.35); }
-.cr-overdue { box-shadow: inset 0 0 0 2px rgba(237,65,99,.5); }
-.notice.danger { background: rgba(237,65,99,.12); }
-.notice.danger svg { color: #ff8aa2; }
-.cr-how { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
-.cr-how > div { display: flex; flex-direction: column; gap: 4px; }
-.cr-how span { color: var(--muted); font-size: 14px; }
-.lr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0 12px; margin-top: 8px; }
-@media (max-width: 900px) { .credit-grid { grid-template-columns: 1fr; } }
-#cr-body .card h3, #lo-form h3 { display: flex; align-items: center; gap: 8px; }
-#cr-body .card h3 svg, #lo-form h3 svg { width: 20px; height: 20px; flex: none; color: var(--gold); }
 
 /* ───────── Żetony specjalne ───────── */
 .tok-pill { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius);
@@ -2471,11 +2448,6 @@ body.nav-open .scrim { animation: fadeIn .4s ease; }
 .tile-art .t-badge svg { filter: drop-shadow(0 0 6px rgba(255,210,87,.35)); }
 .tile-meta .dim { color: var(--dim); }
 .tile-meta .num-chip { width: 22px; height: 22px; font-size: 11px; display: inline-grid; place-items: center; border-radius: 50%; }
-.tile-random { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; width: 100%; }
-.tile-random .tile-art { background: radial-gradient(circle at 50% 38%, #4a1422 0%, #24101a 55%, #170b10 100%); box-shadow: inset 0 0 0 2px rgba(255,210,87,.35), 0 6px 18px rgba(0,0,0,.35); }
-.tile-random:hover .tile-art { transform: translateY(-6px); box-shadow: inset 0 0 0 2px rgba(255,210,87,.7), 0 14px 26px rgba(0,0,0,.45); }
-.tile-random .tr-ico { position: absolute; left: 0; right: 0; top: 18%; display: grid; place-items: center; color: #ffd257; }
-.tile-random .tr-ico svg { width: 38%; height: auto; filter: drop-shadow(0 0 18px rgba(255,180,60,.45)); }
 @media (max-width: 640px) { .games-grid { grid-template-columns: repeat(2, 1fr); } }
 
 /* Blackjack: podpowiedź na miejscu kart gracza, nie na napisie z zasadami */
@@ -2620,7 +2592,6 @@ p { text-wrap: pretty; }
   .hero { height: 160px; }
   .hero .slide-text h2 { font-size: 18px; }
   .home-games { margin-top: 14px; }
-  #random-game { display: none; }
 }
 
 /* ───────── aplikacja na telefonie (PWA, pełny ekran) ─────────

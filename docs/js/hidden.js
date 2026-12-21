@@ -9,10 +9,10 @@ const Hidden = (() => {
     'page:': 'Strona główna', footer: 'Stopka (dół każdej strony)', sidebar: 'Menu boczne',
     'page:promotions': 'Promocje', 'page:vip': 'Klub VIP', 'page:leaderboard': 'TOP wygrane', 'page:challenges': 'Wyzwania tygodnia',
     'page:achievements': 'Osiągnięcia', 'page:stats': 'Statystyki', 'page:history': 'Historia', 'page:profile': 'Profil',
-    'page:credit': 'Kredyt', 'page:fair': 'Uczciwość',
-    'page:crash': 'Gra: Crash', 'page:stock': 'Gra: Giełda', 'page:stock24': 'Gra: Giełda 24/7', 'page:mines': 'Gra: Miny', 'page:tower': 'Gra: Diabelska Wieża', 'page:live_roulette': 'Gra: Ruletka Live', 'page:race': 'Gra: Piekielny Wyścig',
+    'page:fair': 'Uczciwość',
+    'page:crash': 'Gra: Crash', 'page:stock': 'Gra: Giełda', 'page:stock24': 'Gra: Giełda 24/7', 'page:mines': 'Gra: Miny', 'page:tower': 'Gra: Wieża', 'page:live_roulette': 'Gra: Ruletka Live', 'page:race': 'Gra: Piekielny Wyścig',
     'page:roulette': 'Gra: Ruletka', 'page:live_blackjack': 'Gra: Blackjack Live', 'page:blackjack': 'Gra: Blackjack', 'page:baccarat': 'Gra: Baccarat', 'page:slots': 'Gra: Siódemki',
-    'page:nvp': 'Gra: Drezdenko kontra Chybice', 'page:coinpush': 'Gra: Coin Pusher', 'page:zule': 'Gra: Łódzka Ustawka', 'page:forge': 'Gra: Piekielna Kuźnia', 'page:drill': 'Gra: Diabelskie Wiertła', 'page:cross': 'Gra: Piekielna Przeprawa', 'page:spin': 'Gra: Poker Spin', 'page:plinko': 'Gra: Plinko', 'page:dice': 'Gra: Kości',
+    'page:nvp': 'Gra: Drezdenko kontra Chybice', 'page:coinpush': 'Gra: Coin Pusher', 'page:zule': 'Gra: Ustawka', 'page:forge': 'Gra: Kuźnia', 'page:drill': 'Gra: Wiertła', 'page:cross': 'Gra: Przeprawa', 'page:spin': 'Gra: Poker Spin', 'page:plinko': 'Gra: Plinko', 'page:dice': 'Gra: Kości',
   };
 
   let list = [];          // [{spot, seed}]

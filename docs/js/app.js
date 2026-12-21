@@ -140,7 +140,6 @@ const App = (() => {
       p_code: b.code, p_amount: b.amount, p_max_uses: b.maxUses ?? null, p_expires_at: b.expiresAt ?? null, p_active: b.active ?? true, p_note: b.note ?? null, p_hidden_spot: b.hiddenSpot ?? null }])],
     [/^\/hidden$/, () => ['dk_hidden_codes', {}]],
     [/^\/hidden\/claim$/, (m, b) => ['dk_hidden_claim', { p_spot: b.spot }]],
-    [/^\/credit$/, () => ['dk_credit_state', {}]],
     [/^\/notifications$/, () => ['dk_notifications', {}]],
     [/^\/notifications\/read$/, (m, b) => ['dk_notifications_read', { p_id: b.id ?? null }]],
     [/^\/chat\/list$/, (m, b) => ['dk_chat_list', { p_room: b.room, p_after: b.after ?? 0 }]],
@@ -161,14 +160,7 @@ const App = (() => {
     [/^\/achievements\/feature$/, (m, b) => ['dk_ach_feature', { p_code: b?.code ?? null }]],
     [/^\/fair$/, () => ['dk_fair_state', {}]],
     [/^\/fair\/rotate$/, (m, b) => ['dk_fair_rotate', { p_client: b.client ?? null }]],
-    [/^\/credit\/request$/, (m, b) => ['dk_credit_request', { p_amount: b.amount, p_days: b.days, p_note: b.note ?? null }]],
-    [/^\/credit\/cancel$/, () => ['dk_credit_cancel', {}]],
-    [/^\/credit\/accept$/, () => ['dk_credit_accept', {}]],
-    [/^\/credit\/repay$/, (m, b) => ['dk_credit_repay', { p_amount: b.amount ?? null }]],
     [/^\/admin\/tokens$/, (m, b) => ['dk_admin_tokens', { p_user_id: b.userId, p_game: b.game, p_amount: b.amount, p_mode: b.mode ?? 'add', p_note: b.note ?? null }]],
-    [/^\/admin\/loans$/, () => ['dk_admin_loans', {}]],
-    [/^\/admin\/loans\/decide$/, (m, b) => ['dk_admin_loan_decide', { p_id: b.id, p_action: b.action, p_amount: b.amount ?? null, p_rate: b.rate ?? null, p_days: b.days ?? null, p_note: b.note ?? null }]],
-    [/^\/admin\/loans\/offer$/, (m, b) => ['dk_admin_loan_offer', { p_user_id: b.userId, p_amount: b.amount, p_rate: b.rate, p_days: b.days, p_note: b.note ?? null }]],
     [/^\/admin\/codes\/delete$/, (m, b) => ['dk_admin_code_delete', { p_code: b.code }]],
     [/^\/config$/, () => ['dk_config', {}]],
     [/^\/lobby$/, () => ['dk_lobby', {}]],
@@ -263,7 +255,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_rakeback', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_bac_state', 'dk_bac_shoe', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
-    'dk_lr_state', 'dk_race_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_spin_state', 'dk_rpreset_list', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_nick_marks', 'dk_recent_games', 'dk_hidden_codes']);
+    'dk_lr_state', 'dk_race_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_spin_state', 'dk_rpreset_list', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_nick_marks', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -315,6 +307,30 @@ const App = (() => {
         throw new Error(data?.message || `Błąd (${res.status})`);
       }
       if (data && data.error) throw new Error(data.error);
+      // Na czas wdrożenia stara baza może jeszcze zwracać dawne oferty i zadania.
+      if (fn === 'dk_notifications' || fn === 'dk_notifications_read') {
+        for (const n of data?.items || []) {
+          if (n.kind === 'loan' || n.link === '#/credit') {
+            n.title = 'Powiadomienie archiwalne';
+            n.body = null;
+            n.link = '#/';
+          } else if (n.kind === 'achievement' && n.body) {
+            n.body = n.body.replace(/^Spłać kredyt (w terminie|w mniej niż godzinę)/, 'Odznaka archiwalna');
+          }
+        }
+      }
+      if ((fn === 'dk_achievements' || fn === 'dk_profile') && Array.isArray(data?.achievements)) {
+        const summary = data.summary || data.achSummary;
+        data.achievements = data.achievements.filter((badge) => {
+          if (badge.code !== 'loan_repaid' && badge.code !== 'loan_fast') return true;
+          if (!badge.unlockedAt) {
+            if (summary) summary.maxPoints -= badge.points;
+            return false;
+          }
+          badge.desc = 'Odznaka archiwalna';
+          return true;
+        });
+      }
       if (data?.token) { session.set(data.token); resetBalance(); }
       // Zapamiętujemy odpowiedź przed animacją, bo po wyjściu jej zakończenie może już nie nastąpić.
       if (data?.user && Number.isFinite(data.user.balance)) {
@@ -424,7 +440,7 @@ const App = (() => {
           <button class="btn btn-blue btn-block btn-lg" type="submit">${mode === 'login' ? 'Zaloguj się' : 'Załóż konto'}</button>
           <p class="form-note">${mode === 'login'
             ? 'Nie pamiętasz hasła? Administrator może je zresetować.'
-            : 'Na start dostajesz żetony powitalne. Żetony to tylko waluta w grze – nie da się ich kupić ani wypłacić.'}</p>
+            : 'Żetony powitalne dostaniesz po akceptacji konta przez administratora. Żetony to tylko waluta w grze – nie da się ich kupić ani wypłacić.'}</p>
         </form>`,
       onMount(modal, close) {
         $$('.seg button', modal).forEach((b) => (b.onclick = () => { close(); authModal(b.dataset.m); }));
@@ -666,7 +682,7 @@ const App = (() => {
           <li>Wyniki losuje serwer, nie da się ich przewidzieć.</li>
           <li>Rób przerwy i graj tylko dla przyjemności.</li>
         </ul>
-        <p class="muted" style="font-size:14px">Jeśli hazard przestaje być zabawą, porozmawiaj z kimś bliskim lub zadzwoń na bezpłatny telefon zaufania 800 199 990 (Krajowe Biuro ds. Przeciwdziałania Narkomanii).</p>`,
+        <p class="muted" style="font-size:14px">Jeśli hazard przestaje być zabawą, porozmawiaj z kimś bliskim lub zadzwoń: Ogólnopolski Telefon Zaufania „Uzależnienia”: 800 199 990.</p>`,
     });
   }
 
@@ -990,7 +1006,7 @@ const App = (() => {
   const GAMES = [
     { id: 'crash', name: 'Crash', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
     { id: 'stock', name: 'Giełda', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#22c55e 0%,#0f766e 50%,#0b2a3a 100%)', art: stockArt, icon: 'chart' },
-    { id: 'stock24', name: 'Giełda 24/7', sub: '8 spółek · short', cat: 'random', bg: 'linear-gradient(165deg,#38bdf8 0%,#1d4ed8 50%,#0b1a3a 100%)', art: stockArt, icon: 'pulse' },
+    { id: 'stock24', name: 'Giełda 24/7', sub: '8 spółek · gra na spadek', cat: 'random', bg: 'linear-gradient(165deg,#38bdf8 0%,#1d4ed8 50%,#0b1a3a 100%)', art: stockArt, icon: 'pulse' },
     { id: 'mines', name: 'Miny', sub: 'Kryształy i bomby', cat: 'random', bg: 'linear-gradient(165deg,#2ec4b6 0%,#13808a 55%,#0b3f4e 100%)', art: minesArt, icon: 'bomb' },
     { id: 'tower', name: 'Wieża', sub: 'Diabelska wspinaczka', cat: 'random', bg: 'linear-gradient(165deg,#a78bfa 0%,#6d28d9 55%,#2e1065 100%)', art: towerArt, icon: 'tower' },
     { id: 'race', name: 'Piekielny Wyścig', sub: 'Na żywo · konie', cat: 'random', bg: '', art: raceArt, icon: 'horse' },
@@ -1002,13 +1018,13 @@ const App = (() => {
     { id: 'blackjack', name: 'Blackjack', sub: 'Solo · 3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
     { id: 'nvp', name: 'Drezdenko kontra Chybice', sub: 'Automat · bitka', cat: 'slots', bg: 'linear-gradient(120deg,#2f8a4a 0%,#6a5a2a 50%,#d9731f 100%)', art: nvpArt, icon: 'star' },
-    { id: 'zule', name: 'Łódzka Ustawka', sub: 'Automat · kaskady', cat: 'slots', bg: 'linear-gradient(165deg,#ffb23d 0%,#d4142e 50%,#3a0a1e 100%)', art: zuleArt, icon: 'burst' },
-    { id: 'forge', name: 'Piekielna Kuźnia', sub: 'Automat · skupiska', cat: 'slots', bg: 'linear-gradient(165deg,#ff9a3d 0%,#b5122e 48%,#1c0a14 100%)', art: forgeArt, icon: 'hammer' },
+    { id: 'zule', name: 'Ustawka', sub: 'Automat · kaskady', cat: 'slots', bg: 'linear-gradient(165deg,#ffb23d 0%,#d4142e 50%,#3a0a1e 100%)', art: zuleArt, icon: 'burst' },
+    { id: 'forge', name: 'Kuźnia', sub: 'Automat · skupiska', cat: 'slots', bg: 'linear-gradient(165deg,#ff9a3d 0%,#b5122e 48%,#1c0a14 100%)', art: forgeArt, icon: 'hammer' },
     { id: 'coinpush', name: 'Coin Pusher', sub: 'Spychacz · jackpot', cat: 'slots', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 52%,#3a0a1e 100%)', art: pushArt, icon: 'bank' },
     { id: 'plinko', name: 'Plinko', sub: 'Kulka i kołki', cat: 'random', bg: 'linear-gradient(165deg,#ff7a45 0%,#d81b60 52%,#3d0a4f 100%)', art: plinkoArt, icon: 'plinko' },
-    { id: 'cross', name: 'Piekielna Przeprawa', sub: 'Przejdź przez ulicę', cat: 'random', bg: 'linear-gradient(165deg,#ff8a3d 0%,#c2185b 52%,#2a0b3a 100%)', art: crossArt, icon: 'road' },
-    { id: 'drill', name: 'Diabelskie Wiertła', sub: 'Cel i szansa', cat: 'random', bg: 'linear-gradient(165deg,#f6c544 0%,#d9431f 50%,#3a1020 100%)', art: drillArt, icon: 'drill' },
-    { id: 'dice', name: 'Kości', sub: 'Over / Under', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
+    { id: 'cross', name: 'Przeprawa', sub: 'Przejdź przez ulicę', cat: 'random', bg: 'linear-gradient(165deg,#ff8a3d 0%,#c2185b 52%,#2a0b3a 100%)', art: crossArt, icon: 'road' },
+    { id: 'drill', name: 'Wiertła', sub: 'Cel i szansa', cat: 'random', bg: 'linear-gradient(165deg,#f6c544 0%,#d9431f 50%,#3a1020 100%)', art: drillArt, icon: 'drill' },
+    { id: 'dice', name: 'Kości', sub: 'Poniżej / Powyżej', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
   ];
   // Kolor kafelka według rodzaju gry (zamiast osobnego koloru dla każdej): na żywo – wino, stołowe – sukno,
   // automaty – złoto i żar, szybkie gry z mnożnikiem – piekielny fiolet.
@@ -1074,7 +1090,7 @@ const App = (() => {
       Po akceptacji dostaniesz żetony powitalne i możesz zacząć grę. Nie musisz nic robić.
       <button class="btn btn-sm" id="notice-refresh">Sprawdź ponownie</button></div></div>` : '';
     $('#notice-refresh', el)?.addEventListener('click', async () => {
-      try { const { user } = await api('/me'); setUser(user); if (user?.approved) toast('Konto zaakceptowane – miłej gry!', 'ok'); }
+      try { const { user } = await api('/me'); setUser(user); if (user?.approved) toast('Konto zaakceptowane – miłej gry!', 'ok'); else if (user?.approved === false) toast('Konto nadal czeka na akceptację.'); }
       catch (e) { toast(e.message, 'err'); }
     });
   }
@@ -1104,8 +1120,6 @@ const App = (() => {
         ${link('leaderboard', 'trophy', 'TOP wygrane')}
         ${link('challenges', 'trophy', 'Wyzwania tygodnia')}
         ${link('vip', 'crown', 'Klub VIP')}
-        ${link('credit', 'bank', 'Kredyt', u?.loan?.status === 'offered' ? '<span class="side-badge ok">oferta</span>'
-          : u?.loan?.overdue ? '<span class="side-badge bad">po terminie</span>' : u?.loan?.status === 'active' ? `<span class="side-badge">${fmt(u.loan.remaining)}</span>` : '')}
         ${u ? `<div class="side-label">Konto</div>
           ${link('history', 'history', 'Historia gier')}
           ${link('stats', 'list', 'Statystyki')}
@@ -1275,6 +1289,7 @@ const App = (() => {
   }
 
   function render() {
+    if (location.hash === '#/credit') history.replaceState(null, '', '#/');
     shownHash = location.hash || '#/';
     leaveHandlers.forEach((fn) => { try { fn(); } catch { /* ignoruj */ } });
     leaveHandlers = [];
@@ -1319,15 +1334,17 @@ const App = (() => {
   const SLIDES = [
     { tag: '#WITAJ W PIEKLE', title: 'Diabełskie Kasyno — tylko dla znajomych. Graj o żetony kalcyjne!', cta: 'Zagraj teraz', href: '#/roulette',
       big: 'LOGO', bg: 'radial-gradient(circle at 75% 45%, #d1153a 0%, #7a1036 30%, #2a0a14 60%, #120609 100%)' },
-    { tag: '#NOWOŚĆ', title: 'Crash — wypłać, zanim diabeł wysadzi mnożnik!', cta: 'Zagraj w Crash', href: '#/crash',
+    { tag: '#NA ŻYWO', title: 'Crash — wypłać, zanim diabeł wysadzi mnożnik!', cta: 'Zagraj w Crash', href: '#/crash',
       big: '×100?', bg: 'radial-gradient(circle at 70% 45%, #ff7a1a 0%, #b5179e 38%, #3a0b4e 66%, #120609 100%)' },
-    { tag: '#NOWOŚĆ', title: 'Diabelska Giełda — kup po 100, sprzedaj, zanim przyjdzie krach!', cta: 'Graj na giełdzie', href: '#/stock',
+    { tag: '#NA ŻYWO', title: 'Giełda — kup po 100, sprzedaj, zanim przyjdzie krach!', cta: 'Zagraj w Giełdę', href: '#/stock',
       big: '📈 📉', bg: 'radial-gradient(circle at 72% 45%, #22c55e 0%, #0f766e 34%, #12324a 64%, #120609 100%)' },
     { tag: '#BONUS', title: 'Odbieraj darmowe żetony co godzinę, co tydzień i co miesiąc!', cta: 'Sprawdź', href: '#/promotions',
       big: 'BONUS<br>CO 1H', bg: 'radial-gradient(circle at 70% 50%, #ff7a1a 0%, #c2185b 35%, #4a1270 65%, #120609 100%)' },
     { tag: '#BLACKJACK', title: 'Pokonaj krupiera — blackjack płaci 3 do 2', cta: 'Usiądź przy stole', href: '#/blackjack',
       big: '21', bg: 'radial-gradient(circle at 72% 45%, #1fbf75 0%, #0b6b45 35%, #0a2a1c 65%, #120609 100%)' },
-    { tag: '#PORADNIKI', title: 'Naucz się zasad, szans i strategii — poradniki do każdej gry', cta: 'Czytaj poradniki', href: 'poradniki/',
+    { tag: '#AUTOMAT', title: 'Ustawka — automat z kaskadami i mnożnikami BUM!', cta: 'Zagraj w Ustawkę', href: '#/zule',
+      big: 'BUM!', bg: 'linear-gradient(165deg,#ffb23d 0%,#d4142e 50%,#3a0a1e 100%)' },
+    { tag: '#PORADNIKI', title: 'Poznaj zasady wybranych gier i sprawdź swoje szanse', cta: 'Czytaj poradniki', href: 'poradniki/',
       big: '35:1<br>21', bg: 'radial-gradient(circle at 72% 45%, #f6c544 0%, #b45309 36%, #3a1a06 66%, #120609 100%)' },
   ];
 
@@ -1430,9 +1447,7 @@ const App = (() => {
     const drawGames = () => {
       const q = $('#g-search').value.trim().toLowerCase();
       const list = GAMES.filter((g) => (cat === 'all' || g.kind === cat) && (!q || (g.name + ' ' + g.sub).toLowerCase().includes(q)));
-      const rnd = cat === 'all' && !q ? `<button type="button" class="tile tile-random" id="tile-random"><div class="tile-art"><div class="tr-ico">${I.shuffle}</div>
-        <div class="t-title">Losowa gra</div><div class="t-sub">Niech diabeł wybierze</div></div></button>` : '';
-      const html = list.length ? list.map(gameTile).join('') + rnd : '<div class="empty">Brak gier pasujących do wyszukiwania.</div>';
+      const html = list.length ? list.map(gameTile).join('') : '<div class="empty">Brak gier pasujących do wyszukiwania.</div>';
       // przerysowujemy tylko przy zmianie – inaczej odświeżanie lobby restartowałoby animację kafelka pod kursorem
       const grid = $('#games-grid');
       if (grid._html !== html) { grid._html = html; grid.innerHTML = html; }
@@ -1447,7 +1462,6 @@ const App = (() => {
     $('#guest-more', view)?.addEventListener('click', welcomeModal);
     const randomGame = () => { const on = GAMES.filter((g) => !gameOff(g.id)); location.hash = '#/' + on[Math.floor(Math.random() * on.length)].id; };
     $('#random-game').onclick = randomGame;
-    $('#games-grid').addEventListener('click', (e) => { if (e.target.closest('#tile-random')) randomGame(); });
 
     if (u && typeof Social !== 'undefined') Social.homeAch($('#home-ach'));
     // ostatnio grane (tylko zalogowani)
@@ -1689,7 +1703,7 @@ const App = (() => {
       </div>
       <div class="pz-cols">
         <div><b class="neg">Zeruje się</b><ul><li>łączny obrót i wygrane</li><li>poziom VIP (wracasz do Grzesznika)</li><li>statystyki w profilu (rundy, wygrane, rekordy)</li></ul></div>
-        <div><b class="pos">Zostaje</b><ul><li>saldo (minus opłata, plus nagroda)</li><li>przywileje i odznaka prestiżu – na zawsze</li><li>historia gier i transakcji, osiągnięcia, wygrane wyzwania</li><li>kredyty, żetony specjalne, pozycje w grach</li></ul></div>
+        <div><b class="pos">Zostaje</b><ul><li>saldo (minus opłata, plus nagroda)</li><li>przywileje i odznaka prestiżu – na zawsze</li><li>historia gier i transakcji, osiągnięcia, wygrane wyzwania</li><li>żetony specjalne, pozycje w grach</li></ul></div>
       </div>
       ${!u ? '<button class="btn btn-blue" data-login>Zaloguj się</button>'
         : `<button class="btn btn-gold" id="pz-go" ${can ? '' : 'disabled'}>${I.crown}${lvl ? `Prestiż ${next}` : 'Zrób prestiż'} · ${fmt(cost)} ŻK</button>

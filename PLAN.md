@@ -1,6 +1,6 @@
 # PLAN: 5 najważniejszych poprawek ruletki
 
-Stan na: 2026-12-18, gałąź `Agenci`. Zgoda na start: 2026-12-18. Aktualne statusy są w tabeli "Do zrobienia".
+Stan na: 2026-12-21, gałąź `Agenci`. Zgoda na start: 2026-12-18. Zadania zamknięte do 2026-12-19 są opublikowane. Praca wznowiona przez właściciela 2026-12-21. Aktualne statusy są w tabeli "Do zrobienia".
 
 ## Zasady
 
@@ -82,9 +82,9 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 | 7 | Nr 9: puste linki i komunikat dla nowych kont | Pomocnik | wysoka | linki: strona, komunikat: kod | zamknięte, OK Testera ("Sprawdź ponownie" po akceptacji w otwartej sesji niesprawdzone) |
 | 8 | Nr 10: przyciski na telefonie i tablecie | Grafik 3D | wysoka | tablet: pomiar, telefon: kod | zamknięte, OK Testera (prawdziwy telefon niesprawdzony) |
 | 8a | Nr 21: stawka widoczna przy przycisku na telefonie | Grafik 3D | średnia | pomiar | zamknięte, OK Testera (prawdziwa klawiatura telefonu niesprawdzona) |
-| 9 | Nr 16: usunięcie kredytu | Grafik 3D, Pomocnik | wysoka | decyzja | do zrobienia, praca wstrzymana przez właściciela 2026-12-19, stąd wznawiamy |
-| 10 | Nr 11: pomoc i odpowiedzialna gra | Pomocnik | średnia | kod i źródło | do zrobienia |
-| 11 | Nr 13: krótsze nazwy i porządki w tekstach | Pomocnik | średnia | pliki | do zrobienia |
+| 9 | Nr 16: usunięcie kredytu | Grafik 3D, Pomocnik | wysoka | decyzja | zamknięte, OK Testera (właściciel zgodził się 2026-12-21 na prawdziwą bazę razem z publikacją, w toku) |
+| 10 | Nr 11: pomoc i odpowiedzialna gra | Pomocnik | średnia | kod i źródło | zamknięte, OK Testera |
+| 11 | Nr 13: krótsze nazwy i porządki w tekstach | Pomocnik | średnia | pliki | zamknięte, OK Testera (nazwy w bazie zostają stare, decyzja właściciela) |
 | 12 | Nr 17: darmowe koło | Grafik 3D, Pomocnik | średnia | decyzja | do zrobienia |
 | 13 | Nr 4: dźwięk na iPhonie | Grafik 3D, właściciel sprawdza | średnia | przypuszczenie z kodu | do zrobienia |
 | 14 | Nr 5: stół ruletki bez myszy | Grafik 3D, Pomocnik | średnia | przeglądarka i kod | do zrobienia |
@@ -92,6 +92,21 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 | 16 | Nr 12: ograniczenie ruchu | Grafik 3D | średnia | przeglądarka | do zrobienia |
 | 17 | Nr 18: Ustawka 3D jako nowa, osobna gra | Grafik 3D | średnia | decyzja | do zrobienia |
 | 18 | Nr 19: gry wczytywane jako podstrony | Grafik 3D | średnia | decyzja | do zrobienia |
+
+### Zmiany z `main` z 2026-12-21
+
+- Właściciel dodał poza zespołem: Piekielny Wyścig (`#/race`), nową scenę Ruletki Live, nowe modele i mniejszą zmienność w Drezdenku, rakeback w Portfelu. `Agenci` jest zrównana z `main` (d47b562).
+- Baza testowa dostała trzy migracje z `supabase/migrations/` (wyścig, Drezdenko, rakeback).
+- Numery wierszy w opisach zadań pochodzą sprzed tych zmian. Szukaj po nazwie funkcji lub po tekście.
+- Zadania 5, 12, 13 i 19 obejmują też wyścig. Nazwa "Piekielny Wyścig" zostaje bez zmian, bo nie było jej na zatwierdzonej liście skrótów.
+- Te nowości nie były sprawdzane przez naszego Testera.
+
+### Publikacja usunięcia kredytu (zgoda właściciela 2026-12-21)
+
+- **Połączenie:** `Agenci` z `origin/main` (8ff8317, poprawki właściciela). Robi Grafik 3D, konflikt dotyczy tylko numerów wersji w `docs/index.html`.
+- **Test:** Tester sprawdza połączoną wersję lokalnie, krótko.
+- **Baza i publikacja:** po OK Testera Koordynator wgrywa `2026-12_usuniecie_kredytu.sql` do prawdziwej bazy i wypycha stronę.
+- **Status:** w toku
 
 ### 6. Plinko Auto i pusta plansza
 
@@ -155,6 +170,38 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
   - Poradniki Blackjack i Kości: "Przed grą widzisz cyfrowy skrót ziarna serwera. Po grze kliknij „Zmień ziarno”, żeby poznać poprzednie ziarno i sprawdzić wynik."
 - **Gotowe, gdy:** teksty zgadzają się z działaniem gier, te same gry nazywają się wszędzie tak samo, a nowe napisy mieszczą się przy 390 px.
 
+#### Podział 11 i 13 (2026-12-21, wykonuje Pomocnik, najwyżej dwa pliki naraz, po kolei)
+
+Szukaj po tekście. Zmieniamy tylko napisy widoczne dla gracza, nie adresy, kody gier ani komentarze. Wersje `?v=` podnosi dopiero część I.
+
+- **A. `docs/js/app.js`**
+  - Okno "Odpowiedzialna gra": "…zadzwoń: Ogólnopolski Telefon Zaufania „Uzależnienia”: 800 199 990." zamiast starej nazwy instytucji.
+  - Rejestracja: "Żetony powitalne dostaniesz po akceptacji konta przez administratora." zamiast "Na start dostajesz żetony powitalne.", dalsza część zdania zostaje.
+  - "Sprawdź ponownie": gdy konto nadal nie ma akceptacji, komunikat "Konto nadal czeka na akceptację."
+  - Lista `GAMES`: Ustawka, Kuźnia, Przeprawa, Wiertła. Giełda 24/7: "8 spółek · gra na spadek". Kości: "Poniżej / Powyżej".
+  - Banery: znacznik "#NA ŻYWO" zamiast "#NOWOŚĆ" przy Crashu i Giełdzie. "Giełda — kup po 100, sprzedaj, zanim przyjdzie krach!", przycisk "Zagraj w Giełdę". Nowy baner: "#AUTOMAT", "Ustawka — automat z kaskadami i mnożnikami BUM!", "Zagraj w Ustawkę", `#/zule`, duży napis "BUM!", kolory z kafelka gry. Poradniki: "Poznaj zasady wybranych gier i sprawdź swoje szanse".
+  - "Losowa gra": usunąć kafelek na końcu siatki razem z jego obsługą kliknięcia, przycisk obok wyszukiwarki zostaje.
+- **B. `docs/js/games.js`, `docs/js/live.js`**
+  - Automat i Plinko w trybie Auto: etykieta "Minimalne saldo po odjęciu następnej stawki" (dopisek "puste = nie" zostaje) i powód zatrzymania "Zatrzymano grę, bo kolejna stawka obniżyłaby saldo poniżej limitu".
+  - "Wspinaj się na szczyt Wieży.", stopka "Wieża". W `live.js` stopka "Giełda", a opis zaczyna się od "Giełda 24/7: 8 spółek z 4 rynków".
+- **C. `docs/js/cross.js`, `docs/js/drill.js`**: stopki "Przeprawa" i "Wiertła".
+- **D. `docs/js/forge.js`, `docs/js/zule.js`**: stopki "Kuźnia" i "Ustawka", duże tytuły na planszy "KUŹNIA" i "USTAWKA" (bez pierwszego słowa, znacznik `span` zostaje).
+- **E. `docs/js/fair.js`, `docs/js/hidden.js`**: Wieża, Giełda, Wiertła, Przeprawa, Ustawka, Kuźnia na listach gier i w opisie gier na żywo.
+- **F. `strony/pages/r-gry.html`, `strony/pages/r-odpowiedzialna.html`**
+  - Nagłówki: Wieża, Przeprawa, Wiertła, Ustawka, Kuźnia. Kości i Baccarat (pierwsze zdanie o bucie) według tekstów wyżej. Giełda 24/7: zamiast "zleceniami take-profit i stop-loss" i "krótką sprzedażą" opis "gra na spadek" oraz "Auto-sprzedaż pozwala ustawić próg zysku i próg straty."
+  - Odpowiedzialna gra, "Gdzie szukać pomocy w Polsce": nowy punkt "Ogólnopolski Telefon Zaufania „Uzależnienia”: 800 199 990". Pozostałe punkty zostają.
+- **G. `strony/pages/p-automaty.html`, `strony/pages/p-blackjack.html`**: w tabeli Ustawka i Kuźnia, w Blackjacku nowy tekst o ziarnie serwera, link do uczciwości zostaje.
+- **H. `strony/pages/p-kosci.html` i wygenerowanie stron**: tekst o mnożniku pod wzorem i nowy tekst o ziarnie serwera, link zostaje. Potem `python strony/gen.py` (po F i G). Wygenerowanych plików nie poprawiamy ręcznie.
+- **I. `docs/js/social.js`, `docs/index.html`**, na końcu
+  - Czat stołu: przy koncie bez akceptacji pole i przycisk są zablokowane, w polu "Czat po akceptacji konta". Po akceptacji w otwartej sesji odblokowują się same (zdarzenie `dk:user`, sprzątane przy wyjściu ze stołu). Dla gościa i zwykłego konta bez zmian.
+  - `index.html`: "Grasz wyłącznie za darmowe żetony. Nie można ich kupić ani wymienić na pieniądze." zamiast zdania z "bez ryzyka", zdanie o losowaniu zostaje. Podnieść `?v=` wszystkich plików z części A-E i I.
+  - Test lokalny całości przez `localhost`.
+- **J. `docs/css/style.css`, `docs/index.html`** (dodane po odbiorze): na telefonie przycisk "Losowa gra" był ukryty, bo zastępował go usunięty kafelek. Ma być widoczny też przy 390 px.
+- **K. `docs/css/look.css`, `docs/index.html`** (dodane po teście, Pomocnik): podpis kafelka Giełda 24/7 "8 spółek · gra na spadek" jest ucięty przy 1024 i 1440 px. Ma być widoczny w całości, bez zmiany tekstu i bez psucia innych kafelków.
+- **L. `supabase/schema.sql` i nowy plik migracji** (odrzucone przez właściciela 2026-12-21, nazwy w bazie zostają): komunikaty serwera, osiągnięcia i powiadomienia biorą stare nazwy z bazy (`kasyno.game_names()`, `kasyno.ach_list()`). Przydział zadania 13 wykluczał zmiany w `supabase`, więc tej części nie zaczynamy bez zgody. Najpierw baza testowa, prawdziwa po osobnej zgodzie.
+- **Stan:** części A-K zrobione, OK Testera (prawdziwy telefon niesprawdzony). Części L nie robimy. Części A-J przejrzane przez Koordynatora w kodzie. Generator nie daje różnic, stare nazwy zostały tylko w komentarzach i w wyłączonym trybie 3D.
+- Napis "Łódzka Ustawka" w wyłączonym trybie 3D (`docs/js/ustawka/view.js`) zostaje do zadania 18.
+
 ### 14. Osobna baza do testów
 
 - **Co:** lokalna kopia łączy się z prawdziwą bazą graczy, więc nie da się bezpiecznie sprawdzić zakładów ani zmian w bazie. Potrzebny drugi, pusty projekt Supabase.
@@ -174,6 +221,8 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 
 - **Co:** usunąć kredyt z menu, ekranów, panelu administratora i tekstów, a w bazie zablokować nowe wnioski, odsetki, kary i pobieranie spłat. Historia transakcji zostaje. Otwarte kredyty umarzamy, bez zabierania żetonów (zatwierdzone).
 - **Pliki:** `docs/js/credit.js`, `docs/js/app.js`, `docs/js/admin.js`, `docs/js/hidden.js`, `docs/index.html`, `supabase/schema.sql` (427, 4811-4991 i powiązane)
+- **Podział:** Grafik 3D robi kod i jeden plik migracji, Koordynator wgrywa go do bazy testowej. Prawdziwa baza dopiero po zgodzie właściciela. W tej samej migracji poprawka dwóch komunikatów o limicie kont z zadania 13.
+- **Próba w bazie testowej (2026-12-21):** migracja `2026-12_usuniecie_kredytu.sql` wgrana dwa razy bez błędu. Kredyt aktywny po terminie jest umorzony, propozycja i wniosek anulowane. Salda, liczba i suma transakcji oraz odznaka bez zmian. Prawdziwa baza nietknięta.
 - **Gotowe, gdy:** kredytu nie da się wziąć ani ze strony, ani wprost przez serwer, nikomu nie rosną odsetki, stary link nie daje błędu, a historia się otwiera.
 
 ### 17. Darmowe koło

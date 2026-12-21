@@ -1241,7 +1241,7 @@ function liveConnection(view, statePath, apply, options = {}) {
           <div class="live-results crash-players"><div class="label" id="sx-pl-title">Inwestorzy w tej rundzie</div><div id="sx-players"></div></div>
         </div>
       </div>
-      ${G.gameFooter('Diabelska Giełda', 'stock')}`;
+      ${G.gameFooter('Giełda', 'stock')}`;
 
     const getBet = G.wireBet(view, 'sx-bet', 'stock');
     const buyBtn = $('#sx-buy'), sellBtn = $('#sx-sell'), halfBtn = $('#sx-half');
@@ -1608,7 +1608,7 @@ function liveConnection(view, statePath, apply, options = {}) {
           <button class="btn btn-green btn-lg btn-block" id="gx-btn" disabled>Łączenie…</button>
           <div class="gx-note" id="gx-note" hidden></div>
           <div id="gx-port" class="gx-port" hidden></div>
-          <p class="dim" style="font-size:13px;margin:0">Giełda czynna 24/7: 8 spółek z 4 rynków, kursy zmieniają się spokojnie – co ok. 15 s o dziesiąte części procenta; duże skoki przynoszą tylko plotki.
+          <p class="dim" style="font-size:13px;margin:0">Giełda 24/7: 8 spółek z 4 rynków, kursy zmieniają się spokojnie – co ok. 15 s o dziesiąte części procenta; duże skoki przynoszą tylko plotki.
             <b>Na wzrost</b> – kupujesz akcje i zarabiasz, gdy kurs rośnie. <b>Na spadek</b> – zarabiasz, gdy kurs spada; gdy kurs urośnie prawie 2×, pozycja jest likwidowana (tracisz wkład).
             Możesz mieć kilka spółek naraz, dokupować i sprzedawać połowę albo całość. <b>Plotki</b> w wiadomościach zapowiadają ruch kursu – po 20–60 s okazuje się, czy w górę, czy w dół (tak samo prawdopodobne).
             Kupno jest o 0,5% droższe, a sprzedaż o 0,5% tańsza od kursu na wykresie – to jedyna przewaga kasyna.</p>

@@ -571,8 +571,6 @@ create table if not exists kasyno.slot_bonus (
 alter table kasyno.cr_bets add column if not exists tok bigint not null default 0;
 alter table kasyno.cr_queue add column if not exists tok bigint not null default 0;
 alter table kasyno.mbj_seats add column if not exists bet_tok bigint not null default 0;
--- Kredyty nie wymagają już akceptacji – stare, nierozpatrzone wnioski wycofujemy.
-update kasyno.loans set status = 'cancelled', closed_at = now() where status = 'pending';
 create unique index if not exists loans_one_open on kasyno.loans(user_id) where status in ('pending', 'offered', 'active');
 alter table kasyno.users add column if not exists code_fails int not null default 0;
 alter table kasyno.users add column if not exists code_fail_at timestamptz;
@@ -732,8 +730,9 @@ begin raise exception using message = msg, errcode = 'P0001'; end $$;
 
 create or replace function kasyno.settings_all() returns jsonb
 language sql stable set search_path = '' as $$
-  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":true,"loanLateFeePct":10,"prestigeCost":100000,"prestigeReward":25000,"achRewardMult":1,"rakebackPct":1,"adsEnabled":false,"adsTest":false,"adsClient":"ca-pub-5399189990508356","adsSlot":"","adsRewardEnabled":false,"adsReward":20,"adsRewardDaily":5,"adsRewardGap":3,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
-         || coalesce((select jsonb_object_agg(key, value) from kasyno.settings), '{}'::jsonb)
+  select '{"startBalance":100,"hourlyBonus":50,"dailyBonus":10,"weeklyBonus":50,"monthlyBonus":150,"minBet":0.5,"maxBet":1000,"registrationOpen":true,"gameLimits":{},"requireApproval":true,"maxAccountsPerDevice":1,"maxRegistrationsPerIp":3,"loansEnabled":false,"loanLateFeePct":0,"prestigeCost":100000,"prestigeReward":25000,"achRewardMult":1,"rakebackPct":1,"adsEnabled":false,"adsTest":false,"adsClient":"ca-pub-5399189990508356","adsSlot":"","adsRewardEnabled":false,"adsReward":20,"adsRewardDaily":5,"adsRewardGap":3,"disabledGames":[],"challengePrizes":{"mult":[2000,1000,500],"win":[2000,1000,500],"loss":[2000,1000,500]}}'::jsonb
+         || coalesce((select jsonb_object_agg(key, value) from kasyno.settings
+                      where key not in ('loansEnabled', 'loanLateFeePct')), '{}'::jsonb)
 $$;
 
 create or replace function kasyno.cents(v numeric) returns bigint
@@ -959,9 +958,8 @@ begin
     'ads', kasyno.ad_status(u.id),
     'bonus', kasyno.bonus_json(u) -> 'daily',
     'bonuses', kasyno.bonus_json(u),
-    'loan', kasyno.loan_brief(u.id),
     'tokens', coalesce((select jsonb_object_agg(t.game, t.amount) from kasyno.game_tokens t where t.user_id = u.id and t.amount > 0), '{}'::jsonb),
-    'unread', (select count(*) from kasyno.notifications n where n.user_id = u.id and n.read_at is null),
+    'unread', (select count(*) from kasyno.notifications n where n.user_id = u.id and n.read_at is null and n.kind <> 'loan' and n.link is distinct from '#/credit'),
     'ach', jsonb_build_object('n', (select count(*) from kasyno.user_achievements a where a.user_id = u.id),
                               'claim', (select count(*) from kasyno.user_achievements a where a.user_id = u.id and a.claimed_at is null)),
     'badge', u.badge);
@@ -1111,13 +1109,13 @@ begin
     lim := coalesce((s->>'maxAccountsPerDevice')::int, 0);
     if dev is not null and lim > 0
        and (select count(distinct al.user_id) from kasyno.access_log al where al.device = dev) >= lim then
-      perform kasyno.fail('Na tym urządzeniu jest już konto w kasynie. Zaloguj się na nie – jeśli to pomyłka, napisz do administratora.');
+      perform kasyno.fail('Na tym urządzeniu jest już konto w kasynie. Zaloguj się na nie.');
     end if;
     lim := coalesce((s->>'maxRegistrationsPerIp')::int, 0);
     if v_ip is not null and lim > 0
        and (select count(*) from kasyno.access_log al where al.ip = v_ip and al.kind = 'register'
             and al.created_at > now() - interval '24 hours') >= lim then
-      perform kasyno.fail('Z tej sieci założono dziś już za dużo kont. Spróbuj jutro albo napisz do administratora.');
+      perform kasyno.fail('Z tej sieci założono dziś już za dużo kont. Spróbuj jutro.');
     end if;
   end if;
   uid := kasyno.create_user(p_username, p_password, false, first or not coalesce((s->>'requireApproval')::boolean, false));
@@ -4727,7 +4725,7 @@ declare a kasyno.users := kasyno.auth_admin(p_token); k text; v jsonb; n numeric
 begin
   if p_settings is not null then
     for k, v in select * from jsonb_each(p_settings) loop
-      if k in ('registrationOpen', 'requireApproval', 'loansEnabled', 'adsEnabled', 'adsTest', 'adsRewardEnabled') then
+      if k in ('registrationOpen', 'requireApproval', 'adsEnabled', 'adsTest', 'adsRewardEnabled') then
         insert into kasyno.settings values (k, to_jsonb(coalesce((v #>> '{}')::boolean, false)))
         on conflict (key) do update set value = excluded.value;
       elsif k = 'challengePrizes' then
@@ -4762,10 +4760,6 @@ begin
         -- procent obrotu; w każdej grze i tak najwyżej połowa przewagi kasyna (kasyno.rakeback_rate) – nie da się na nim zarobić
         n := round((v #>> '{}')::numeric, 3);
         if n is null or n < 0 or n > 2 then perform kasyno.fail('Rakeback: od 0 do 2% obrotu'); end if;
-        insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
-      elsif k = 'loanLateFeePct' then
-        n := round((v #>> '{}')::numeric, 2);
-        if n is null or n < 0 or n > 200 then perform kasyno.fail('Kara za spóźnienie: od 0 do 200%'); end if;
         insert into kasyno.settings values (k, to_jsonb(n)) on conflict (key) do update set value = excluded.value;
       elsif k in ('maxAccountsPerDevice', 'maxRegistrationsPerIp') then
         n := round((v #>> '{}')::numeric);
@@ -4808,282 +4802,100 @@ begin
   return jsonb_build_object('settings', kasyno.settings_all());
 end $$;
 
--- ═══════════════════════════ KREDYTY ═══════════════════════════
--- Przebieg: gracz bierze kredyt (do limitu swojej zdolności) i od razu dostaje żetony (active) → spłaca (repaid).
--- Admin może dodatkowo sam zaproponować kredyt na innych warunkach (offered) – gracz musi go przyjąć.
--- Zdolność kredytowa = suma punktów z kredytów: szybka spłata daje dużo punktów, spóźnienie odbiera.
-
-/** Poziomy zdolności kredytowej: próg punktów, limit kredytu (ŻK) i oprocentowanie (% jednorazowo). */
-create or replace function kasyno.credit_levels() returns jsonb
-language sql immutable set search_path = '' as $$
-  select '[{"name":"Czarna lista","from":-1000000,"limit":0,"rate":0},
-           {"name":"Ryzykowny klient","from":-299,"limit":50,"rate":25},
-           {"name":"Nowy klient","from":0,"limit":100,"rate":20},
-           {"name":"Brązowa","from":100,"limit":250,"rate":15},
-           {"name":"Srebrna","from":250,"limit":500,"rate":12},
-           {"name":"Złota","from":450,"limit":1000,"rate":10},
-           {"name":"Platynowa","from":700,"limit":2500,"rate":7},
-           {"name":"Diamentowa","from":1000,"limit":5000,"rate":5}]'::jsonb
-$$;
-
-create or replace function kasyno.credit_score(p_uid bigint) returns int
-language sql stable set search_path = '' as $$
-  select coalesce(sum(score_delta), 0)::int from kasyno.loans where user_id = p_uid
-$$;
-
-create or replace function kasyno.credit_json(p_uid bigint) returns jsonb
-language plpgsql stable set search_path = '' as $$
-declare sc int := kasyno.credit_score(p_uid); lv jsonb; nx jsonb; e jsonb;
-begin
-  for e in select value from jsonb_array_elements(kasyno.credit_levels()) loop
-    if (e->>'from')::int <= sc then lv := e; elsif nx is null then nx := e; end if;
-  end loop;
-  return jsonb_build_object('score', sc, 'level', lv, 'next', nx, 'levels', kasyno.credit_levels(),
-    'limit', (lv->>'limit')::bigint * 100, 'rate', (lv->>'rate')::numeric);
-end $$;
-
-create or replace function kasyno.loan_json(l kasyno.loans) returns jsonb
-language sql stable set search_path = '' as $$
-  select jsonb_build_object('id', l.id, 'status', l.status, 'requested', l.requested, 'amount', l.amount, 'rate', l.rate,
-    'days', l.days, 'totalDue', l.total_due, 'repaid', l.repaid, 'remaining', greatest(0, l.total_due - l.repaid),
-    'late', l.late, 'overdue', l.status = 'active' and l.due_at < now(), 'points', l.score_delta,
-    'note', l.note, 'adminNote', l.admin_note, 'createdAt', kasyno.ms(l.created_at), 'grantedAt', kasyno.ms(l.granted_at),
-    'dueAt', kasyno.ms(l.due_at), 'closedAt', kasyno.ms(l.closed_at))
-$$;
-
-/** Krótki stan kredytu do danych gracza (znaczek w menu). */
-create or replace function kasyno.loan_brief(p_uid bigint) returns jsonb
-language sql stable set search_path = '' as $$
-  select jsonb_build_object('status', l.status, 'remaining', greatest(0, l.total_due - l.repaid),
-                            'dueAt', kasyno.ms(l.due_at), 'overdue', l.status = 'active' and l.due_at < now())
-  from kasyno.loans l where l.user_id = p_uid and l.status in ('pending', 'offered', 'active') limit 1
-$$;
-
-/** Kredyty po terminie: jednorazowa kara (procent kwoty) i -100 punktów. */
-create or replace function kasyno.loans_tick(p_uid bigint default null) returns void
-language plpgsql set search_path = '' as $$
-declare fee numeric := coalesce((kasyno.settings_all()->>'loanLateFeePct')::numeric, 10);
-begin
-  with late_ as (
-    update kasyno.loans set late = true, score_delta = score_delta - 100,
-           total_due = total_due + ceil(amount * fee / 100)::bigint
-    where status = 'active' and not late and due_at < now() and (p_uid is null or user_id = p_uid)
-    returning user_id, total_due - repaid as rem)
-  insert into kasyno.notifications(user_id, kind, title, body, link)
-  select user_id, 'loan', '⚠️ Kredyt po terminie', 'Doliczyliśmy karę. Do spłaty: ' || trim_scale(round(rem / 100.0, 2)) || ' ŻK.', '#/credit' from late_;
-end $$;
-
-create or replace function kasyno.loan_interest(p_amount bigint, p_rate numeric) returns bigint
-language sql immutable set search_path = '' as $$ select ceil(p_amount * p_rate / 100)::bigint $$;
-
-/** Wpłata na poczet kredytu. Po pełnej spłacie przyznaje punkty: im szybciej (liczone od wypłaty), tym więcej. */
-create or replace function kasyno.loan_pay(p_id bigint, p_amt bigint, p_forced boolean) returns int
-language plpgsql set search_path = '' as $$
-declare l kasyno.loans; pts int := 0; hours numeric; speed numeric; size numeric;
-begin
-  select * into l from kasyno.loans where id = p_id for update;
-  perform kasyno.adjust(l.user_id, -p_amt, 'repay', 'Spłata kredytu #' || l.id, null);
-  l.repaid := l.repaid + p_amt;
-  if l.repaid >= l.total_due then
-    if p_forced then pts := 0;
-    elsif l.late then pts := 5;
-    else
-      hours := extract(epoch from now() - l.granted_at) / 3600;
-      speed := greatest(0, 1 - hours / 168);                       -- po 7 dniach już bez premii za szybkość
-      size := least(1, l.amount::numeric / greatest(1, coalesce(l.limit_at, l.amount) * 0.5));
-      pts := round((10 + 30 * speed) * size);                     -- 10–40 pkt
-    end if;
-    update kasyno.loans set repaid = l.repaid, status = 'repaid', closed_at = now(), score_delta = score_delta + pts where id = l.id;
-    if not p_forced and not l.late then
-      perform kasyno.ach_grant(l.user_id, 'loan_repaid');
-      if now() - l.granted_at < interval '1 hour' then perform kasyno.ach_grant(l.user_id, 'loan_fast'); end if;
-    end if;
-  else
-    update kasyno.loans set repaid = l.repaid where id = l.id;
-  end if;
-  return pts;
-end $$;
-
-create or replace function kasyno.credit_state(p_uid bigint) returns jsonb
-language plpgsql stable set search_path = '' as $$
-declare s jsonb := kasyno.settings_all();
-begin
-  return jsonb_build_object(
-    'credit', kasyno.credit_json(p_uid),
-    'loan', (select kasyno.loan_json(l) from kasyno.loans l where l.user_id = p_uid and l.status in ('pending', 'offered', 'active') limit 1),
-    'history', coalesce((select jsonb_agg(kasyno.loan_json(l) order by l.id desc) from kasyno.loans l
-        where l.id in (select l2.id from kasyno.loans l2 where l2.user_id = p_uid and l2.status not in ('pending', 'offered', 'active')
-                       order by l2.id desc limit 30)), '[]'::jsonb),
-    'enabled', coalesce((s->>'loansEnabled')::boolean, true),
-    'lateFeePct', coalesce((s->>'loanLateFeePct')::numeric, 10),
-    'terms', '[1, 3, 7, 14]'::jsonb,
-    'user', kasyno.user_json(p_uid));
-end $$;
-
+-- KREDYTY: archiwum. Stare wersje strony nadal odpytują oba widoki.
 create or replace function public.dk_credit_state(p_token text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u kasyno.users := kasyno.auth(p_token);
 begin
-  perform kasyno.loans_tick(u.id);
-  return kasyno.credit_state(u.id);
+  perform kasyno.auth(p_token);
+  return '{"enabled":false,"loan":null,"history":[],"lateFeePct":0,
+           "credit":{"score":0,"limit":0,"rate":0,"level":{"name":"Archiwum","from":0},"levels":[],"next":null}}'::jsonb;
 end $$;
 
-create or replace function public.dk_credit_request(p_token text default null, p_amount numeric default null, p_days int default null, p_note text default null)
-returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u kasyno.users := kasyno.auth(p_token); amt bigint := kasyno.cents(p_amount); c jsonb; lid bigint;
-begin
-  perform kasyno.loans_tick(u.id);
-  if not u.is_approved then perform kasyno.fail('Twoje konto czeka na akceptację administratora'); end if;
-  if not coalesce((kasyno.settings_all()->>'loansEnabled')::boolean, true) then perform kasyno.fail('Kredyty są chwilowo wyłączone'); end if;
-  if exists (select 1 from kasyno.loans where user_id = u.id and status in ('pending', 'offered', 'active')) then
-    perform kasyno.fail('Masz już kredyt (albo ofertę od administratora) – najpierw go spłać lub odrzuć ofertę');
-  end if;
-  if p_days is null or p_days not in (1, 3, 7, 14) then perform kasyno.fail('Wybierz okres spłaty'); end if;
-  c := kasyno.credit_json(u.id);
-  if (c->>'limit')::bigint <= 0 then perform kasyno.fail('Twoja zdolność kredytowa nie pozwala na kredyt'); end if;
-  if amt < 100 then perform kasyno.fail('Minimalna kwota kredytu to 1 ŻK'); end if;
-  if amt > (c->>'limit')::bigint then
-    perform kasyno.fail('Twój limit kredytu to ' || ((c->>'limit')::bigint / 100) || ' ŻK');
-  end if;
-  -- bez akceptacji admina: kredyt od razu aktywny, żetony od razu na koncie
-  insert into kasyno.loans(user_id, status, requested, amount, rate, days, total_due, limit_at, note, granted_at, due_at)
-  values (u.id, 'active', amt, amt, (c->>'rate')::numeric, p_days, amt + kasyno.loan_interest(amt, (c->>'rate')::numeric),
-          (c->>'limit')::bigint, nullif(left(btrim(coalesce(p_note, '')), 200), ''), now(), now() + make_interval(days => p_days))
-  returning id into lid;
-  perform kasyno.adjust(u.id, amt, 'loan', 'Kredyt #' || lid, null);
-  return kasyno.credit_state(u.id) || jsonb_build_object('received', amt);
-end $$;
-
-/** Wycofanie wniosku albo odrzucenie oferty przez gracza. */
-create or replace function public.dk_credit_cancel(p_token text default null)
-returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u kasyno.users := kasyno.auth(p_token);
-begin
-  update kasyno.loans set status = case when status = 'pending' then 'cancelled' else 'declined' end, closed_at = now()
-  where user_id = u.id and status in ('pending', 'offered');
-  if not found then perform kasyno.fail('Nie masz wniosku ani oferty do wycofania'); end if;
-  return kasyno.credit_state(u.id);
-end $$;
-
-/** Gracz przyjmuje ofertę – dostaje żetony, termin spłaty liczy się od teraz. */
-create or replace function public.dk_credit_accept(p_token text default null)
-returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u kasyno.users := kasyno.auth(p_token); l kasyno.loans;
-begin
-  select * into l from kasyno.loans where user_id = u.id and status = 'offered' for update;
-  if not found then perform kasyno.fail('Nie masz oferty kredytu do przyjęcia'); end if;
-  update kasyno.loans set status = 'active', granted_at = now(), due_at = now() + make_interval(days => l.days)
-  where id = l.id;
-  perform kasyno.adjust(u.id, l.amount, 'loan', 'Kredyt #' || l.id, null);
-  return kasyno.credit_state(u.id) || jsonb_build_object('received', l.amount);
-end $$;
-
-/** Spłata: p_amount = null oznacza całość. */
-create or replace function public.dk_credit_repay(p_token text default null, p_amount numeric default null)
-returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u kasyno.users := kasyno.auth(p_token); l kasyno.loans; rem bigint; amt bigint; pts int;
-begin
-  perform kasyno.loans_tick(u.id);
-  select * into l from kasyno.loans where user_id = u.id and status = 'active' for update;
-  if not found then perform kasyno.fail('Nie masz kredytu do spłaty'); end if;
-  rem := l.total_due - l.repaid;
-  amt := case when p_amount is null then rem else least(kasyno.cents(p_amount), rem) end;
-  if amt <= 0 then perform kasyno.fail('Podaj kwotę spłaty'); end if;
-  select balance into u.balance from kasyno.users where id = u.id;
-  if amt > u.balance then
-    perform kasyno.fail('Masz za mało żetonów – na koncie ' || trim_scale(round(u.balance / 100.0, 2)) || ' ŻK, do spłaty ' || trim_scale(round(amt / 100.0, 2)) || ' ŻK');
-  end if;
-  pts := kasyno.loan_pay(l.id, amt, false);
-  return kasyno.credit_state(u.id) || jsonb_build_object('paid', amt, 'closed', amt >= rem, 'pointsGained', pts);
-end $$;
-
--- ── admin ──
 create or replace function public.dk_admin_loans(p_token text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare a kasyno.users := kasyno.auth_admin(p_token);
 begin
-  perform kasyno.loans_tick(null);
-  return jsonb_build_object(
-    'loans', coalesce((select jsonb_agg(x.j order by x.ord, x.id desc) from (
-        select kasyno.loan_json(l) || jsonb_build_object('username', u.username, 'userId', u.id, 'balance', u.balance,
-                 'credit', kasyno.credit_json(u.id) - 'levels') j, l.id,
-               case l.status when 'pending' then 0 when 'offered' then 1 when 'active' then 2 else 3 end ord
-        from kasyno.loans l join kasyno.users u on u.id = l.user_id
-        where l.status in ('pending', 'offered', 'active') or l.id in (
-          select l2.id from kasyno.loans l2 where l2.status not in ('pending', 'offered', 'active') order by l2.id desc limit 100)) x), '[]'::jsonb),
-    'stats', (select jsonb_build_object(
-        'pending', count(*) filter (where status = 'pending'),
-        'active', count(*) filter (where status = 'active'),
-        'overdue', count(*) filter (where status = 'active' and due_at < now()),
-        'outstanding', coalesce(sum(total_due - repaid) filter (where status = 'active'), 0),
-        'lent', coalesce(sum(amount) filter (where granted_at is not null), 0),
-        'interest', coalesce(sum(greatest(0, repaid - amount)) filter (where status = 'repaid'), 0))
-      from kasyno.loans),
-    'levels', kasyno.credit_levels(),
-    'lateFeePct', coalesce((kasyno.settings_all()->>'loanLateFeePct')::numeric, 10));
+  perform kasyno.auth_admin(p_token);
+  return '{"loans":[],"levels":[],"lateFeePct":0,
+           "stats":{"active":0,"overdue":0,"outstanding":0,"lent":0,"interest":0}}'::jsonb;
 end $$;
 
-create or replace function kasyno.loan_terms_check(p_amount bigint, p_rate numeric, p_days int) returns void
-language plpgsql immutable set search_path = '' as $$
-begin
-  if p_amount is null or p_amount < 100 then perform kasyno.fail('Kwota kredytu: co najmniej 1 ŻK'); end if;
-  if p_amount > 100000000 then perform kasyno.fail('Za duża kwota kredytu'); end if;
-  if p_rate is null or p_rate < 0 or p_rate > 200 then perform kasyno.fail('Oprocentowanie: od 0 do 200%'); end if;
-  if p_days is null or p_days < 1 or p_days > 90 then perform kasyno.fail('Okres spłaty: od 1 do 90 dni'); end if;
-end $$;
-
-/** Akcje admina: cancel (oferta), forgive (umorzenie), collect (ściągnięcie z salda), extend (przedłużenie terminu). */
-create or replace function public.dk_admin_loan_decide(p_token text default null, p_id bigint default null, p_action text default null,
-  p_amount numeric default null, p_rate numeric default null, p_days int default null, p_note text default null)
+-- Te same sygnatury dla zapisanych stron. Żadna operacja nie zmienia salda.
+create or replace function public.dk_credit_request(p_token text default null, p_amount numeric default null, p_days int default null, p_note text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare a kasyno.users := kasyno.auth_admin(p_token); l kasyno.loans; amt bigint; rt numeric; dd int; bal bigint; take bigint;
 begin
-  perform kasyno.loans_tick(null);
-  select * into l from kasyno.loans where id = p_id for update;
-  if not found then perform kasyno.fail('Nie ma takiego kredytu'); end if;
-  if p_action = 'approve' or p_action = 'reject' then
-    perform kasyno.fail('Kredyty nie wymagają już akceptacji administratora');
-  elsif p_action = 'cancel' then
-    if l.status <> 'offered' then perform kasyno.fail('Można wycofać tylko nieprzyjętą ofertę'); end if;
-    update kasyno.loans set status = 'cancelled', closed_at = now() where id = l.id;
-  elsif p_action = 'forgive' then
-    if l.status <> 'active' then perform kasyno.fail('Można umorzyć tylko aktywny kredyt'); end if;
-    update kasyno.loans set status = 'forgiven', closed_at = now(),
-           admin_note = coalesce(nullif(left(btrim(coalesce(p_note, '')), 200), ''), admin_note) where id = l.id;
-  elsif p_action = 'collect' then
-    if l.status <> 'active' then perform kasyno.fail('Można ściągnąć tylko aktywny kredyt'); end if;
-    select balance into bal from kasyno.users where id = l.user_id for update;
-    take := least(bal, l.total_due - l.repaid);
-    if take <= 0 then perform kasyno.fail('Gracz nie ma żetonów na koncie'); end if;
-    perform kasyno.loan_pay(l.id, take, true);
-  elsif p_action = 'extend' then
-    if l.status <> 'active' then perform kasyno.fail('Można przedłużyć tylko aktywny kredyt'); end if;
-    if p_days is null or p_days < 1 or p_days > 90 then perform kasyno.fail('Przedłużenie: od 1 do 90 dni'); end if;
-    update kasyno.loans set due_at = greatest(due_at, now()) + make_interval(days => p_days), days = days + p_days where id = l.id;
-  else
-    perform kasyno.fail('Nieznana akcja');
-  end if;
-  return public.dk_admin_loans(p_token);
+  perform kasyno.auth(p_token);
+  perform kasyno.fail('Kredyty zostały wycofane.');
+  return null;
 end $$;
 
-/** Admin sam proponuje graczowi kredyt – gracz musi go przyjąć w zakładce Kredyt. */
+create or replace function public.dk_credit_accept(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  perform kasyno.auth(p_token);
+  perform kasyno.fail('Kredyty zostały wycofane.');
+  return null;
+end $$;
+
+create or replace function public.dk_credit_cancel(p_token text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  perform kasyno.auth(p_token);
+  perform kasyno.fail('Kredyty zostały wycofane.');
+  return null;
+end $$;
+
+create or replace function public.dk_credit_repay(p_token text default null, p_amount numeric default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  perform kasyno.auth(p_token);
+  perform kasyno.fail('Kredyty zostały wycofane.');
+  return null;
+end $$;
+
 create or replace function public.dk_admin_loan_offer(p_token text default null, p_user_id bigint default null,
   p_amount numeric default null, p_rate numeric default null, p_days int default null, p_note text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare a kasyno.users := kasyno.auth_admin(p_token); amt bigint := kasyno.cents(p_amount); rt numeric := round(p_rate, 2);
 begin
-  if not exists (select 1 from kasyno.users where id = p_user_id) then perform kasyno.fail('Nie ma takiego gracza'); end if;
-  perform kasyno.loan_terms_check(amt, rt, p_days);
-  if exists (select 1 from kasyno.loans where user_id = p_user_id and status in ('pending', 'offered', 'active')) then
-    perform kasyno.fail('Ten gracz ma już otwarty wniosek lub kredyt');
-  end if;
-  insert into kasyno.loans(user_id, status, amount, rate, days, total_due, limit_at, decided_at, decided_by, admin_note)
-  values (p_user_id, 'offered', amt, rt, p_days, amt + kasyno.loan_interest(amt, rt),
-          (kasyno.credit_json(p_user_id)->>'limit')::bigint, now(), a.id, nullif(left(btrim(coalesce(p_note, '')), 200), ''));
-  perform kasyno.notify(p_user_id, 'loan', '🏦 Masz ofertę kredytu: ' || trim_scale(round(amt / 100.0, 2)) || ' ŻK',
-    'Oprocentowanie ' || trim_scale(rt) || '%, ' || p_days || ' dni. Przyjmij ją w zakładce Kredyt.', '#/credit');
-  return public.dk_admin_loans(p_token);
+  perform kasyno.auth_admin(p_token);
+  perform kasyno.fail('Kredyty zostały wycofane.');
+  return null;
 end $$;
+
+create or replace function public.dk_admin_loan_decide(p_token text default null, p_id bigint default null, p_action text default null,
+  p_amount numeric default null, p_rate numeric default null, p_days int default null, p_note text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  perform kasyno.auth_admin(p_token);
+  perform kasyno.fail('Kredyty zostały wycofane.');
+  return null;
+end $$;
+
+-- Po zastąpieniu wszystkich wywołujących usuń także wewnętrzne drogi rozliczeń.
+drop function if exists kasyno.loans_tick(bigint);
+drop function if exists kasyno.loan_pay(bigint, bigint, boolean);
+drop function if exists kasyno.loan_brief(bigint);
+drop function if exists kasyno.credit_state(bigint);
+drop function if exists kasyno.loan_json(kasyno.loans);
+drop function if exists kasyno.loan_interest(bigint, numeric);
+drop function if exists kasyno.loan_terms_check(bigint, numeric, int);
+drop function if exists kasyno.credit_json(bigint);
+drop function if exists kasyno.credit_score(bigint);
+drop function if exists kasyno.credit_levels();
+
+-- Zachowaj kwoty, spłaty i historię. Zablokuj także spóźnione zapisy ze starych wywołań.
+do $archive$
+begin
+  lock table kasyno.loans in access exclusive mode;
+  update kasyno.loans
+     set status = case when status = 'active' then 'forgiven' else 'cancelled' end,
+         closed_at = now()
+   where status in ('active', 'offered', 'pending');
+  if not exists (select 1 from pg_constraint where conrelid = 'kasyno.loans'::regclass
+                 and conname = 'loans_closed_only') then
+    alter table kasyno.loans add constraint loans_closed_only
+      check (status not in ('active', 'offered', 'pending'));
+  end if;
+end $archive$;
 
 -- ═══════════════════════════ ŻETONY SPECJALNE (admin) ═══════════════════════════
 /** Admin daje (add, kwota może być ujemna) albo ustawia (set) żetony specjalne gracza na konkretną grę. */
@@ -5124,10 +4936,14 @@ $$;
 create or replace function kasyno.notif_json(p_uid bigint) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object(
-    'unread', (select count(*) from kasyno.notifications where user_id = p_uid and read_at is null),
+    'unread', (select count(*) from kasyno.notifications where user_id = p_uid and kind <> 'loan' and link is distinct from '#/credit' and read_at is null),
     'items', coalesce((select jsonb_agg(x order by x.id desc) from (
-        select id, kind, title, body, link, kasyno.ms(created_at) at, read_at is not null as read
-        from kasyno.notifications where user_id = p_uid order by id desc limit 30) x), '[]'::jsonb))
+        select id, kind, title,
+               case when kind = 'achievement' then
+                 regexp_replace(body, '^Spłać kredyt (w terminie|w mniej niż godzinę)', 'Odznaka archiwalna')
+               else body end as body,
+               link, kasyno.ms(created_at) at, read_at is not null as read
+        from kasyno.notifications where user_id = p_uid and kind <> 'loan' and link is distinct from '#/credit' order by id desc limit 30) x), '[]'::jsonb))
 $$;
 
 create or replace function public.dk_notifications(p_token text default null)
@@ -5231,8 +5047,8 @@ language sql immutable set search_path = '' as $$
            {"code":"drill50","name":"Głębinowiec","desc":"Wygraj w Diabelskich Wiertłach z celem ×50 lub wyższym","icon":"⛏️","r":"e","cat":"gry"},
            {"code":"spin_win","name":"Rekin pokerowy","desc":"Wygraj turniej Poker Spin","icon":"♠️","r":"r","cat":"gry"},
            {"code":"spin_x10","name":"Kręcioł","desc":"Wygraj turniej Poker Spin z mnożnikiem ×10 lub wyższym","icon":"🎰","r":"e","cat":"gry"},
-           {"code":"loan_repaid","name":"Wypłacalny","desc":"Spłać kredyt w terminie","icon":"🏦","r":"c","cat":"inne"},
-           {"code":"loan_fast","name":"Szybki zwrot","desc":"Spłać kredyt w mniej niż godzinę","icon":"⚡","r":"r","cat":"inne"},
+           {"code":"loan_repaid","name":"Wypłacalny","desc":"Odznaka archiwalna","icon":"🏦","r":"c","cat":"inne"},
+           {"code":"loan_fast","name":"Szybki zwrot","desc":"Odznaka archiwalna","icon":"⚡","r":"r","cat":"inne"},
            {"code":"chatter","name":"Gaduła","desc":"Napisz 50 wiadomości na czacie","icon":"💬","r":"c","cat":"inne"},
            {"code":"hidden_key","name":"Poszukiwacz skarbów","desc":"Znajdź ukryty kluczyk z kodem","icon":"🗝️","r":"r","cat":"inne"},
            {"code":"rich","name":"Krezus","desc":"Miej na koncie 100 000 ŻK","icon":"🏰","r":"e","cat":"inne"},
@@ -5379,13 +5195,15 @@ begin
           when 'vip_lord' then jsonb_build_array(u.wagered / 100, 1000000) end end) order by a.ord), '[]'::jsonb)
     into list
   from jsonb_array_elements(kasyno.ach_list()) with ordinality a(value, ord)
-  left join kasyno.user_achievements ua on ua.user_id = p_uid and ua.code = a.value->>'code';
+  left join kasyno.user_achievements ua on ua.user_id = p_uid and ua.code = a.value->>'code'
+  -- Zachowaj zdobyte odznaki, ich punkty i prawo do odbioru nagrody.
+  where ua.code is not null or a.value->>'code' not in ('loan_repaid', 'loan_fast');
   select coalesce(sum(kasyno.ach_points(a.value->>'r')), 0) into pts
   from jsonb_array_elements(kasyno.ach_list()) a join kasyno.user_achievements ua on ua.user_id = p_uid and ua.code = a.value->>'code';
   select value into ttl from jsonb_array_elements(kasyno.ach_titles()) where (value->>'from')::int <= pts order by (value->>'from')::int desc limit 1;
   select value into nxt from jsonb_array_elements(kasyno.ach_titles()) where (value->>'from')::int > pts order by (value->>'from')::int limit 1;
   return jsonb_build_object('list', list, 'points', pts,
-    'maxPoints', (select sum(kasyno.ach_points(value->>'r')) from jsonb_array_elements(kasyno.ach_list())),
+    'maxPoints', (select sum((value->>'points')::int) from jsonb_array_elements(list)),
     'title', ttl->>'name', 'titleFrom', (ttl->>'from')::int, 'next', nxt, 'badge', u.badge,
     'toClaim', (select coalesce(sum(kasyno.ach_reward(a.value->>'r')), 0) from jsonb_array_elements(kasyno.ach_list()) a
                 join kasyno.user_achievements ua on ua.user_id = p_uid and ua.code = a.value->>'code' and ua.claimed_at is null));

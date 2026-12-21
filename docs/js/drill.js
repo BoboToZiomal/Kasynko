@@ -72,7 +72,7 @@
           </div>
         </div>
       </div>
-      ${G.gameFooter('Diabelskie Wiertła', 'drill')}`;
+      ${G.gameFooter('Wiertła', 'drill')}`;
 
     const getBet = G.wireBet(view, 'dr-bet', 'drill');
     const tIn = $('#dr-target'), cIn = $('#dr-chance'), btn = $('#dr-go'), stage = $('#dr-stage'), fast = $('#dr-fast');

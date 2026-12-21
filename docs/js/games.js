@@ -1233,7 +1233,7 @@ const Games = (() => {
               </select></div>
             <div class="field" style="margin:0"><label for="sl-stopwin">Zatrzymaj przy wygranej od <span class="dim">puste = nie</span></label>
               <div class="input-wrap"><input class="input" id="sl-stopwin" type="number" min="0" step="any" placeholder="np. 50"><span class="suffix">${coin()}</span></div></div>
-            <div class="field" style="margin:0"><label for="sl-stoplow">Zatrzymaj, gdy saldo spadnie poniżej <span class="dim">puste = nie</span></label>
+            <div class="field" style="margin:0"><label for="sl-stoplow">Minimalne saldo po odjęciu następnej stawki <span class="dim">puste = nie</span></label>
               <div class="input-wrap"><input class="input" id="sl-stoplow" type="number" min="0" step="any" placeholder="np. 20"><span class="suffix">${coin()}</span></div></div>
           </div>
           <button class="btn btn-green btn-lg btn-block" id="sl-spin">${I.slots}Kręć</button>
@@ -1390,7 +1390,7 @@ const Games = (() => {
       let reason = 'Auto zakończone';
       while (auto && alive) {
         if (total && auto.done >= total) { reason = `Auto zakończone: ${total} spinów`; break; }
-        if (stopLow && (state.user?.balance ?? 0) - getBet() < stopLow) { reason = 'Auto zatrzymane: saldo poniżej progu'; break; }
+        if (stopLow && (state.user?.balance ?? 0) - getBet() < stopLow) { reason = 'Zatrzymano grę, bo kolejna stawka obniżyłaby saldo poniżej limitu'; break; }
         $('#sl-autoinfo').innerHTML = `spin ${auto.done + 1}${total ? ' / ' + total : ''} · bilans <span class="${auto.profit >= 0 ? 'pos' : 'neg'}">${auto.profit >= 0 ? '+' : ''}${fmt(auto.profit)}</span>`;
         const r = await spinOnce();
         if (!r || !auto) { reason = r ? 'Auto zatrzymane' : 'Auto przerwane'; break; }
@@ -1601,7 +1601,7 @@ const Games = (() => {
               </select></div>
             <div class="field" style="margin:0"><label for="pk-stopwin">Zatrzymaj przy wygranej od <span class="dim">puste = nie</span></label>
               <div class="input-wrap"><input class="input" id="pk-stopwin" type="number" min="0" step="any" placeholder="np. 50"><span class="suffix">${coin()}</span></div></div>
-            <div class="field" style="margin:0"><label for="pk-stoplow">Zatrzymaj, gdy saldo spadnie poniżej <span class="dim">puste = nie</span></label>
+            <div class="field" style="margin:0"><label for="pk-stoplow">Minimalne saldo po odjęciu następnej stawki <span class="dim">puste = nie</span></label>
               <div class="input-wrap"><input class="input" id="pk-stoplow" type="number" min="0" step="any" placeholder="np. 20"><span class="suffix">${coin()}</span></div></div>
           </div>
           <button class="btn btn-green btn-lg btn-block" id="pk-drop">${I.plinko}Zrzuć kulkę</button>
@@ -1842,7 +1842,7 @@ const Games = (() => {
       info();
       while (alive && !stats.stopping) {
         if (total && stats.done >= total) { reason = `Auto zakończone: ${total} kulek`; break; }
-        if (stopLow && (App.betUser()?.balance ?? 0) - pending - getBet() < stopLow) { reason = 'Auto zatrzymane: saldo poniżej progu'; break; }
+        if (stopLow && (App.betUser()?.balance ?? 0) - pending - getBet() < stopLow) { reason = 'Zatrzymano grę, bo kolejna stawka obniżyłaby saldo poniżej limitu'; break; }
         const r = await dropOnce();
         if (!r) { reason = 'Auto przerwane'; break; }
         stats.done++; stats.profit += r.payout - r.bet;
@@ -2076,7 +2076,7 @@ const Games = (() => {
             <label><span>Wypłata teraz (<span id="tw-mult">1,00×</span>)</span><span class="dim" id="tw-next"></span></label>
             <div class="stat-pill"><span id="tw-profit">${amt(0)}</span></div>
           </div>
-          <p class="dim" style="font-size:13px;margin:0">Wspinaj się na szczyt Diabelskiej Wieży. Na każdym piętrze wybierz jedno pole – żeton prowadzi wyżej, czaszka kończy grę. Wypłać w dowolnym momencie. Przewaga kasyna: 1%.</p>
+          <p class="dim" style="font-size:13px;margin:0">Wspinaj się na szczyt Wieży. Na każdym piętrze wybierz jedno pole – żeton prowadzi wyżej, czaszka kończy grę. Wypłać w dowolnym momencie. Przewaga kasyna: 1%.</p>
         </div>
         <div class="game-stage" id="tw-stage">
           <div class="recent-results"></div>
@@ -2086,7 +2086,7 @@ const Games = (() => {
           </div>
         </div>
       </div>
-      ${gameFooter('Diabelska Wieża', 'tower')}`;
+      ${gameFooter('Wieża', 'tower')}`;
 
     const getBet = wireBet(view, 'tw-bet', 'tower');
     const diffSel = $('#tw-diff'), btn = $('#tw-btn'), rand = $('#tw-rand'), tower = $('#tw-tower'), stage = $('#tw-stage');

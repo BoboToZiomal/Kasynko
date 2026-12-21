@@ -19,7 +19,6 @@
         <button data-t="history">${I.history}Historia</button>
         <button data-t="tx">${I.list}Transakcje</button>
         <button data-t="codes">${I.gift}Kody</button>
-        <button data-t="loans">${I.bank}Kredyty</button>
         <button data-t="settings">${I.cog}Ustawienia</button>
       </div>
       <div id="ad-body"></div>`;
@@ -28,7 +27,7 @@
       $$('#ad-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.t === t));
       $('#ad-body').innerHTML = '<div class="empty">Ładowanie…</div>';
       // gdy admin zdążył przejść na inną stronę (albo zakładkę), spóźnione wczytanie nie ma gdzie się narysować – bez komunikatu
-      ({ overview, users, history, tx: transactions, codes, loans, settings })[t]().catch((e) => { if ($('#ad-body') && tab === t) toast(e.message, 'err'); });
+      ({ overview, users, history, tx: transactions, codes, settings })[t]().catch((e) => { if ($('#ad-body') && tab === t) toast(e.message, 'err'); });
     };
     $$('#ad-tabs button').forEach((b) => (b.onclick = () => show(b.dataset.t)));
     show(tab);
@@ -42,9 +41,6 @@
       const n = list.filter((u) => u.is_approved === false).length;
       const tabBtn = $('#ad-tabs [data-t="users"]');
       if (tabBtn) tabBtn.innerHTML = `${I.users}Gracze${n ? ` <span class="tab-count">${n}</span>` : ''}`;
-      const { stats } = await api('/admin/loans');
-      const lb = $('#ad-tabs [data-t="loans"]');
-      if (lb) lb.innerHTML = `${I.bank}Kredyty${stats.overdue ? ` <span class="tab-count" title="po terminie">${stats.overdue}</span>` : ''}`;
     } catch { /* ignoruj */ }
   }
 
@@ -76,8 +72,7 @@
 
   // ───────── historia graczy ─────────
   const MONEY = [['adminIn', 'Dał admin'], ['adminOut', 'Zabrał admin', -1], ['tokens', 'Żetony specjalne od admina'], ['start', 'Żetony powitalne'],
-    ['bonus', 'Bonusy (godzinny, dzienny…)'], ['challenge', 'Nagrody za wyzwania'], ['code', 'Kody promocyjne i ukryte kody'],
-    ['loan', 'Kredyty wzięte'], ['repay', 'Kredyty spłacone', -1]];
+    ['bonus', 'Bonusy (godzinny, dzienny…)'], ['challenge', 'Nagrody za wyzwania'], ['code', 'Kody promocyjne i ukryte kody']];
   const gifts = (m) => m.start + m.bonus + m.challenge + m.code;
   const fromAdmin = (m) => m.adminIn - m.adminOut + m.tokens;
   function sumGames(p, game) {
@@ -164,7 +159,7 @@
           ${statBox('Saldo teraz', coin() + fmt(p.balance), '')}
           ${statBox('Wygrał / przegrał w grach', signed(tot.payout - tot.bet), `${tot.rounds} rund · postawione ${fmt(tot.bet)} ŻK`)}
           ${statBox('Od admina', fromAdmin(m) ? signed(fromAdmin(m)) : '0,00', `dał ${fmt(m.adminIn)} · zabrał ${fmt(m.adminOut)}${m.tokens ? ` · specjalne ${fmt(m.tokens)}` : ''}`)}
-          ${statBox('Bonusy, kody, powitalne', coin() + fmt(gifts(m)), m.loan ? `kredyty: wziął ${fmt(m.loan)} · spłacił ${fmt(m.repay)}` : '')}
+          ${statBox('Bonusy, kody, powitalne', coin() + fmt(gifts(m)))}
         </div>
         <div class="label" style="margin-bottom:2px">Wynik w każdej grze</div><div class="dim" style="font-size:12px;margin-bottom:8px">Kliknij grę, żeby zobaczyć tylko jej rundy.</div>
         <div class="table-wrap" style="background:var(--bg);margin-bottom:18px">${games.length ? `<table class="tbl ph-games"><thead><tr>
@@ -178,13 +173,13 @@
             <td class="num"><b>${signed(tot.payout - tot.bet)}</b></td><td></td><td></td><td class="num">${tot.bet ? ((tot.payout / tot.bet) * 100).toFixed(1) + '%' : '–'}</td><td></td></tr>
           </tbody></table>` : '<div class="empty">Ten gracz jeszcze nie grał.</div>'}</div>
         <div class="label" style="margin-bottom:8px">Skąd ma żetony</div>
-        <div class="ph-money" style="margin-bottom:18px">${money.length ? money.map(([k, n, sg]) => `<div><span>${n}</span><b class="${sg ? 'neg' : 'pos'}">${sg ? '−' : '+'}${fmt(m[k])} ŻK</b></div>`).join('') : '<div class="dim">Brak wpłat – tylko to, co wygrał.</div>'}</div>
+        <div class="ph-money" style="margin-bottom:18px">${money.length ? money.map(([k, n, sg]) => `<div><span>${n}</span><b class="${sg ? 'neg' : 'pos'}">${sg ? '−' : '+'}${fmt(m[k])} ŻK</b></div>`).join('') : '<div class="dim">Brak wpłat w tych kategoriach.</div>'}</div>
         <div class="ph-head"><div class="label" style="margin:0">Wszystkie rundy</div>
           <select class="select" id="ph-game" style="max-width:240px"><option value="">Wszystkie gry</option>${games.map((g) => `<option value="${g.g}">${esc(gameName(g.g))} (${g.rounds})</option>`).join('')}</select></div>
         <div class="table-wrap" style="background:var(--bg)"><table class="tbl"><thead><tr><th>Kiedy</th><th>Gra</th><th>Wynik</th><th class="num">Stawka</th><th class="num">Wypłata</th><th class="num">Zysk</th></tr></thead>
           <tbody id="ph-bets"><tr><td colspan="6" class="empty">Ładowanie…</td></tr></tbody></table></div>
         <button class="btn btn-sm btn-block hidden" id="ph-more" style="margin-top:8px">Pokaż starsze rundy</button>
-        <div class="label" style="margin:18px 0 2px">Wpłaty i korekty salda</div><div class="dim" style="font-size:12px;margin-bottom:8px">Admin, bonusy, kody, kredyty, zwroty.</div>
+        <div class="label" style="margin:18px 0 2px">Wpłaty i korekty salda</div><div class="dim" style="font-size:12px;margin-bottom:8px">Admin, bonusy, kody, zwroty.</div>
         <div class="table-wrap" style="background:var(--bg)"><table class="tbl"><thead><tr><th>Kiedy</th><th>Typ</th><th>Notatka</th><th class="num">Kwota</th><th class="num">Saldo po</th><th>Kto</th></tr></thead>
           <tbody id="ph-tx"><tr><td colspan="6" class="empty">Ładowanie…</td></tr></tbody></table></div>
         <button class="btn btn-sm btn-block hidden" id="ph-tx-more" style="margin-top:8px">Pokaż starsze wpisy</button>`,
@@ -639,98 +634,6 @@
     }));
   }
 
-  // ───────── kredyty ─────────
-  async function loans() {
-    const [d, { users: ulist }] = await Promise.all([api('/admin/loans'), api('/admin/users')]);
-    const { statusBadge, pct, left } = Credit;
-    const st = d.stats;
-    const stat = (k, v, sub = '') => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
-    const by = (s) => d.loans.filter((l) => l.status === s);
-    const offered = by('offered'), active = by('active');
-    const closed = d.loans.filter((l) => !['pending', 'offered', 'active'].includes(l.status));
-    const who = (l) => `<div><b>${esc(l.username)}</b><div class="dim" style="font-size:12px;text-align:left">${esc(l.credit.level.name)} · ${l.credit.score} pkt · saldo ${fmt(l.balance)}</div></div>`;
-    const busyIds = new Set(d.loans.filter((l) => ['pending', 'offered', 'active'].includes(l.status)).map((l) => l.userId));
-    const terms = (l) => `${amt(l.amount)} · ${pct(l.rate)} · ${l.days} ${l.days === 1 ? 'dzień' : 'dni'}`;
-
-    body().innerHTML = `
-      <div class="stats-grid">
-        ${stat('Aktywne kredyty', st.active, st.overdue ? `<span class="neg">${st.overdue} po terminie</span>` : 'wszystkie w terminie')}
-        ${stat('Do oddania przez graczy', coin() + fmt(st.outstanding), '')}
-        ${stat('Pożyczone łącznie', coin() + fmt(st.lent))}
-        ${stat('Zarobione na odsetkach', coin() + fmt(st.interest))}
-      </div>
-
-      <div class="section"><div class="section-head"><h2>${I.bank}Aktywne kredyty (${active.length})</h2></div>
-        <div class="table-wrap"><table class="tbl"><thead><tr><th>Gracz</th><th>Warunki</th><th class="num">Spłacono</th><th class="num">Zostało</th><th>Termin</th><th>Akcje</th></tr></thead><tbody>
-        ${active.map((l) => `<tr><td>${who(l)}</td><td class="muted">${terms(l)}</td><td class="num">${amt(l.repaid)}</td><td class="num"><b>${amt(l.remaining)}</b></td>
-          <td>${l.overdue ? `<span class="badge blocked">po terminie</span><div class="dim" style="font-size:12px">${dateTime(l.dueAt)}</div>` : `${dateTime(l.dueAt)}<div class="dim" style="font-size:12px">za ${left(l.dueAt - Date.now())}</div>`}</td>
-          <td><div class="row-actions">
-            <button class="btn btn-sm" data-l="extend" data-id="${l.id}">Przedłuż</button>
-            <button class="btn btn-sm" data-l="collect" data-id="${l.id}" title="Zabiera z salda gracza tyle, ile się da">Ściągnij z salda</button>
-            <button class="btn btn-sm btn-ghost" data-l="forgive" data-id="${l.id}" style="color:#ff8aa2">Umorz</button></div></td></tr>`).join('')
-          || '<tr><td colspan="6" class="empty">Nikt nie ma teraz kredytu.</td></tr>'}
-        </tbody></table></div></div>
-
-      <div class="section"><div class="section-head"><h2>${I.gift}Oferty czekające na gracza (${offered.length})</h2></div>
-        <div class="table-wrap"><table class="tbl"><thead><tr><th>Gracz</th><th>Warunki</th><th class="num">Do spłaty</th><th>Wysłana</th><th></th></tr></thead><tbody>
-        ${offered.map((l) => `<tr><td>${who(l)}</td><td class="muted">${terms(l)}</td><td class="num">${amt(l.totalDue)}</td><td class="muted">${dateTime(l.createdAt)}</td>
-          <td><button class="btn btn-sm btn-ghost" data-l="cancel" data-id="${l.id}">Wycofaj ofertę</button></td></tr>`).join('')
-          || '<tr><td colspan="5" class="empty">Brak ofert czekających na przyjęcie.</td></tr>'}
-        </tbody></table></div></div>
-
-      <form class="card section" id="lo-form" style="max-width:760px">
-        <h3>${I.plus}Zaproponuj kredyt graczowi</h3>
-        <div class="lr-grid">
-          <div class="field"><label for="lo-user">Gracz</label><select class="select" id="lo-user" required>
-            <option value="">— wybierz —</option>
-            ${ulist.filter((u) => u.is_approved).map((u) => `<option value="${u.id}" ${busyIds.has(u.id) ? 'disabled' : ''}>${esc(u.username)}${busyIds.has(u.id) ? ' (ma otwarty kredyt)' : ''}</option>`).join('')}</select></div>
-          <div class="field"><label for="lo-amount">Kwota (ŻK)</label><input class="input" id="lo-amount" type="number" min="1" step="any" required placeholder="np. 200"></div>
-          <div class="field"><label for="lo-rate">Oprocentowanie (%)</label><input class="input" id="lo-rate" type="number" min="0" max="200" step="any" required value="10"></div>
-          <div class="field"><label for="lo-days">Okres (dni)</label><input class="input" id="lo-days" type="number" min="1" max="90" step="1" required value="7"></div>
-          <div class="field" style="grid-column:1/-1"><label for="lo-note">Wiadomość dla gracza <span class="dim">opcjonalnie</span></label><input class="input" id="lo-note" maxlength="200"></div>
-        </div>
-        <button class="btn btn-green" type="submit">Wyślij ofertę</button>
-        <p class="muted" style="font-size:13px;margin:12px 0 0">Gracz zobaczy ofertę w zakładce Kredyt i musi ją sam przyjąć – dopiero wtedy dostaje żetony. Kara za spóźnienie: ${pct(d.lateFeePct)} kwoty (zmienisz ją w Ustawieniach).</p>
-      </form>
-
-      <div class="section"><div class="section-head"><h2>${I.list}Historia kredytów</h2></div>
-        <div class="table-wrap"><table class="tbl"><thead><tr><th>Gracz</th><th>Warunki</th><th class="num">Spłacono</th><th>Status</th><th class="num">Punkty</th><th>Zakończony</th></tr></thead><tbody>
-        ${closed.map((l) => `<tr><td><b>${esc(l.username)}</b></td><td class="muted">${terms(l)}</td><td class="num">${l.repaid ? amt(l.repaid) : '–'}</td>
-          <td>${statusBadge(l.status)}${l.late ? ' <span class="badge blocked">po terminie</span>' : ''}</td>
-          <td class="num">${l.points ? `<span class="${l.points > 0 ? 'pos' : 'neg'}">${l.points > 0 ? '+' : ''}${l.points}</span>` : '–'}</td><td class="muted">${dateTime(l.closedAt)}</td></tr>`).join('')
-          || '<tr><td colspan="6" class="empty">Brak zakończonych kredytów.</td></tr>'}
-        </tbody></table></div></div>`;
-
-    const run = async (body, msg) => {
-      try { await api('/admin/loans/decide', body); toast(msg, 'ok'); loans(); refreshPendingBadge(); } catch (e) { toast(e.message, 'err'); }
-    };
-    $$('[data-l]', body()).forEach((b) => (b.onclick = async () => {
-      const l = d.loans.find((x) => x.id === +b.dataset.id);
-      const a = b.dataset.l;
-      if (a === 'cancel') {
-        if (await ask(`Wycofać ofertę dla ${l.username}?`, { title: 'Oferta kredytu', ok: 'Wycofaj', danger: true })) run({ id: l.id, action: 'cancel' }, 'Oferta wycofana');
-      } else if (a === 'extend') {
-        const days = await ask(`O ile dni przedłużyć termin spłaty dla ${l.username}?`, { title: 'Przedłużenie terminu', ok: 'Przedłuż', input: { value: '3', type: 'number' } });
-        if (days === null) return;
-        run({ id: l.id, action: 'extend', days: Math.round(Number(days)) }, 'Termin przedłużony');
-      } else if (a === 'collect') {
-        if (await ask(`Zabrać z salda gracza ${l.username} do ${fmt(l.remaining)} ŻK (tyle, ile ma)? Gracz nie dostanie za to punktów zdolności.`, { title: 'Ściąganie długu', ok: 'Zabierz', danger: true })) run({ id: l.id, action: 'collect' }, 'Ściągnięto z salda');
-      } else if (a === 'forgive') {
-        const note = await ask(`Umorzyć kredyt gracza ${l.username}? Pozostałe ${fmt(l.remaining)} ŻK przepadnie. Notatka (opcjonalnie):`, { title: 'Umorzenie kredytu', ok: 'Umórz', danger: true, input: { placeholder: 'Notatka' } });
-        if (note === null) return;
-        run({ id: l.id, action: 'forgive', note: note.trim() || null }, 'Kredyt umorzony');
-      }
-    }));
-    $('#lo-form').onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        await api('/admin/loans/offer', { userId: Number($('#lo-user').value), amount: Number($('#lo-amount').value), rate: Number($('#lo-rate').value), days: Number($('#lo-days').value), note: $('#lo-note').value.trim() || null });
-        toast('Oferta wysłana – gracz musi ją przyjąć w zakładce Kredyt', 'ok');
-        loans();
-      } catch (ex) { toast(ex.message, 'err'); }
-    };
-  }
-
   // ───────── ustawienia ─────────
   async function settings() {
     const { settings: s } = await api('/admin/settings');
@@ -793,12 +696,6 @@
               <div class="ch-prize-row">${[0, 1, 2].map((i) => `<input class="input" type="number" min="0" step="any" data-prize="${k}" data-place="${i}" value="${p[i] ?? 0}" aria-label="${n} – ${i + 1}. miejsce" placeholder="${i + 1}.">`).join('')}</div></div>`;
           }).join('')}
         </div>
-
-        <h3 style="margin-top:8px">Kredyty</h3>
-        <label class="check" style="margin:0 0 10px"><input type="checkbox" name="loansEnabled" ${s.loansEnabled ? 'checked' : ''}> Gracze mogą brać kredyty</label>
-        <div class="field"><label>Kara za spóźnienie ze spłatą<span class="dim">% kwoty kredytu, doliczana raz</span></label>
-          <input class="input" type="number" name="loanLateFeePct" min="0" max="200" step="any" value="${s.loanLateFeePct}"></div>
-        <p class="muted" style="font-size:13px;margin:-4px 0 18px">Gracz bierze kredyt sam, bez akceptacji – do limitu i z oprocentowaniem wynikającym z jego zdolności kredytowej (punkty za szybkie spłaty). Spłaty, przedłużenia i umorzenia znajdziesz w zakładce „Kredyty”.</p>
 
         <h3 style="margin-top:8px">Reklamy (Google AdSense)</h3>
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Najpierw załóż konto AdSense i dodaj w nim tę stronę. Identyfikatory znajdziesz w panelu AdSense: wydawca – Konto → Informacje o koncie, jednostka – Reklamy → Według jednostki reklamowej. Banery pokazują się tylko na stronie głównej, w Promocjach i w Klubie VIP – nigdy w trakcie gry.</p>
@@ -866,8 +763,7 @@
       e.preventDefault();
       const f = e.target;
       const payload = {};
-      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'prestigeReward', 'achRewardMult', 'rakebackPct', 'maxAccountsPerDevice', 'maxRegistrationsPerIp', 'loanLateFeePct']) payload[k] = Number(f[k].value);
-      payload.loansEnabled = f.loansEnabled.checked;
+      for (const k of ['startBalance', 'hourlyBonus', 'dailyBonus', 'weeklyBonus', 'monthlyBonus', 'minBet', 'maxBet', 'prestigeCost', 'prestigeReward', 'achRewardMult', 'rakebackPct', 'maxAccountsPerDevice', 'maxRegistrationsPerIp']) payload[k] = Number(f[k].value);
       for (const k of ['adsEnabled', 'adsTest', 'adsRewardEnabled']) payload[k] = f[k].checked;
       payload.adsClient = f.adsClient.value.trim();
       payload.adsSlot = f.adsSlot.value.trim();

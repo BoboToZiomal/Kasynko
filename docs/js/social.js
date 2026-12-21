@@ -63,6 +63,14 @@ const Social = (() => {
       <div class="chat-list" id="chat-list"><div class="empty">Brak wiadomości – napisz pierwszy!</div></div>
       <form class="chat-form" id="chat-form"><input class="input" id="chat-in" maxlength="200" placeholder="${state.user ? 'Napisz coś…' : 'Zaloguj się, aby pisać'}" autocomplete="off">
         <button class="btn btn-blue" type="submit" aria-label="Wyślij">${I.right}</button></form></div>`;
+    const input = $('#chat-in', container), send = $('#chat-form button', container);
+    function syncChat() {
+      const waiting = state.user?.approved === false;
+      input.disabled = send.disabled = waiting;
+      input.placeholder = waiting ? 'Czat po akceptacji konta' : state.user ? 'Napisz coś…' : 'Zaloguj się, aby pisać';
+    }
+    syncChat();
+    document.addEventListener('dk:user', syncChat);
     const list = $('#chat-list', container);
     let last = 0, alive = true, msgs = [];
     const draw = (add) => {
@@ -104,7 +112,7 @@ const Social = (() => {
       if (!id) return;
       try { await api('/admin/chat/delete', { id: +id }); msgs = msgs.filter((m) => m.id !== +id); draw([]); } catch (ex) { toast(ex.message, 'err'); }
     });
-    return () => { alive = false; clearInterval(timer); };
+    return () => { alive = false; clearInterval(timer); document.removeEventListener('dk:user', syncChat); };
   }
 
   // ───────── wyzwania tygodniowe ─────────

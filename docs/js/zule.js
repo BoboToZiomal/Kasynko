@@ -129,7 +129,7 @@
           <div class="zl-arena">
             <div class="zl-fighter left" id="zl-l">${fighter('left')}<div class="zl-name">Heniek<small>z Bałut</small></div></div>
             <div class="zl-board">
-              <div class="zl-title">ŁÓDZKA <span>USTAWKA</span></div>
+              <div class="zl-title"><span>USTAWKA</span></div>
               <div class="zl-hud"><div id="zl-fs" class="zl-chip hidden">Darmowe spiny: <b>0</b></div><div id="zl-tm" class="zl-chip gold hidden">Mnożnik: <b>×0</b></div></div>
               <div class="zl-gridwrap"><div class="zl-grid" id="zl-grid"></div><div class="zl-over hidden" id="zl-over"></div></div>
               <div class="zl-win" id="zl-win">Postaw i kręć – niech się biją!</div>
@@ -140,7 +140,7 @@
             <div><span class="zl-pi">${SYM.S}</span><span><b>Ustawka</b><small>4× ×3 · 5× ×5 · 6× ×100 + bonus</small></span></div></div>
         </div>
       </div>
-      ${G.gameFooter('Łódzka Ustawka', 'zule')}`;
+      ${G.gameFooter('Ustawka', 'zule')}`;
 
     const getBet = G.wireBet(view, 'zl-bet', 'zule');
     const gridEl = $('#zl-grid'), over = $('#zl-over'), winEl = $('#zl-win'), stage = $('#zl-stage');

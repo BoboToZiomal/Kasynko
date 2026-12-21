@@ -189,8 +189,8 @@ if (typeof module !== 'undefined') module.exports = Fair;
 if (typeof App !== 'undefined') (() => {
   const { I, api, toast, esc, dateTime, $, route, state, authModal, gameName } = App;
   const GAMES = {
-    roulette: 'Ruletka', live_roulette: 'Ruletka Live', race: 'Piekielny Wyścig', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
-    crash: 'Crash', blackjack: 'Blackjack', baccarat: 'Baccarat', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Diabelskie Wiertła', cross: 'Piekielna Przeprawa', spin: 'Poker Spin',
+    roulette: 'Ruletka', live_roulette: 'Ruletka Live', race: 'Piekielny Wyścig', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Wieża',
+    crash: 'Crash', blackjack: 'Blackjack', baccarat: 'Baccarat', live_blackjack: 'Blackjack Live', stock: 'Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Wiertła', cross: 'Przeprawa', spin: 'Poker Spin',
   };
   const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier', cross: 'difficulty', baccarat: 'pos' };
 
@@ -264,7 +264,7 @@ if (typeof App !== 'undefined') (() => {
         <p class="muted">Każdy wynik powstaje z <b>tajnego ziarna serwera</b>, Twojego <b>ziarna gracza</b> i <b>numeru zakładu (nonce)</b>.
         Zanim zagrasz, widzisz <b>hash</b> (odcisk SHA-256) ziarna serwera – serwer nie może go już zmienić, bo hash przestałby pasować.
         Gdy klikniesz „Zmień ziarno”, poprzednie ziarno zostaje ujawnione: sprawdzisz, że pasuje do hasha, i powtórzysz każdy wynik poniżej.
-        W grach na żywo (Ruletka Live, Piekielny Wyścig, Crash, Blackjack Live, Diabelska Giełda, Giełda 24/7) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.
+        W grach na żywo (Ruletka Live, Piekielny Wyścig, Crash, Blackjack Live, Giełda, Giełda 24/7) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.
         W Baccaracie ziarno ma cały wspólny but (nonce = numer buta) – hash widać przy stole, ziarno po wymianie buta.</p></div>
       <div class="fair-grid">
         <div class="card" id="fair-mine">${state.user ? '<div class="empty">Ładowanie…</div>' : `<p class="muted">Zaloguj się, aby zobaczyć swoje ziarna.</p><button class="btn btn-green" id="fair-login">Zaloguj się</button>`}</div>
