@@ -44,8 +44,8 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(36, 18), new THREE.MeshSta
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
-const VAR = Math.min(6, Math.max(1, +(q.get('v') || 1)));
-const horse = createHorse({ variant: VAR, number: VAR });
+let VAR = Math.min(6, Math.max(1, +(q.get('v') || 1)));
+let horse = createHorse({ variant: VAR, number: VAR });
 document.querySelector('.t').textContent = `${VARIANTS[VAR].name} – podgląd galopu`;
 const STAND = +(q.get('stand') || 0);
 scene.add(horse.root);
@@ -53,7 +53,7 @@ scene.add(horse.root);
 const CAMS = {
   side: { p: [0.25, 1.0, 3.9], t: [0.1, 0.95, 0] },
   front: { p: [3.6, 1.5, 2.6], t: [0.3, 1.1, 0] },
-  jockey: { p: [0.5, 2.0, 1.7], t: [0.15, 1.65, 0] },
+  jockey: { p: [1.32, 2.32, 1.18], t: [0.29, 1.92, 0] },
   rear: { p: [-3.2, 1.6, 2.6], t: [-0.1, 0.9, 0] },
   legs: { p: [0.3, 0.55, 2.6], t: [0.1, 0.45, 0] },
 };
@@ -64,16 +64,28 @@ const setCam = (k) => {
   document.querySelectorAll('[data-cam]').forEach((b) => b.classList.toggle('on', b.dataset.cam === cam));
 };
 setCam(cam);
+const rider = document.getElementById('rider');
+for (const [id, variant] of Object.entries(VARIANTS)) rider.add(new Option(variant.name,id));
+rider.value = String(VAR);
+rider.onchange = () => {
+  scene.remove(horse.root);
+  horse.dispose();
+  VAR = Number(rider.value);
+  horse = createHorse({ variant: VAR, number: VAR });
+  scene.add(horse.root);
+  document.querySelector('.t').textContent = VARIANTS[VAR].name + ' – podgląd galopu';
+};
 
 const FREQ = 2.2, L = 0.82;                         // kroki galopu na sekundę, długość podpory (m)
-const SPEED = horse.stride * FREQ;                  // prędkość biegu wynikająca z podpory (m/s) – kopyta nie ślizgają się
+const speed = () => horse.stride * FREQ;                  // prędkość biegu wynikająca z podpory (m/s) – kopyta nie ślizgają się
 let ph = +(q.get('ph') || 0), paused = q.has('ph'), tempo = 1, groundX = 0;
 if (q.get('ui') === '0') document.getElementById('ui').style.display = 'none';
 
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h;
-  camera.fov = w < h ? 55 : 38; camera.updateProjectionMatrix();
+  // Utrzymaj całą sylwetkę także w pionie.
+  camera.fov = Math.max(38, THREE.MathUtils.radToDeg(2 * Math.atan(0.5 / camera.aspect))); camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
 
@@ -82,7 +94,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (!paused) {
     ph = (ph + dt * FREQ * tempo) % 1;
-    groundX += dt * SPEED * tempo * (1 - STAND);
+    groundX += dt * speed() * tempo * (1 - STAND);
     document.getElementById('phase').value = ph;
   }
   groundTex.offset.x = (groundX / 6) % 1;

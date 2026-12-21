@@ -30,8 +30,14 @@ function bone(a, b, r, knob = 1.6) {
 }
 /** Mała czaszka (dekoracja słupków i bramek). */
 function skull(x, y, z, s = 1, ry = 0) {
-  return [placed(new THREE.SphereGeometry(0.16 * s, 9, 7), { x, y, z, sy: 0.9 }),
-    placed(new THREE.BoxGeometry(0.18 * s, 0.1 * s, 0.2 * s), { x: x + Math.cos(ry) * 0.08 * s, y: y - 0.12 * s, z: z - Math.sin(ry) * 0.08 * s, ry })];
+  const at = (u,v,w) => ({ x: x+s*(u*Math.cos(ry)+w*Math.sin(ry)), y:y+s*v, z:z+s*(w*Math.cos(ry)-u*Math.sin(ry)), ry });
+  const parts = [
+    placed(new THREE.SphereGeometry(0.16*s,12,8), { x,y,z,sy:0.9 }),
+    placed(new THREE.SphereGeometry(0.103*s,10,6), { ...at(0.078,-0.085,0), sy:0.69, sz:1.04 }),
+  ];
+  for (let i=-2; i<=2; i++) parts.push(placed(new THREE.CylinderGeometry(0.02*s,0.014*s,0.064*s,6),
+    at(0.15-0.007*i*i,-0.143,i*0.032)));
+  return parts;
 }
 
 function canvasTex(w, h, draw, repeat) {
@@ -61,10 +67,21 @@ function crackDraw(x, w, h, r, glow = 1) {
 /** Płomień (sprite) – języki ognia. */
 function flameTexture() {
   return canvasTex(64, 128, (x) => {
-    const g = x.createRadialGradient(32, 100, 2, 32, 80, 60);
-    g.addColorStop(0, 'rgba(255,245,200,1)'); g.addColorStop(0.25, 'rgba(255,170,50,0.9)'); g.addColorStop(0.6, 'rgba(220,50,10,0.45)'); g.addColorStop(1, 'rgba(120,10,0,0)');
+    const r = rand(104);
+    const g = x.createLinearGradient(0,120,0,0);
+    g.addColorStop(0,'rgba(255,244,126,0)');
+    g.addColorStop(0.12,'#ffb32a');
+    g.addColorStop(0.43,'rgba(255,77,8,.69)');
+    g.addColorStop(1,'rgba(225,26,0,0)');
     x.fillStyle = g;
-    x.beginPath(); x.moveTo(8, 120); x.quadraticCurveTo(0, 60, 26, 8); x.quadraticCurveTo(34, 40, 40, 24); x.quadraticCurveTo(64, 70, 56, 120); x.closePath(); x.fill();
+    x.globalCompositeOperation = 'lighter';
+    for (let i=0; i<10; i++) {
+      const px = 12+r()*40, tip = 10+r()*42, y = 8+r()*48;
+      x.beginPath(); x.moveTo(px-9,118);
+      x.bezierCurveTo(px-16,82,tip+10,72,tip,y);
+      x.bezierCurveTo(tip+3,68,px+17,85,px+6,117);
+      x.fill();
+    }
   });
 }
 
@@ -96,13 +113,17 @@ export function createTrack(opts = {}) {
   const moon = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: moonTex, fog: false, depthWrite: false, blending: THREE.AdditiveBlending })));
   moon.position.set(RACE.D * 0.65, 85, -300); moon.scale.set(70, 70, 1);
   group.add(moon);
-  // wulkany na horyzoncie
-  const mt = [];
-  for (let i = 0; i < 16; i++) {
-    const h = 25 + R() * 45, r = h * (0.9 + R() * 0.8);
-    mt.push(placed(new THREE.ConeGeometry(r, h, 7), { x: -120 + i * 26 + R() * 14, y: h / 2 - 2, z: -130 - R() * 60 }));
+  // Dwa grzbiety o poszarpanej linii horyzontu. Każdy ma osobny kolor mgły.
+  const rockRand = rand(367);
+  for (const [depth, height, color] of [[115, 25, 0x50151a], [61, 11, 0x2d0b12]]) {
+    const ridge = [];
+    for (let x = -150; x < 340; x += 8) {
+      const h = height * (0.5 + 0.33*Math.sin(x*0.12) + rockRand()*0.72);
+      ridge.push(placed(new THREE.DodecahedronGeometry(1), { x, y: -3, z: -depth - rockRand()*14,
+        sx: 5 + rockRand()*13, sy: h, sz: 13, rz: rockRand()*0.52 - 0.26, ry: rockRand()*3 }));
+    }
+    group.add(new THREE.Mesh(keep(merge(ridge)), keep(new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.45 }))));
   }
-  group.add(new THREE.Mesh(keep(merge(mt)), keep(new THREE.MeshBasicMaterial({ color: 0x1c0807 }))));
 
   // ── ziemia i nawierzchnia toru
   const groundTex = keep(canvasTex(512, 512, (x, w, h) => crackDraw(x, w, h, rand(5)), [40, 14]));
@@ -115,11 +136,11 @@ export function createTrack(opts = {}) {
   }
   const dirtTex = keep(canvasTex(512, 256, (x, w, h) => {
     const r = rand(77);
-    x.fillStyle = '#2a1c16'; x.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2600; i++) { const c = 30 + r() * 40; x.fillStyle = `rgba(${c + 10},${c * 0.6},${c * 0.45},${0.25 + r() * 0.4})`; x.fillRect(r() * w, r() * h, 1 + r() * 4, 1 + r() * 3); }
-    for (let i = 0; i < 140; i++) { x.fillStyle = 'rgba(10,6,5,0.45)'; x.beginPath(); x.ellipse(r() * w, r() * h, 5, 3.5, 0, 0, 7); x.fill(); }   // ślady kopyt
+    x.fillStyle = '#412f2d'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 7400; i++) { const c = 30 + r() * 40; x.fillStyle = `rgba(${c + 10},${c * 0.6},${c * 0.45},${0.25 + r() * 0.4})`; x.fillRect(r() * w, r() * h, 1 + r() * 4, 1 + r() * 3); }
+    for (let i = 0; i < 140; i++) { x.fillStyle = 'rgba(10,6,5,0.23)'; x.beginPath(); x.ellipse(r() * w, r() * h, 3.5, 2.5, r()*0.5, -2, 2); x.strokeStyle = x.fillStyle; x.stroke(); }   // ślady kopyt
   }, [22, 2]));
-  const dirt = new THREE.Mesh(keep(new THREE.PlaneGeometry(190, HALF * 2)), keep(new THREE.MeshStandardMaterial({ map: dirtTex, roughness: 1 })));
+  const dirt = new THREE.Mesh(keep(new THREE.PlaneGeometry(190, HALF * 2)), keep(new THREE.MeshStandardMaterial({ map: dirtTex, bumpMap: low ? null : dirtTex, bumpScale: 0.018, roughness: 0.91 })));
   dirt.rotation.x = -Math.PI / 2; dirt.position.set(RACE.D / 2 + 20, 0.0, 0);
   group.add(dirt);
 
@@ -143,12 +164,24 @@ export function createTrack(opts = {}) {
   group.add(new THREE.Mesh(keep(merge(banks)), keep(new THREE.MeshStandardMaterial({ color: 0x1e1410, roughness: 1, emissive: 0x2a0802 }))));
 
   // ── barierki z kości: słupki co 3 m, poręcz; czaszki co 10 m (znaczniki odległości)
-  const boneMat = keep(new THREE.MeshStandardMaterial({ color: 0xe2d4b4, roughness: 0.75, emissive: 0x120804 }));
+  const boneMat = keep(new THREE.MeshStandardMaterial({ map: opts.patina || null, color: 0xcbb594, roughness: 0.75, emissive: 0x120804 }));
+  const sockets = [], pupils = [], standSockets = [], standPupils = [];
+  function mask(x,y,z,scale,ry) {
+    for (const sign of [-1,1]) {
+      const a = ry + sign*0.46;
+      for (const [parts, radius, offset] of [[sockets, 0.058, 0.126], [pupils, 0.021, 0.175]]) {
+        const batch = z < -12 ? (parts === sockets ? standSockets : standPupils) : parts;
+        batch.push(placed(new THREE.SphereGeometry(radius*scale,7,5), {
+          x: x + Math.cos(a)*offset*scale, y, z: z - Math.sin(a)*offset*scale, sy: 0.84 }));
+      }
+    }
+    return skull(x,y,z,scale,ry);
+  }
   const rail = [];
   for (const z of [HALF, -HALF]) {
     for (let x = -12; x <= RACE.D + 34; x += 3) rail.push(bone(V(x, 0, z), V(x, 1.05, z), 0.05));
     rail.push(placed(new THREE.CylinderGeometry(0.045, 0.045, RACE.D + 46, 6), { rz: Math.PI / 2, x: RACE.D / 2 + 11, y: 1.02, z }));
-    for (let x = 10; x < RACE.D; x += 10) rail.push(...skull(x, 1.22, z, 1, z > 0 ? -Math.PI / 2 : Math.PI / 2));
+    for (let x = 10; x < RACE.D; x += 10) rail.push(...mask(x, 1.22, z, 1, z > 0 ? -Math.PI / 2 : Math.PI / 2));
   }
   group.add(new THREE.Mesh(keep(merge(rail)), boneMat));
 
@@ -159,12 +192,12 @@ export function createTrack(opts = {}) {
     const z = (3 - i) * RACE.LANE;
     gate.push(bone(V(GX, 0, z), V(GX, 2.3, z), 0.07), bone(V(GB, 0, z), V(GB, 2.3, z), 0.07));
     gate.push(bone(V(GB, 1.2, z), V(GX, 1.2, z), 0.05), bone(V(GB, 2.25, z), V(GX, 2.25, z), 0.05));
-    gate.push(...skull(GX + 0.05, 2.48, z, 1.1, 0));
+    gate.push(...mask(GX + 0.05, 2.48, z, 1.1, 0));
   }
   for (const x of [GX, GB]) gate.push(placed(new THREE.CylinderGeometry(0.08, 0.08, 9.6, 7), { rx: Math.PI / 2, x, y: 2.32 }));
   for (const s of [1, -1]) {                                    // wielkie piszczele po bokach z rogatą czaszką
     gate.push(bone(V(GX - 1.4, 0, 5.3 * s), V(GX - 1.4, 3.6, 5.3 * s), 0.17, 1.8));
-    gate.push(...skull(GX - 1.3, 3.95, 5.3 * s, 2.2, 0));
+    gate.push(...mask(GX - 1.3, 3.95, 5.3 * s, 2.2, 0));
     gate.push(placed(new THREE.ConeGeometry(0.09, 0.6, 6), { x: GX - 1.4, y: 4.35, z: 5.3 * s + 0.25, rx: 0.6 }), placed(new THREE.ConeGeometry(0.09, 0.6, 6), { x: GX - 1.4, y: 4.35, z: 5.3 * s - 0.25, rx: -0.6 }));
   }
   group.add(new THREE.Mesh(keep(merge(gate)), boneMat));
@@ -187,12 +220,18 @@ export function createTrack(opts = {}) {
     }
   }
 
-  // ── meta: świecąca linia, dwa słupy z belką i wisząca czaszka
-  const fin = [];
-  for (const s of [1, -1]) fin.push(bone(V(RACE.D, 0, 7.4 * s), V(RACE.D, 4.6, 7.4 * s), 0.16, 1.7), ...skull(RACE.D, 4.95, 7.4 * s, 1.8, 0));
-  fin.push(placed(new THREE.CylinderGeometry(0.1, 0.1, 15, 8), { rx: Math.PI / 2, x: RACE.D, y: 4.45 }));
-  fin.push(...skull(RACE.D, 3.6, 0, 2.6, 0), bone(V(RACE.D, 3.95, 0), V(RACE.D, 4.4, 0), 0.03));
+  // Wysięgnik mety od strony trybun zostawia linię widoczną dla kamery.
+  const fin = [
+    bone(V(RACE.D,0,-7.4), V(RACE.D,4.6,-7.4), 0.19,1.7),
+    bone(V(RACE.D,2.4,-7.4), V(RACE.D,4.45,-4.8), 0.09),
+    ...mask(RACE.D,4.95,-7.4,1.8,-Math.PI/2),
+    bone(V(RACE.D,4.45,-7.4), V(RACE.D,4.45,0), 0.13,1.25),
+  ];
+  fin.push(...mask(RACE.D, 3.6, 0, 2.6, 0), bone(V(RACE.D, 3.95, 0), V(RACE.D, 4.4, 0), 0.03));
   group.add(new THREE.Mesh(keep(merge(fin)), boneMat));
+  const socketMat = keep(new THREE.MeshBasicMaterial({ color: 0x180907 }));
+  const pupilMat = keep(new THREE.MeshBasicMaterial({ color: 0xff7621, toneMapped: false }));
+  group.add(new THREE.Mesh(keep(merge(sockets)), socketMat), new THREE.Mesh(keep(merge(pupils)), pupilMat));
   const lineMat = keep(new THREE.MeshBasicMaterial({ color: 0xffc070 }));
   const line = new THREE.Mesh(keep(new THREE.PlaneGeometry(0.22, HALF * 2)), lineMat);
   line.rotation.x = -Math.PI / 2; line.position.set(RACE.D, 0.012, 0);
@@ -201,12 +240,12 @@ export function createTrack(opts = {}) {
   lineGlow.rotation.x = -Math.PI / 2; lineGlow.position.set(RACE.D, 0.014, 0);
   group.add(lineGlow);
 
-  // ── koksowniki z ogniem (po stronie kamery i przy mecie)
+  // ── koksowniki z ogniem (przy lawie i mecie)
   const flameTex = keep(flameTexture());
   const flameMat = keep(new THREE.SpriteMaterial({ map: flameTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   const braz = [], flames = [];
-  const brazPos = [[-4, 8.6], [RACE.D - 4, 8.6], [RACE.D + 4, 8.6], [RACE.D - 3, -6.6], [RACE.D + 3, -6.6]];
-  for (let x = 20; x < RACE.D - 5; x += 20) brazPos.push([x, 8.6]);
+  const brazPos = [[-4, -6.6], [RACE.D - 3, -6.6], [RACE.D + 3, -6.6]];
+  for (let x = 20; x < RACE.D - 5; x += 20) brazPos.push([x, -6.6]);
   for (const [x, z] of brazPos) {
     braz.push(placed(new THREE.CylinderGeometry(0.42, 0.22, 0.3, 10), { x, y: 1.35, z }));
     for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2; braz.push(bone(V(x + Math.cos(a) * 0.4, 0, z + Math.sin(a) * 0.4), V(x, 1.25, z), 0.035)); }
@@ -221,11 +260,35 @@ export function createTrack(opts = {}) {
   // ── trybuny: kamienne stopnie za rzeką lawy, na nich demony (instancje) z oczami świecącymi w mroku
   const TIERS = 5, TZ = -14.6;
   const st = [];
-  for (let i = 0; i < TIERS; i++) st.push(placed(new THREE.BoxGeometry(150, 1, 2.0), { x: RACE.D / 2 + 10, y: (i + 1) * 0.5 + i * 0.5, z: TZ - i * 2, sy: i + 1 }));
-  for (let x = -10; x <= RACE.D + 30; x += 14) st.push(bone(V(x, 0, TZ + 1.05), V(x, 6.2, TZ + 1.05), 0.16, 1.7), ...skull(x, 6.55, TZ + 1.05, 1.6, Math.PI / 2));
+  for (let i = 0; i < TIERS; i++) st.push(placed(new THREE.BoxGeometry(150, 1, 2.0), { x: RACE.D / 2 + 10, y: (i + 1) * 0.5, z: TZ - i * 2, sy: i + 1 }));
+  for (let x = -10; x <= RACE.D + 30; x += 14) st.push(bone(V(x, 0, TZ + 1.05), V(x, 6.2, TZ + 1.05), 0.16, 1.7), ...mask(x, 6.55, TZ + 1.05, 1.6, Math.PI / 2));
   st.push(placed(new THREE.BoxGeometry(150, 9, 0.6), { x: RACE.D / 2 + 10, y: 4.5, z: TZ - TIERS * 2 + 0.6 }));
-  group.add(new THREE.Mesh(keep(merge(st)), keep(new THREE.MeshStandardMaterial({ color: 0x2a1c18, roughness: 0.95, emissive: 0x0e0403 }))));
+  const stands = new THREE.Group();
+  stands.add(new THREE.Mesh(keep(merge(standSockets)), socketMat), new THREE.Mesh(keep(merge(standPupils)), pupilMat));
+  group.add(stands);
+  stands.add(new THREE.Mesh(keep(merge(st)), keep(new THREE.MeshStandardMaterial({ color: 0x2a1c18, roughness: 0.95, emissive: 0x0e0403 }))));
 
+  // Arkady trybun i wiszące sztandary.
+  const masonry = [], gilding = [], fire = [], flags = [];
+  const banner = keep(canvasTex(128,256,(ctx,w,h) => {
+    const silk = ctx.createLinearGradient(0,0,w,0);
+    for (const [t,c] of [[0,'#5b0d1e'],[0.3,'#b82229'],[0.56,'#710e16'],[0.8,'#aa161e'],[1,'#440912']]) silk.addColorStop(t,c);
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(w,0); ctx.lineTo(w,205); ctx.lineTo(64,h); ctx.lineTo(0,205); ctx.closePath();
+    ctx.fillStyle = silk; ctx.fill(); ctx.strokeStyle = '#e69947'; ctx.lineWidth = 9; ctx.stroke();
+    ctx.translate(64,110);
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(0,0,39,0,Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-44,-62); ctx.lineTo(0,58); ctx.lineTo(44,-62); ctx.lineTo(0,-12); ctx.closePath();
+    ctx.fillStyle = '#ffc66a'; ctx.fill();
+  }));
+  for (let x = -14; x < RACE.D + 38; x += 7) {
+    masonry.push(placed(new THREE.BoxGeometry(0.82,10,1.3), { x,y:5,z:-23.18 }),
+      placed(new THREE.ConeGeometry(0.67,2.4,4), { x,y:11,z:-23.18,ry:Math.PI/4 }),
+      placed(new THREE.TorusGeometry(3.5,0.29,6,16,Math.PI), { x:x+3.5,y:5.7,z:-23.1 }));
+    gilding.push(placed(new THREE.BoxGeometry(1.13,0.22,1.52), { x,y:9.84,z:-23.18 }));
+    fire.push(placed(new THREE.TorusGeometry(3.15,0.047,5,16,Math.PI), { x:x+3.5,y:5.7,z:-22.98 }));
+    if (x%14 === 0) flags.push(placed(new THREE.PlaneGeometry(1.66,3.8), { x,y:8,z:-22.44 }));
+  }
   const demonGeo = keep(merge([
     placed(new THREE.CylinderGeometry(0.17, 0.27, 0.62, 6), { y: 0.31 }),
     placed(new THREE.SphereGeometry(0.17, 7, 5), { y: 0.76 }),
@@ -241,6 +304,10 @@ export function createTrack(opts = {}) {
         #ifdef USE_INSTANCING
           vec4 ip = instanceMatrix[3];
           float ph = ip.x * 1.73 + ip.z * 3.11;
+          if (abs(position.x) > 0.188 && position.y > 0.48) {
+            transformed.y += 0.15*sin(ph + sign(position.x)*1.7 + uTime*5.0*uHype);
+            transformed.x += 0.08*sin(ph+uTime*4.0);
+          }
           transformed.y += (0.04 + 0.24 * uHype) * max(0.0, sin(uTime * (3.5 + mod(ph, 3.0)) + ph));
         #endif`);
     };
@@ -258,56 +325,110 @@ export function createTrack(opts = {}) {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
   spots.forEach((p, i) => {
     q.setFromAxisAngle(V(0, 1, 0), (R() - 0.5) * 0.6);                  // twarzą do toru (+z)
-    m4.compose(V(p.x, p.y, p.z), q, V(p.s, p.s, p.s));
+    m4.compose(V(p.x, p.y, p.z), q, V(p.s*(0.78+R()*0.52), p.s*(0.82+R()*0.4), p.s));
     demons.setMatrixAt(i, m4); eyes.setMatrixAt(i, m4);
     demons.setColorAt(i, cols[Math.floor(R() * cols.length)]);
   });
   demons.frustumCulled = eyes.frustumCulled = false;
-  group.add(demons, eyes);
+  stands.add(demons, eyes);
 
   // ── podium za metą: trzy obsydianowe stopnie z żarzącymi się krawędziami i numerami
-  const podMat = keep(new THREE.MeshStandardMaterial({ color: 0x141012, roughness: 0.3, metalness: 0.4, emissive: 0x200604 }));
-  const pod = [];
-  for (let k = 0; k < 3; k++) pod.push(placed(new THREE.BoxGeometry(2.0, STEP_H[k], 3.2), { x: PODIUM.x + STEP_X[k], y: STEP_H[k] / 2, z: PODIUM.z }));
-  group.add(new THREE.Mesh(keep(merge(pod)), podMat));
-  const edge = [];
-  for (let k = 0; k < 3; k++) edge.push(placed(new THREE.BoxGeometry(2.04, 0.05, 3.24), { x: PODIUM.x + STEP_X[k], y: STEP_H[k], z: PODIUM.z }));
-  group.add(new THREE.Mesh(keep(merge(edge)), keep(new THREE.MeshBasicMaterial({ color: 0xff6a20 }))));
+  const stage = new THREE.Group();
+  stage.position.set(PODIUM.x,0,PODIUM.z);
+  group.add(stage);
+  const plinths = [], trim = [], seams = [], standards = [];
+  const basalt = keep(canvasTex(256,256,(ctx,w,h) => {
+    const r = rand(112);
+    ctx.fillStyle = '#423643'; ctx.fillRect(0,0,w,h);
+    for (let i=0; i<1600; i++) {
+      ctx.fillStyle = i%2 ? 'rgba(255,230,202,.13)' : 'rgba(20,7,9,.27)';
+      ctx.fillRect(r()*w,r()*h,1+r()*7,1+r()*3);
+    }
+    ctx.lineWidth = 4; ctx.strokeStyle = '#271721'; ctx.strokeRect(0,0,w,h);
+  }));
+  const stone = keep(new THREE.MeshStandardMaterial({ map: basalt, roughness: 0.65, metalness: 0.17 }));
+  const gold = keep(new THREE.MeshStandardMaterial({ color: 0xffb451, emissive: 0x642908, roughness: 0.4, metalness: 0.55 }));
+  const hot = keep(new THREE.MeshBasicMaterial({ color: 0xff771f, toneMapped: false }));
+  const cloth = keep(new THREE.MeshBasicMaterial({ map: banner, alphaTest: 0.45, side: THREE.DoubleSide }));
+  for (let k = 0; k < 3; k++) {
+    const x = STEP_X[k], h = STEP_H[k];
+    plinths.push(placed(new THREE.BoxGeometry(2.06,h,3.3), { x,y:h/2 }));
+    trim.push(placed(new THREE.BoxGeometry(2.1,0.065,3.35), { x,y:h-0.09 }),
+      placed(new THREE.BoxGeometry(2.15,0.08,3.4), { x,y:0.045 }),
+      placed(new THREE.TorusGeometry(0.89,0.014,5,48), { x,y:h+0.002,rx:Math.PI/2,sy:1.55 }));
+    seams.push(placed(new THREE.BoxGeometry(2.09,0.025,3.33), { x,y:h-0.035 }));
+    for (const side of [-1,1]) {
+      trim.push(placed(new THREE.BoxGeometry(0.08,h,0.1), { x:x+side*0.94,y:h/2,z:1.64 }));
+      for (let j=0; j<3; j++) trim.push(placed(new THREE.OctahedronGeometry(0.055), {
+        x:x+side*(0.45+j*0.155), y:h*0.49,z:1.65,sy:1.5 }));
+    }
+  }
+  // Rozeta i promienie za zwycięzcą. Złoto odbija światło, szczeliny pozostają jasne.
+  for (const r of [1.73,1.93]) trim.push(placed(new THREE.TorusGeometry(r,0.035,6,72), { y:2.26,z:-3.3 }));
+  seams.push(placed(new THREE.TorusGeometry(1.82,0.018,5,72), { y:2.26,z:-3.3 }));
+  for (let i=0; i<48; i++) {
+    const a = i*Math.PI/24;
+    trim.push(placed(new THREE.ConeGeometry(0.075,i%4 === 0 ? 0.69 : 0.28,5), {
+      x:-2.06*Math.sin(a),y:2.26+2.06*Math.cos(a),z:-3.3,rz:a }));
+  }
+  for (const sign of [-1,1]) {
+    const x = 3.78*sign;
+    const bx = 4.5*sign;
+    plinths.push(placed(new THREE.CylinderGeometry(0.19,0.34,0.74,8), {x:bx,y:0.37,z:-0.7}),
+      placed(new THREE.CylinderGeometry(0.55,0.2,0.34,10), {x:bx,y:0.87,z:-0.7}));
+    trim.push(placed(new THREE.CylinderGeometry(0.57,0.54,0.08,10), {x:bx,y:1.04,z:-0.7}));
+    seams.push(placed(new THREE.CylinderGeometry(0.46,0.45,0.03,10), {x:bx,y:1.09,z:-0.7}));
+    plinths.push(placed(new THREE.CylinderGeometry(0.39,0.58,4.6,8), { x,y:2.3,z:-2.65 }));
+    standards.push(placed(new THREE.PlaneGeometry(1.16,2.7), { x,y:3.12,z:-2.02 }));
+    for (const y of [0.35,1.33,4.5]) trim.push(placed(new THREE.CylinderGeometry(0.61,0.64,0.12,8), { x,y,z:-2.65 }));
+  }
+  for (const [parts,mat] of [[masonry,stone],[gilding,gold],[fire,hot],[flags,cloth]]) stands.add(new THREE.Mesh(keep(merge(parts)),mat));
+  for (const [parts,mat] of [[plinths,stone],[trim,gold],[seams,hot],[standards,cloth]]) stage.add(new THREE.Mesh(keep(merge(parts)),mat));
   for (let k = 0; k < 3; k++) {
     const t = keep(canvasTex(128, 128, (x) => {
       x.fillStyle = 'rgba(0,0,0,0)'; x.fillRect(0, 0, 128, 128);
       x.font = 'bold 100px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
       x.shadowColor = '#ff5a10'; x.shadowBlur = 18; x.fillStyle = ['#ffd24a', '#e8e8f0', '#e09a5a'][k]; x.fillText(String(k + 1), 64, 70);
     }));
-    const n = new THREE.Mesh(keep(new THREE.PlaneGeometry(0.8, 0.8)), keep(new THREE.MeshBasicMaterial({ map: t, transparent: true })));
-    n.position.set(PODIUM.x + STEP_X[k], STEP_H[k] / 2, PODIUM.z + 1.62);
-    group.add(n);
+    const n = new THREE.Mesh(keep(new THREE.PlaneGeometry(0.62, 0.62)), keep(new THREE.MeshBasicMaterial({ map: t, transparent: true })));
+    n.position.set(STEP_X[k], STEP_H[k] * 0.49, 1.67);
+    stage.add(n);
   }
   const podFlames = [];
   for (const s of [-1, 1]) for (let k = 0; k < 2; k++) {
     const f = new THREE.Sprite(flameMat);
-    f.position.set(PODIUM.x + s * (4.2 + k * 0.4), 1.4, PODIUM.z - 1 + k * 0.6); f.userData.ph = R() * 10; f.userData.base = 3.2;
+    f.position.set(PODIUM.x + s * (4.41 + k * 0.18), 1.4, PODIUM.z - 0.76 + k * 0.12); f.userData.ph = R() * 10; f.userData.base = 2.45;
     group.add(f); podFlames.push(f);
   }
 
   // ── światło: księżyc, łuna lawy od strony trybun, ogólne
-  group.add(new THREE.HemisphereLight(0x9a7a70, 0x2a0804, 0.95));
-  const moonL = new THREE.DirectionalLight(0xe6dcff, 1.25); moonL.position.set(30, 50, 40); moonL.target.position.set(RACE.D / 2, 0, 0);
+  group.add(new THREE.HemisphereLight(0xb6abcd, 0x9c3920, 1.25));
+  const moonL = new THREE.DirectionalLight(0xfff1de, 1.85); moonL.position.set(30, 50, 40); moonL.target.position.set(RACE.D / 2, 0, 0);
   const lavaL = new THREE.DirectionalLight(0xff6a2a, 1.1); lavaL.position.set(RACE.D / 2, 3, -40); lavaL.target.position.set(RACE.D / 2, 0, 0);
   group.add(moonL, moonL.target, lavaL, lavaL.target);
 
+  const reflected = low ? null : new THREE.PointLight(0xff5115, 65, 16, 1.7);
+  if (reflected) group.add(reflected);
   let lastT = 0;
   return {
     group,
     /** t – czas sceny (s), gate – 0 zamknięte … 1 otwarte, hype – emocje tłumu 0…1, podium – płomienie podium. */
-    update(t, { gate = 0, hype = 0, podium = false } = {}) {
+    update(t, { gate = 0, hype = 0, podium = false, focus = 0 } = {}) {
       const dt = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
+      stage.visible = !!podium;
+      stands.visible = !podium;
+      const pulse = 0.12*Math.sin(5.1*t) + 0.07*Math.sin(12.7*t);
+      lavaL.intensity = 1.75 + pulse;
+      if (reflected) {
+        reflected.position.set(podium ? PODIUM.x : focus, 0.72, podium ? -3.4 : -7.7);
+        reflected.intensity = (podium ? 24 : 76)*(1+pulse);
+      }
       lavaTex.offset.x = (t * 0.012) % 1; lavaTex.offset.y = Math.sin(t * 0.3) * 0.03;
       crowdU.uTime.value = t; crowdU.uHype.value += (hype - crowdU.uHype.value) * Math.min(1, dt * 3);
       const a = (Math.PI / 2) * 0.92 * gate;
       for (const d of doors) d.rotation.y = (d.userData.s > 0 ? Math.PI : 0) + d.userData.s * a;
       for (const f of flames) { const k = f.userData.base * (0.85 + 0.15 * Math.sin(t * 9 + f.userData.ph) + 0.08 * Math.sin(t * 23 + f.userData.ph)); f.scale.set(k * 0.55, k, 1); }
-      for (const f of podFlames) { const k = podium ? f.userData.base * (0.8 + 0.2 * Math.sin(t * 11 + f.userData.ph)) : 0.001; f.scale.set(k * 0.5, k, 1); f.position.y = 0.2 + k * 0.45; }
+      for (const f of podFlames) { const k = podium ? f.userData.base * (0.8 + 0.2 * Math.sin(t * 11 + f.userData.ph)) : 0.001; f.scale.set(k * 0.43, k, 1); f.position.y = 1.06 + k * 0.43; }
       lineMat.color.setHSL(0.08, 1, 0.68 + 0.08 * Math.sin(t * 4));
     },
     /** Regulator jakości: część widzów na trybunach (k = 1 – wszyscy). */

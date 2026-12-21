@@ -17,7 +17,7 @@ const SHOTS = {
   // bramki: nisko z przodu, konie wybiegają w stronę kamery
   gate: (c) => [8.5 + Math.max(0, c.lead) * 0.35, 2.0, 7.6, GX + Math.max(0, c.lead) * 0.6, 1.25, -0.4],
   // z boku: jazda równo ze stawką
-  side: (c) => [c.mid + 2.5, 5.4, 13.0, c.mid + 2, 0.5, -1.2],
+  side: (c) => [c.mid + 1.0, 5.4, 13.0, c.mid - 0.65, 0.5, -1.2],
   // czołówka: z przodu pod kątem, nisko
   lead: (c) => [c.lead + 8.0, 1.9, 6.9, c.lead - 1.5, 1.2, 0.2],
   // meta: kamera przy linii mety, zwolnione tempo
@@ -25,7 +25,7 @@ const SHOTS = {
   // po mecie: szeroko na wybieg
   wide: (c) => [RACE.D - 6, 6.5, 18.5, Math.min(c.mid, RACE.D + 14) + 2, 0.6, -1],
   // podium: wolny obrót wokół zwycięzców
-  pod: (c) => { const a = -0.42 + 0.84 * Math.min(1, Math.max(0, (c.s * 1000 - PODIUM_START) / (TIMING.CYCLE - PODIUM_START))); return [PODIUM.x + 7.6 * Math.sin(a), 2.5, PODIUM.z + 7.6 * Math.cos(a), PODIUM.x, 1.9, PODIUM.z]; },
+  pod: (c) => { const a = -0.24 + 0.48 * Math.min(1, Math.max(0, (c.s * 1000 - PODIUM_START) / (TIMING.CYCLE - PODIUM_START))); return [PODIUM.x + 8.55 * Math.sin(a), 2.95, PODIUM.z + 8.55 * Math.cos(a), PODIUM.x, 1.77, PODIUM.z]; },
 };
 const KEYS = Object.keys(SHOTS);
 

@@ -8,7 +8,7 @@
    API: createRaceScene(canvas, { low }) → { setRound({ roundId, anim, order }), frame(roundMs, dt), info(roundMs),
         resize(w, h), dispose(), quality } */
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { createHorse } from './horse.js';
+import { createHorse, boneTexture } from './horse.js';
 import { createTrack, PODIUM, STEP_H, STEP_X } from './track.js';
 import { createFx } from './fx.js';
 import { createDirector, TIMING, RACE_START, PODIUM_START } from './camera.js';
@@ -26,14 +26,16 @@ export function createRaceScene(canvas, { low = false } = {}) {
   renderer.toneMappingExposure = 1.28;
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0x1c0707, 40, 170);
+  const target = new THREE.Vector3();
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 900);
   scene.add(camera);
 
-  const track = createTrack({ low });
+  const patina = boneTexture();
+  const track = createTrack({ low, patina });
   const fx = createFx({ low });
   scene.add(track.group, fx.group);
   const horses = IDS.map((h) => {
-    const o = createHorse({ variant: h, number: h });
+    const o = createHorse({ variant: h, number: h, low, patina });
     o.phOff = (h * 0.373) % 1;                       // konie nie galopują w tym samym takcie
     scene.add(o.root);
     return o;
@@ -94,8 +96,9 @@ export function createRaceScene(canvas, { low = false } = {}) {
         H.root.visible = k < 3;
         if (k < 3) {
           H.root.position.set(PODIUM.x + STEP_X[k], STEP_H[k], PODIUM.z - 0.3);
-          H.root.rotation.y = -Math.PI / 2;            // przodem do kamery
-          H.update(H.phOff, { stand: 1, t: sceneT + h });
+          H.root.rotation.y = -Math.PI / 2 + [0.26, 0.48, -0.48][k];            // przodem do kamery
+          const podiumTime = (roundMs - PODIUM_START) / 1000;
+          H.update(H.phOff, { stand: 1, t: podiumTime + h, place: k + 1, podiumTime });
         }
         return;
       }
@@ -115,12 +118,23 @@ export function createRaceScene(canvas, { low = false } = {}) {
     let hype = 0.12;
     if (st) hype = 0.35 + 0.65 * smooth((raceMs - (race.finishMs - 3500)) / 3000);
     if (podium) hype = 0.9;
-    track.update(sceneT, { gate, hype, podium });
+    track.update(sceneT, { gate, hype, podium, focus: mid });
     fx.update(dt * rate, sceneT);
 
     const c = director.frame(roundMs / 1000, { lead, mid });
     camera.position.set(c.p[0], c.p[1], c.p[2]);
-    camera.lookAt(c.t[0], c.t[1], c.t[2]);
+    // Krótki impuls przy otwarciu boksów i narastający rytm przed finiszem.
+    const sec = raceMs / 1000;
+    const shake = st && !podium && !low ? smooth(sec / 0.25) *
+      (0.022 * Math.exp(-sec*1.5) + 0.013 * hype * smooth(rate)) : 0;
+    target.set(c.t[0], c.t[1] + shake * (Math.sin(sec*31) + 0.42*Math.cos(sec*47)), c.t[2]);
+    // W pionie odsuń kamerę wzdłuż osi widzenia. Zachowaj zbliżenie na metę.
+    const minAspect = podium ? 0.96 : 0.77;
+    if (camera.aspect < minAspect) {
+      const distance = minAspect / Math.max(0.25, camera.aspect);
+      camera.position.sub(target).multiplyScalar(distance).add(target);
+    }
+    camera.lookAt(target);
     // ekran wąski (telefon): szerszy kąt w pionie, żeby stawka mieściła się w poziomie
     const fov = c.fov * Math.min(1.6, Math.max(1, 1.6 / camera.aspect));
     if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -156,7 +170,7 @@ export function createRaceScene(canvas, { low = false } = {}) {
   function dispose() {
     director.dispose();
     horses.forEach((H) => H.dispose());
-    track.dispose(); fx.dispose();
+    track.dispose(); fx.dispose(); patina.dispose();
     fadeQ.geometry.dispose(); fadeMat.dispose();
     renderer.dispose();
     renderer.forceContextLoss?.();

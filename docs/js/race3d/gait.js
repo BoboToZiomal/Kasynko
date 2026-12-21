@@ -63,8 +63,13 @@ export const strideOf = (gait = GAITS.gallop, L = 0.82) => L / gait.duty;
     szyja (+ = głowa w górę). amp – siła ruchu (0 = stój, 1 = pełny galop). */
 export function body(ph, amp = 1, G = GAITS.gallop) {
   const c = (o) => Math.cos(TAU * (ph - o));
+  // Amortyzacja po dotknięciu ziemi, przed rozwiązaniem IK obu par nóg.
+  const compression = G.legs.reduce((sum, leg) => {
+    const phase = legPhase(leg, ph, G.duty);
+    return phase.stance ? sum + Math.sin(Math.PI * phase.u) ** 2 : sum;
+  }, 0);
   return {
-    y: DIM.pivotY + G.bob * amp * c(0.84),       // najwyżej w fazie lotu
+    y: DIM.pivotY + amp * (G.bob * c(0.84) - 0.017 * compression),       // najwyżej w fazie lotu
     pitch: G.pitch * amp * c(0.12),              // przód w górę, gdy lądują tylne nogi
     roll: G.roll * amp * Math.sin(TAU * ph),     // przechył na bok (tylko Trzynoga)
     flex: 0.065 * amp * c(0.96),                  // grzbiet zaokrąglony przy zbieraniu nóg pod siebie

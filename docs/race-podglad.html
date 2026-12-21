@@ -11,7 +11,7 @@
     canvas { display: block; width: 100%; height: 100%; }
     .ui { position: fixed; left: 12px; bottom: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
       background: rgba(20, 10, 12, .78); border: 1px solid rgba(255, 140, 60, .25); border-radius: 12px; padding: 10px 12px; }
-    .ui button { background: #2a1418; color: #f3e5d6; border: 1px solid rgba(255, 150, 80, .35); border-radius: 8px; padding: 6px 10px; font: inherit; cursor: pointer; }
+    .ui button, .ui select { background: #2a1418; color: #f3e5d6; border: 1px solid rgba(255, 150, 80, .35); border-radius: 8px; padding: 6px 10px; font: inherit; cursor: pointer; }
     .ui button.on { background: #8a2a14; }
     .ui label { display: flex; gap: 6px; align-items: center; }
     .ui input[type=range] { width: 160px; }
@@ -23,6 +23,8 @@
   <canvas id="cv"></canvas>
   <div class="ui" id="ui">
     <span class="t">Kościogrzmot – podgląd galopu</span>
+    <select id="rider" aria-label="Koń i jeździec"></select>
+    <button data-cam="jockey">Jeździec</button>
     <button data-cam="side" class="on">Z boku</button>
     <button data-cam="front">Z przodu</button>
     <button data-cam="rear">Z tyłu</button>
@@ -32,6 +34,6 @@
     <label>Faza <input type="range" id="phase" min="0" max="1" step="0.005" value="0"></label>
     <span class="src">Model: własny, proceduralny (kości z prostych brył three.js) – bez zewnętrznych modeli i licencji.</span>
   </div>
-  <script type="module" src="js/race3d/preview.js?v=120"></script>
+  <script type="module" src="js/race3d/preview.js?v=134"></script>
 </body>
 </html>

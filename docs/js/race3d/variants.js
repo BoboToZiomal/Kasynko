@@ -7,7 +7,7 @@ export const VARIANTS = {
   },
   2: {
     name: 'Popielec', silk: '#ff7a1a',
-    look: { bone: 0x3b322d, emissive: 0x1c0a03, rough: 0.95, eyes: 0xff8a1a, cap: 0xff6a00, hair: { mode: 'fire', color: 0xff7a50 }, embers: true, jockey: 'imp' },
+    look: { bone: 0x63544e, emissive: 0x301005, rough: 0.95, eyes: 0xff8a1a, cap: 0xff6a00, hair: { mode: 'fire', color: 0xff7a50 }, embers: true, jockey: 'imp' },
   },
   3: {
     name: 'Łańcuchowy', silk: '#9a4a22',

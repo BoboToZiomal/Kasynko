@@ -103,32 +103,62 @@ function skullGeo() {
     placed(new THREE.SphereGeometry(0.03, 8, 6), { x: -0.02, y: 0.01, sx: 1.4, sz: 2.2 }),                      // guzowatość potyliczna
   ];
   for (const s of [1, -1]) {
-    const rim = new THREE.TorusGeometry(0.046, 0.013, 6, 18);                                                  // obwódka oczodołu
-    bone.push(placed(rim, { x: 0.165, y: 0.015, z: 0.088 * s, ry: 0.35 * s }));
-    bone.push(boneBetween(V(0.10, -0.05, 0.09 * s), V(0.34, -0.075, 0.072 * s), 0.017, 0.014, 1.3));         // grzebień twarzowy
-    // żuchwa: szeroka zaokrąglona gałąź pod okiem + trzon do siekaczy
-    bone.push(placed(new THREE.CylinderGeometry(0.09, 0.09, 0.022, 22), { rx: Math.PI / 2, x: 0.12, y: -0.135, z: 0.068 * s, sx: 0.9, sz: 1.2 }));
-    bone.push(plateBetween(V(0.15, -0.20, 0.062 * s), V(0.60, -0.10, 0.028 * s), 0.08, 0.04, 0.022));
+    // Łuk jarzmowy, skroń i gałąź żuchwy z owalnym przekrojem.
+    bone.push(placed(new THREE.TorusGeometry(0.048, 0.012, 7, 18), { x: 0.165, y: 0.012, z: 0.088*s, sx: 1.18, sy: 0.91, rz: 0.22, ry: 0.28*s }),
+      boneBetween(V(0.065, -0.035, 0.079*s), V(0.205, -0.05, 0.093*s), 0.02, 0.014),
+      boneBetween(V(0.18, -0.056, 0.084*s), V(0.39, -0.075, 0.052*s), 0.017, 0.009),
+      placed(new THREE.SphereGeometry(1, 14, 9), { x: 0.124, y: -0.127, z: 0.064*s, sx: 0.069, sy: 0.107, sz: 0.027, rz: 0.42 }),
+      boneBetween(V(0.11, -0.21, 0.062*s), V(0.6, -0.127, 0.028*s), 0.031, 0.018, 1.08),
+      boneBetween(V(0.09, -0.19, 0.065*s), V(0.06, -0.04, 0.062*s), 0.021, 0.014),
+      boneBetween(V(0.21, -0.104, 0.052*s), V(0.42, -0.088, 0.038*s), 0.027, 0.013));
+    for (let i = 0; i < 6; i++) {
+      const x = 0.231 + i * 0.029;
+      bone.push(placed(new THREE.CylinderGeometry(0.016, 0.011, 0.052 - i*0.002, 7),
+        { x, y: -0.14 + i*0.004, z: (0.05 - i*0.002)*s, rz: 0.13 + 0.08*Math.sin(i) }));
+    }
   }
-  bone.push(placed(new THREE.SphereGeometry(0.032, 10, 8), { x: 0.60, y: -0.10, sx: 1.2, sz: 1.3 }));          // bródka
-  for (let i = 0; i < 6; i++) {                                                                                 // zęby trzonowe (góra/dół)
-    bone.push(placed(new THREE.BoxGeometry(0.026, 0.05, 0.1), { x: 0.25 + i * 0.03, y: -0.125 + i * 0.007 }));
-  }
-  for (let i = 0; i < 3; i++) bone.push(placed(new THREE.BoxGeometry(0.03, 0.05, 0.016), { x: 0.625, y: -0.075, z: (i - 1) * 0.02, rz: -0.25 }));   // siekacze
+  bone.push(placed(new THREE.SphereGeometry(0.032, 10, 8), { x: 0.592, y: -0.126, sx: 1.17, sy: 0.7, sz: 1.4 }));
+  for (let i = -2; i <= 2; i++) bone.push(placed(new THREE.CylinderGeometry(0.011, 0.008, 0.051, 7),
+    { x: 0.61 - 0.005*i*i, y: -0.09, z: i*0.017, rz: -0.17 }));
   const dark = [], eyes = [];
   for (const s of [1, -1]) {
-    dark.push(placed(new THREE.SphereGeometry(0.04, 12, 10), { x: 0.165, y: 0.015, z: 0.08 * s }));         // oczodoły
-    eyes.push(placed(new THREE.SphereGeometry(0.019, 8, 6), { x: 0.17, y: 0.015, z: 0.1 * s }));              // żar w oczach
-    dark.push(placed(new THREE.SphereGeometry(0.026, 8, 6), { x: 0.555, y: -0.005, z: 0.03 * s, sx: 1.8 }));  // otwór nosowy
+    dark.push(placed(new THREE.SphereGeometry(0.04, 12, 10), { x: 0.165, y: 0.012, z: 0.082*s, sx: 1.24, sy: 0.93, sz: 0.55, rz: 0.22, ry: 0.28*s }),
+      placed(new THREE.SphereGeometry(0.021, 10, 7), { x: 0.535, y: -0.031, z: 0.036*s, sx: 2.45, sy: 0.78, sz: 0.52, rz: 0.18 }));
+    eyes.push(placed(new THREE.SphereGeometry(0.015, 10, 7), { x: 0.174, y: 0.012, z: 0.104*s, sx: 0.7, sy: 1.22 }));
   }
   return { bone: merge(bone), dark: merge(dark), eyes: merge(eyes) };
+}
+
+// Wspólna mapa barwy i mikrorzeźby. Stałe ziarno zachowuje wygląd w podglądzie.
+export function boneTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  let seed = 113;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const wash = ctx.createLinearGradient(0, 0, 0, 256);
+  for (const [u, color] of [[0,'#b69b80'], [0.18,'#fff9ee'], [0.68,'#fffdf9'], [1,'#b69b80']]) wash.addColorStop(u, color);
+  ctx.fillStyle = wash; ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2300; i++) {
+    ctx.fillStyle = i < 110 ? 'rgba(107,55,26,.055)' : 'rgba(67,36,19,.19)';
+    ctx.beginPath(); ctx.ellipse(rnd()*256, rnd()*256, i < 110 ? rnd()*13 : rnd()*1.25, i < 110 ? rnd()*19 : rnd()*2, rnd(), 0, 7); ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(60,30,14,.48)';
+  for (let i = 0; i < 12; i++) {
+    let x = rnd()*256, y = rnd()*256;
+    ctx.beginPath(); ctx.moveTo(x,y);
+    for (let j = 0; j < 8; j++) ctx.lineTo(x += rnd()*10-4, y += rnd()*6);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 /** Tekstura płomieni/włosia: języki od podstawy (v=0) do końców (v=1), powtarzalna w poziomie. */
 function hairTexture(fire) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 128;
   const x = c.getContext('2d');
-  x.globalCompositeOperation = 'lighter';
+  x.globalCompositeOperation = 'source-over';
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let k = 0; k < 26; k++) {
     const cx = (k + 0.5) * 256 / 26 + (rnd() - 0.5) * 6, w = 9 + rnd() * 9, h = 70 + rnd() * 56, bend = (rnd() - 0.5) * 22;
@@ -161,86 +191,199 @@ function hairStrip(n, rep) {
   return g;
 }
 
-/** Dżokej w przysiadzie (układ siodła: x do przodu, y w górę). Ręce osobno – pracują z głową konia.
-    type: skeleton | imp (diabełek z rogami i ogonem) | hood (zakapturzony) | plague (maska z dziobem) | ice (sople) | crutch (z kulą).
-    Zwraca: bone (ciało), vest (barwy stajni), dark, eyes (świecące), extra (drugi materiał: rogi, kaptur, kapelusz, sople, kula), beak. */
-function jockeyGeo(type = 'skeleton') {
-  const b = [];
-  const hip = V(-0.04, 0.12), sh = V(0.30, 0.27);
-  b.push(boneBetween(hip, sh, 0.03, 0.03, 1.1));                                         // kręgosłup
-  for (let i = 0; i < 4; i++) {                                                          // małe żebra
-    const t = 0.35 + i * 0.15, p = hip.clone().lerp(sh, t);
-    const g = new THREE.TorusGeometry(0.075 - i * 0.006, 0.008, 4, 14, Math.PI * 1.6);
-    g.rotateZ(-Math.PI / 2 + 0.2 * Math.PI); g.rotateY(Math.PI / 2); g.rotateZ(-0.55);
-    g.translate(p.x, p.y - 0.06, 0);
-    b.push(g);
-  }
-  b.push(placed(new THREE.BoxGeometry(0.1, 0.05, 0.2), { x: hip.x, y: hip.y }));          // miednica
-  for (const s of [1, -1]) {                                                             // nogi w krótkich strzemionach
-    const H = V(hip.x, hip.y, 0.09 * s), K = V(0.2, 0.02, 0.24 * s), A = V(0.04, -0.27, 0.25 * s), T = V(0.14, -0.29, 0.25 * s);
-    b.push(boneBetween(H, K, 0.025, 0.022, 1.3), boneBetween(K, A, 0.02, 0.016, 1.3), boneBetween(A, T, 0.016, 0.012, 1.2));
-  }
-  b.push(boneBetween(V(0.28, 0.27, 0.12), V(0.28, 0.27, -0.12), 0.016, 0.016, 1.2));      // obojczyki
-  b.push(boneBetween(sh, V(0.38, 0.33), 0.022, 0.02, 1.2));                              // kark
-  b.push(placed(new THREE.SphereGeometry(0.07, 12, 10), { x: 0.44, y: 0.37, sx: 1.15 })); // czaszka
-  b.push(placed(new THREE.BoxGeometry(0.06, 0.025, 0.065), { x: 0.47, y: 0.318, rz: -0.2 }));   // żuchwa
-  // kurtka w barwach stajni i czapka
-  const vest = [boneBetween(V(0.0, 0.14), V(0.29, 0.27), 0.085, 0.10, 1.0)];
-  for (const s of [1, -1]) vest.push(boneBetween(V(0.28, 0.27, 0.12 * s), V(0.32, 0.13, 0.15 * s), 0.035, 0.03, 1.0));   // rękawy
-  const capParts = () => [placed(new THREE.SphereGeometry(0.076, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), { x: 0.43, y: 0.39, sx: 1.2 }),
-    placed(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 12), { x: 0.52, y: 0.39, sx: 1.3, rz: -0.25 })];
-  const dark = [-1, 1].map((s) => placed(new THREE.SphereGeometry(0.019, 8, 6), { x: 0.50, y: 0.37, z: 0.035 * s }));
-  const eyes = [], extra = [], beak = [];
-  if (type === 'imp') {
-    for (const s of [1, -1]) {
-      extra.push(placed(new THREE.ConeGeometry(0.024, 0.12, 8), { x: 0.41, y: 0.46, z: 0.045 * s, rz: 0.55, rx: -0.35 * s }));   // rogi
-      b.push(placed(new THREE.ConeGeometry(0.02, 0.07, 6), { x: 0.41, y: 0.39, z: 0.08 * s, rx: (Math.PI / 2 + 0.3) * -s }));      // spiczaste uszy
+/** Przekroje prostopadłe do osi X, od tyłu do przodu. Każdy pierścień
+ * opisują środek i dwa promienie. Pozwala modelować fałdy i kształt twarzy. */
+function sections(rows, n = 16) {
+  const pos = [], uv = [], idx = [];
+  rows.forEach(([x,y,z,h,w], i) => {
+    for (let j = 0; j <= n; j++) {
+      const a = 2*Math.PI*j/n;
+      pos.push(x, y+h*Math.cos(a), z+w*Math.sin(a));
+      uv.push(j/n, i/(rows.length-1));
+      if (i && j) {
+        const k = pos.length/3-1, prev = k-n-1;
+        idx.push(prev-1,prev,k,prev-1,k,k-1);
+      }
     }
-    b.push(boneBetween(V(-0.08, 0.10), V(-0.28, 0.0), 0.014, 0.01, 1.0), boneBetween(V(-0.28, 0.0), V(-0.40, 0.09), 0.01, 0.008, 1.0));  // ogon
-    extra.push(placed(new THREE.ConeGeometry(0.03, 0.06, 4), { x: -0.42, y: 0.12, rz: 0.9 }));
-    eyes.push(...[-1, 1].map((s) => placed(new THREE.SphereGeometry(0.012, 6, 5), { x: 0.51, y: 0.375, z: 0.035 * s })));
-  } else if (type === 'hood') {
-    extra.push(placed(new THREE.SphereGeometry(0.1, 14, 10), { x: 0.43, y: 0.385, sx: 1.12, sy: 1.08, sz: 1.0 }));   // kaptur
-    extra.push(placed(new THREE.ConeGeometry(0.06, 0.14, 10), { x: 0.33, y: 0.43, rz: 1.9 }));                       // szpic kaptura
-    extra.push(boneBetween(V(0.26, 0.30), V(-0.12, 0.02), 0.11, 0.14, 1.0));                                         // płaszcz na plecach
-    dark.length = 0;
-    dark.push(placed(new THREE.SphereGeometry(0.07, 12, 10), { x: 0.495, y: 0.37, sx: 0.45, sy: 0.9, sz: 0.85 }));   // cień w kapturze
-    eyes.push(...[-1, 1].map((s) => placed(new THREE.SphereGeometry(0.012, 6, 5), { x: 0.522, y: 0.38, z: 0.026 * s })));
-  } else if (type === 'plague') {
-    extra.push(placed(new THREE.CylinderGeometry(0.13, 0.13, 0.012, 20), { x: 0.42, y: 0.435, rz: -0.12 }));       // rondo kapelusza
-    extra.push(placed(new THREE.CylinderGeometry(0.058, 0.068, 0.1, 16), { x: 0.42, y: 0.49, rz: -0.12 }));         // główka kapelusza
-    extra.push(boneBetween(V(0.26, 0.30), V(-0.12, 0.02), 0.1, 0.13, 1.0));                                         // czarna peleryna
-    beak.push(placed(new THREE.ConeGeometry(0.04, 0.2, 12), { x: 0.58, y: 0.32, rz: -Math.PI / 2 - 0.45 }));         // dziób maski
-    eyes.push(...[-1, 1].map((s) => placed(new THREE.SphereGeometry(0.02, 10, 8), { x: 0.505, y: 0.385, z: 0.036 * s, sx: 0.5 })));   // szkła
-  } else if (type === 'ice') {
-    for (let i = 0; i < 5; i++) {                                                                                     // sople na plecach
-      const p = hip.clone().lerp(sh, 0.15 + i * 0.18);
-      extra.push(placed(new THREE.ConeGeometry(0.02, 0.09 + (i % 2) * 0.05, 6), { x: p.x - 0.02, y: p.y + 0.1, rz: 0.55 }));
-    }
-    for (let i = 0; i < 6; i++) {                                                                                     // korona z sopli
-      const a = (i / 6) * Math.PI * 2;
-      extra.push(placed(new THREE.ConeGeometry(0.014, 0.08, 6), { x: 0.42 + Math.cos(a) * 0.05, y: 0.45, z: Math.sin(a) * 0.05, rz: Math.cos(a) * -0.4 + 0.3, rx: Math.sin(a) * 0.4 }));
-    }
-    for (const s of [1, -1]) extra.push(placed(new THREE.ConeGeometry(0.015, 0.08, 6), { x: 0.32, y: 0.32, z: 0.13 * s, rz: 0.4, rx: -0.5 * s }));
-  } else if (type === 'crutch') {
-    extra.push(boneBetween(V(-0.16, -0.02, -0.15), V(0.36, 0.52, -0.15), 0.012, 0.012, 1.1));                        // kula na plecach
-    extra.push(boneBetween(V(-0.14, -0.02, -0.12), V(0.36, 0.50, -0.12), 0.01, 0.01, 1.1));
-    extra.push(placed(new THREE.BoxGeometry(0.03, 0.03, 0.1), { x: 0.37, y: 0.53, z: -0.135, rz: 0.8 }));             // podpórka pod pachę
-    extra.push(placed(new THREE.BoxGeometry(0.02, 0.02, 0.06), { x: 0.14, y: 0.26, z: -0.135 }));                     // uchwyt
-    b.push(placed(new THREE.TorusGeometry(0.03, 0.01, 5, 10), { x: 0.06, y: -0.12, z: 0.245, ry: Math.PI / 2 }));     // bandaż na nodze
-  }
-  const hat = type === 'skeleton' || type === 'crutch' ? capParts() : [];
-  const out = { bone: merge(b), vest: merge([...vest, ...hat]), dark: dark.length ? merge(dark) : null };
-  out.eyes = eyes.length ? merge(eyes) : null;
-  out.extra = extra.length ? merge(extra) : null;
-  out.beak = beak.length ? merge(beak) : null;
-  return out;
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
 }
-/** Ręka dżokeja od barku (0,0): ramię, przedramię, dłoń z wodzami. */
-function armGeo(s) {
-  const S = V(0, 0, 0.12 * s), E = V(0.05, -0.17, 0.15 * s), W = V(0.26, -0.22, 0.09 * s);
-  return merge([boneBetween(S, E, 0.018, 0.016, 1.3), boneBetween(E, W, 0.015, 0.013, 1.3),
-    placed(new THREE.SphereGeometry(0.024, 8, 6), { x: W.x, y: W.y, z: W.z })]);
+
+const oval = (x,y,z,sx,sy,sz,rz=0) =>
+  placed(new THREE.SphereGeometry(1,12,8), {x,y,z,sx,sy,sz,rz});
+const band = (x,y,z,r,thickness,ry=0,rz=0) =>
+  placed(new THREE.TorusGeometry(r,thickness,6,18), {x,y,z,ry,rz});
+const cord = (points,r) => new THREE.TubeGeometry(
+  new THREE.CatmullRomCurve3(points.map(p => V(...p))), 10, r, 6, false);
+
+// Głowa ma własny układ współrzędnych. Początek w miejscu połączenia z karkiem.
+function riderHead(type) {
+  const bone = [], dark = [], trim = [], eyes = [], silk = [], accent = [];
+  const sides = [-1,1];
+  if (type === 'hood') {
+    // Kaptur z wysuniętym daszkiem i ciemnym wnętrzem.
+    accent.push(sections([
+      [-.205,.034,0,.001,.001],[-.148,.082,0,.042,.044],[-.091,.058,0,.09,.086],
+      [-.04,.018,0,.134,.119],[.025,.009,0,.138,.119],[.083,.022,0,.117,.103],
+      [.105,.037,0,.098,.092],[.084,.033,0,.089,.084]
+    ]));
+    dark.push(oval(.08,.02,0,.031,.103,.096));
+    trim.push(band(.104,.037,0,.094,.005,Math.PI/2));
+    for (const s of sides) eyes.push(oval(.108,.034,s*.042,.009,.011,.024,.15));
+  } else {
+    bone.push(sections([
+      [-.097,.02,0,.001,.001],[-.078,.024,0,.062,.064],[-.03,.026,0,.087,.09],
+      [.019,.024,0,.086,.092],[.056,.022,0,.073,.082],[.084,.025,0,.047,.061],
+      [.092,.025,0,.001,.001]
+    ]), oval(.055,-.055,0,.039,.023,.052));
+    dark.push(oval(.081,-.043,0,.019,.016,.051),
+      placed(new THREE.ConeGeometry(.013,.029,5), {x:.092,y:-.014}));
+    for (const s of sides) {
+      bone.push(oval(.064,-.017,.06*s,.031,.016,.023,.24),
+        boneBetween(V(.021,-.006,.068*s), V(.051,-.058,.044*s),.012,.011),
+        boneBetween(V(.047,.063,.077*s), V(.098,.039,.01*s),.014,.011,1.08));
+      dark.push(oval(.074,.019,.045*s,.032,.029,.036,.14));
+      eyes.push(oval(.101,.019,.051*s,.009,.013,.012));
+    }
+    for (let i=-3;i<=3;i++) {
+      bone.push(placed(new THREE.CylinderGeometry(.0068,.005,.021,7),
+        {x:.102-.0018*i*i,y:-.035,z:.013*i}));
+    }
+  }
+  if (type === 'skeleton') {
+    // Szyszak z grzebieniem, nakarczkiem i osłonami policzków.
+    silk.push(placed(new THREE.SphereGeometry(.108,20,10,0,Math.PI*2,0,1.62),
+      {x:-.005,y:.053,sx:1.13,sy:.84}));
+    trim.push(placed(new THREE.TorusGeometry(.11,.009,6,22),{x:-.005,y:.054,rx:Math.PI/2,sx:1.14}),
+      cord([[-.12,.061,0],[-.08,.126,0],[0,.145,0],[.082,.114,0],[.118,.052,0]],.01));
+    for (const s of sides) {
+      silk.push(oval(-.008,.003,.091*s,.041,.08,.019,.23));
+      trim.push(oval(.001,.027,.11*s,.019,.019,.006),
+        boneBetween(V(-.033,.042,.105*s),V(.018,-.066,.093*s),.006,.006));
+    }
+    silk.push(sections([[-.29,.055,0,.001,.001],[-.204,.136,0,.041,.015],
+      [-.122,.182,0,.052,.022],[-.048,.19,0,.055,.021],[.022,.162,0,.024,.016],[.045,.143,0,.001,.001]]));
+  } else if (type === 'imp') {
+    for (const s of sides) {
+      accent.push(sections([[-.173,.167,.151*s,.001,.001],[-.116,.114,.146*s,.019,.022],
+        [-.057,.087,.13*s,.031,.031],[.002,.08,.096*s,.04,.041],[.03,.071,.061*s,.022,.023]],10));
+      bone.push(sections([[-.14,.04,.161*s,.001,.001],[-.06,.006,.119*s,.029,.014],
+        [.012,.003,.071*s,.033,.015]],8));
+      trim.push(band(-.067,.091,.132*s,.031,.005,Math.PI/2),
+        band(-.087,.097,.14*s,.027,.004,Math.PI/2));
+      silk.push(placed(new THREE.ConeGeometry(.011,.045,7),{x:.096,y:-.038,z:.039*s,rz:Math.PI}));
+    }
+  } else if (type === 'plague') {
+    accent.push(oval(-.014,.091,0,.184,.014,.158,-.08),
+      placed(new THREE.CylinderGeometry(.093,.082,.107,16),{x:-.022,y:.145,rz:.11}));
+    silk.push(placed(new THREE.CylinderGeometry(.087,.085,.023,16),{x:-.018,y:.115,rz:.11}));
+    bone.push(sections([[.057,-.009,0,.055,.071],[.101,-.008,0,.047,.064],
+      [.162,-.03,0,.036,.038],[.215,-.066,0,.018,.019],[.237,-.113,0,.001,.001]]));
+    for (const s of sides) {
+      const ry = Math.PI/2-.59*s;
+      accent.push(cord([[.1,.032,.063*s],[.038,.033,.09*s],[-.046,.043,.082*s],[-.088,.043,.032*s]],.01));
+      trim.push(band(.099,.029,.055*s,.039,.008,ry));
+      eyes.push(placed(new THREE.SphereGeometry(.033,14,9),{x:.099,y:.029,z:.055*s,sz:.52,ry}));
+      for (let i=0;i<4;i++) dark.push(oval(.125+i*.019,-.017-i*.008,(.055-i*.008)*s,.005,.005,.004));
+    }
+  } else if (type === 'ice') {
+    silk.push(placed(new THREE.CylinderGeometry(.115,.101,.044,12),{y:.075}));
+    trim.push(placed(new THREE.TorusGeometry(.106,.007,6,18),{y:.059,rx:Math.PI/2}));
+    for (let i=0;i<10;i++) {
+      const a=i*Math.PI/5, x=Math.cos(a), z=Math.sin(a);
+      const h=i===0 ? .226 : i%2 ? .112 : .168;
+      accent.push(placed(new THREE.OctahedronGeometry(1),{x:x*.11,y:.087+h*.34,z:z*.11,
+        sx:.033,sy:h*.61,sz:.034,rz:-x*.28,rx:z*.28}));
+    }
+    eyes.push(oval(.118,.079,0,.01,.025,.014));
+  } else if (type === 'crutch') {
+    // Skórzany kask lotnika, gogle i nauszniki.
+    silk.push(placed(new THREE.SphereGeometry(.107,18,10,0,Math.PI*2,0,1.72),{y:.046,sy:.84}));
+    dark.push(placed(new THREE.CylinderGeometry(.109,.11,.022,18),{y:.047}));
+    for (const s of sides) {
+      silk.push(oval(-.014,.008,.094*s,.052,.069,.018));
+      trim.push(band(-.012,.013,.112*s,.033,.007),band(.1,.022,.054*s,.036,.008,Math.PI/2-.43*s));
+      dark.push(oval(.104,.022,.054*s,.021,.033,.036));
+      eyes.push(oval(.121,.026,.056*s,.006,.009,.015));
+    }
+    trim.push(oval(.121,.026,0,.008,.006,.022));
+  }
+  return {bone,dark,trim,eyes,silk,accent};
+}
+
+function riderBody(type) {
+  const legs = [], leather = [], trim = [], silk = [], accent = [];
+  const hip = V(-.04,.12), shoulder = V(.28,.27);
+  const torso = sections([[-.082,.104,0,.014,.07],[-.046,.125,0,.069,.095],
+    [.04,.158,0,.074,.086],[.115,.187,0,.083,.093],[.212,.23,0,.105,.126],
+    [.271,.26,0,.101,.132],[.316,.28,0,.07,.092],[.34,.3,0,.022,.031]]);
+  silk.push(torso);
+  leather.push(oval(-.034,.112,0,.081,.069,.128));
+  const collar = placed(new THREE.TorusGeometry(.086,.023,8,18),{x:.298,y:.288,ry:Math.PI/2,rz:.46});
+  silk.push(collar,oval(.324,.306,0,.079,.072,.088,.43));
+  trim.push(placed(new THREE.TorusGeometry(.079,.005,6,20),{x:.325,y:.301,ry:Math.PI/2,rz:.46}));
+  if (type === 'plague' || type === 'hood') {
+    accent.push(oval(.216,.308,0,.128,.055,.152,.39));
+  }
+  for (const s of [-1,1]) {
+    const knee = V(.194,.012,.231*s), ankle = V(.043,-.27,.25*s);
+    leather.push(boneBetween(V(hip.x,hip.y,.077*s),knee,.068,.042,1.03),
+      boneBetween(knee,ankle,.043,.036,1.12),oval(.098,-.278,.25*s,.086,.037,.04,-.11));
+    legs.push(oval(.201,.013,.254*s,.045,.043,.029),
+      boneBetween(V(.158,-.058,.239*s),V(.147,-.077,.24*s),.048,.046,1.02));
+    // Obramowania kurtki i warstwowe naramienniki.
+    trim.push(cord([[-.039,.151,.093*s],[.064,.157,.09*s],[.178,.213,.12*s],[.262,.273,.132*s]],.006),
+      cord([[.024,.207,.064*s],[.145,.27,.078*s],[.222,.308,.094*s]],.006));
+    for (let j=0;j<2;j++) {
+      const y=.256+j*.035, z=(.143-j*.009)*s;
+      silk.push(oval(.273,y,z,.082,.042,.061,.16));
+      trim.push(placed(new THREE.TorusGeometry(.063,.006,5,16),
+        {x:.273,y:y-.009,z,rx:Math.PI/2,rz:.16,sx:1.28,sy:.96}));
+    }
+    trim.push(oval(.273,.288,.195*s,.017,.017,.008));
+    if (type==='ice' || type==='imp') {
+      for (let j=0;j<3;j++) accent.push(placed(new THREE.ConeGeometry(.025,.102-.018*j,6),
+        {x:.209+j*.044,y:.341,z:.159*s,rz:.6,rx:.61*s}));
+    }
+    if (type==='hood') {
+      for (let i=0;i<11;i++) trim.push(band(.3-i*.034,.292-i*.013-.076*Math.sin(i*Math.PI/10),
+        s*(.111+.018*Math.sin(i*.32)),.017,.004,i%2*.94));
+    }
+  }
+  if (type==='crutch') {
+    for (const z of [-.122,-.166]) accent.push(boneBetween(V(-.22,.029,z),V(.255,.519,z),.014,.014));
+    accent.push(oval(.255,.519,-.144,.037,.025,.089,.8),oval(.096,.354,-.144,.016,.015,.037));
+  }
+  if (type==='imp') {
+    silk.push(cord([[-.04,.126,0],[-.213,.09,0],[-.332,.125,0],[-.397,.222,0]],.013));
+    accent.push(placed(new THREE.ConeGeometry(.039,.086,4),{x:-.407,y:.247,rz:.48}));
+  }
+  return {legs,leather,trim,silk,accent,neck:boneBetween(shoulder,V(.399,.366),.044,.039,1.09)};
+}
+
+// Fałdy tkaniny utrzymują się w miejscu mocowania, koniec faluje za jeźdźcem.
+function riderCloth(wide) {
+  const geo = new THREE.PlaneGeometry(1,1,20,8);
+  const pos = geo.attributes.position;
+  function wave(t, stand) {
+    for (let i=0;i<pos.count;i++) {
+      const u=(i%21)/20, v=Math.floor(i/21)/4-1;
+      const length = wide ? .72 : .584;
+      const edge = u**5 * (wide ? .038*Math.cos(v*9) : .055*(1-Math.abs(v)));
+      const ripple = Math.sin(t*8-u*7+v*.65)*u;
+      pos.setXYZ(i, .291-length*u+edge,
+        .351 + u*(.062-.248*stand)+.049*ripple-.027*v*v+.007*Math.cos(v*7),
+        v*(wide ? .09+.125*u : .045+.014*u) + u*.038*Math.cos(t*6-u*5));
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+  }
+  return {geo,wave};
 }
 
 /** Tekstura derki z numerem (barwy stajni). */
@@ -273,13 +416,14 @@ export function createHorse(opts = {}) {
   const look = { bone: 0xf2e6c9, emissive: 0x160904, rough: 0.72, metal: 0.02, hoof: 0x2a221d, dark: 0x0b0605, eyes: 0xff5a1e, cap: 0xc8102e,
     hair: { mode: 'fire', color: 0xffffff }, jockey: 'skeleton', gait: 'gallop', ...V0.look, ...(opts.look || {}) };
   const gait = GAITS[look.gait] || GAITS.gallop;
-  const boneMat = new THREE.MeshStandardMaterial({ color: look.bone, roughness: look.rough, metalness: look.metal, emissive: look.emissive });
+  const patina = opts.patina || boneTexture();
+  const boneMat = new THREE.MeshStandardMaterial({ map: patina, bumpMap: opts.low ? null : patina, bumpScale: 0.0016, color: look.bone, roughness: look.rough, metalness: look.metal, emissive: look.emissive });
   const hoofMat = new THREE.MeshStandardMaterial({ color: look.hoof, roughness: 0.5, metalness: 0.15 });
   const darkMat = new THREE.MeshBasicMaterial({ color: look.dark });
-  const eyeMat = new THREE.MeshBasicMaterial({ color: look.eyes });
-  const capMat = new THREE.MeshStandardMaterial({ color: look.cap, roughness: 0.45, metalness: 0.1 });
+  const eyeMat = new THREE.MeshBasicMaterial({ toneMapped: false, color: look.eyes });
+  const capMat = new THREE.MeshStandardMaterial({ color: look.cap, roughness: 0.83, emissive: look.cap, emissiveIntensity: 0.14 });
   const mats = [boneMat, hoofMat, darkMat, eyeMat, capMat];
-  const texs = [];
+  const texs = opts.patina ? [] : [patina];
   const geos = [];
   const mesh = (g, m) => { geos.push(g); const o = new THREE.Mesh(g, m); o.frustumCulled = false; return o; };
 
@@ -333,7 +477,7 @@ export function createHorse(opts = {}) {
   const hairTex = hairTexture(hm === 'fire');
   texs.push(hairTex);
   const hairMat = new THREE.MeshBasicMaterial({ map: hairTex, color: look.hair.color, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    blending: hm === 'hair' ? THREE.NormalBlending : THREE.AdditiveBlending, opacity: hm === 'hair' ? 0.95 : 1 });
+    blending: hm === 'hair' ? THREE.NormalBlending : THREE.AdditiveBlending, opacity: hm === 'hair' ? 0.95 : 0.73 });
   mats.push(hairMat);
   const NM = 16, NT = 12;
   const mane = [0, 1, 2].map(() => hairStrip(NM, 2.2)), tailH = [0, 1, 2].map(() => hairStrip(NT, 1.2));
@@ -347,35 +491,69 @@ export function createHorse(opts = {}) {
 
   // dżokej
   const jt = look.jockey;
-  const jg = jockeyGeo(jt);
-  const jockey = new THREE.Group();
-  const skinMat = jt === 'imp' ? new THREE.MeshStandardMaterial({ color: 0xb3261c, roughness: 0.55, emissive: 0x2a0402 }) : boneMat;
-  if (skinMat !== boneMat) mats.push(skinMat);
-  jockey.add(mesh(jg.bone, skinMat), mesh(jg.vest, capMat));
-  if (jg.dark) jockey.add(mesh(jg.dark, darkMat));
-  if (jg.eyes) jockey.add(mesh(jg.eyes, eyeMat));
-  if (jg.extra) {
-    const em = {
-      imp: () => new THREE.MeshStandardMaterial({ color: 0x1c0d08, roughness: 0.4 }),
-      hood: () => new THREE.MeshStandardMaterial({ color: 0x4a382c, roughness: 0.9, emissive: 0x0c0604 }),
-      plague: () => new THREE.MeshStandardMaterial({ color: 0x121012, roughness: 0.8 }),
-      ice: () => new THREE.MeshStandardMaterial({ color: 0xc6ecff, roughness: 0.15, metalness: 0.2, emissive: 0x1a4c7a, transparent: true, opacity: 0.88 }),
-      crutch: () => new THREE.MeshStandardMaterial({ color: 0x7a4a24, roughness: 0.7 }),
-    }[jt]?.() || boneMat;
-    if (em !== boneMat) mats.push(em);
-    jockey.add(mesh(jg.extra, em));
-  }
-  if (jg.beak) {
-    const bm = new THREE.MeshStandardMaterial({ color: 0xd8c49a, roughness: 0.6 });
-    mats.push(bm);
-    jockey.add(mesh(jg.beak, bm));
-  }
-  const arms = new THREE.Group();
-  arms.position.set(0.28, 0.27, 0);
-  arms.add(mesh(armGeo(1), skinMat), mesh(armGeo(-1), skinMat));
-  jockey.add(arms);
-  jockey.scale.setScalar(1.3);
-  root.add(jockey);
+  const saddle = new THREE.Group(), jockey = new THREE.Group(), head = new THREE.Group();
+  saddle.add(jockey);
+  jockey.add(head);
+  head.position.set(.416,.374,0);
+  const frost = jt === 'ice';
+  const brass = new THREE.MeshStandardMaterial({ color: frost ? 0xcdedff : 0xffc864, roughness: 0.35,
+    metalness: 0.44, emissive: frost ? 0x18477b : 0x482308 });
+  const accent = new THREE.MeshStandardMaterial({
+    color: {imp:0x391415,hood:0x382230,plague:0x201e27,ice:0xabeaff,crutch:0xa96a3d}[jt] || 0x442026,
+    roughness: frost ? .18 : .61, emissive: frost ? 0x3086cc : 0x0d0404, flatShading: frost });
+  const face = jt === 'imp' ? new THREE.MeshStandardMaterial({color:0xc52c18,emissive:0x380604}) : boneMat;
+  if (face !== boneMat) mats.push(face);
+  mats.push(brass,accent);
+  const bodyParts = riderBody(jt), headParts = riderHead(jt);
+  const materials = {bone:face, dark:darkMat, eyes:eyeMat, silk:capMat, trim:brass, accent};
+  const attach = (parent, parts, material) => {
+    if (parts.length) parent.add(mesh(merge(parts),material));
+  };
+  for (const [part, pieces] of Object.entries(headParts)) attach(head,pieces,materials[part]);
+  attach(saddle,bodyParts.legs,brass);
+  attach(saddle,bodyParts.leather,hoofMat);
+  for (const key of ['silk','trim','accent']) attach(jockey,bodyParts[key],materials[key]);
+  jockey.add(mesh(bodyParts.neck,hoofMat));
+  const cape = jt === 'hood' || jt === 'plague';
+  const cloth = riderCloth(cape);
+  const clothMat = (cape ? accent : capMat).clone();
+  // Lamówka po obu stronach szarfy, bez drugiej siatki.
+  const fabric = document.createElement('canvas');
+  fabric.width = fabric.height = 128;
+  const ctx = fabric.getContext('2d');
+  ctx.fillStyle = '#' + clothMat.color.getHexString();
+  ctx.fillRect(0,0,128,128);
+  ctx.strokeStyle = frost ? '#d2f3ff' : '#ffc76a';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(-6,7,128,114);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-6,13,122,102);
+  const weave = new THREE.CanvasTexture(fabric);
+  weave.colorSpace = THREE.SRGBColorSpace;
+  texs.push(weave);
+  clothMat.map = weave;
+  clothMat.color.set(0xffffff);
+  clothMat.side = THREE.DoubleSide;
+  clothMat.roughness = .89;
+  mats.push(clothMat);
+  jockey.add(mesh(cloth.geo,clothMat));
+  // Każda ręka ma własny punkt obrotu przy barku.
+  const arms = [1,-1].map(s => {
+    const arm = new THREE.Group();
+    arm.position.set(0.28, 0.27, 0.12*s);
+    const elbow = V(.05,-.17,.03*s), wrist = V(.26,-.22,-.03*s);
+    attach(arm, [boneBetween(V(0,0),elbow,.053,.036,1.12),
+      oval(.05,-.17,.03*s,.039,.037,.04)], capMat);
+    attach(arm, [boneBetween(elbow,wrist,.034,.026,1.16),
+      oval(.256,-.218,-.03*s,.038,.033,.031),
+      oval(.245,-.204,-.052*s,.026,.015,.013,.46)], hoofMat);
+    attach(arm, [boneBetween(V(.081,-.177,.021*s),V(.099,-.182,.016*s),.039,.037,1.03),
+      boneBetween(V(.205,-.207,-.014*s),V(.216,-.21,-.017*s),.031,.031,1.04)], brass);
+    jockey.add(arm);
+    return arm;
+  });
+  saddle.scale.setScalar(1.3);
+  root.add(saddle);
   // wodze: od dłoni dżokeja do pyska
   const reinGeo = new THREE.BufferGeometry();
   reinGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
@@ -393,7 +571,7 @@ export function createHorse(opts = {}) {
     mats.push(cm);
     for (const s of [1, -1]) {
       const m = mesh(new THREE.PlaneGeometry(0.36, 0.27), cm);
-      m.position.set(0.0, -0.08, 0.27 * s);
+      m.position.set(-0.085, -0.08, 0.27 * s);
       m.rotation.set(0, s > 0 ? 0 : Math.PI, -0.05);
       foreG.add(m);
     }
@@ -459,7 +637,7 @@ export function createHorse(opts = {}) {
   const shadowTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 32);
-    gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
     x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
     return new THREE.CanvasTexture(c);
   })();
@@ -469,6 +647,10 @@ export function createHorse(opts = {}) {
   const shadow = mesh(sg, shMat);
   shadow.position.y = 0.004; shadow.renderOrder = -1;
   root.add(shadow);
+  const feet = new THREE.InstancedMesh(sg, shMat, legs.length);
+  feet.frustumCulled = false;
+  feet.renderOrder = -1;
+  root.add(feet);
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), euler = new THREE.Euler();
   /** Kość wzdłuż +Y od punktu a do b (płaszczyzna xz = z nogi). */
@@ -502,6 +684,15 @@ export function createHorse(opts = {}) {
     const B = P.body, fa = halfAngle(true, B), ha = halfAngle(false, B);
     const T = o.t ?? ph * 0.45;
     if (stand > 0) B.neck += stand * (0.05 * Math.sin(T * 1.6 + idleOff) - 0.06);   // spokojne kiwanie głową w miejscu
+    // Ukłon i świętowanie zależą od czasu podium, również po przewinięciu.
+    const time = o.podiumTime ?? 0;
+    const rise = Math.min(1, time * 1.8);
+    const gesture = rise*rise*(3-2*rise);
+    const beat = Math.sin(time*(3.2 + 0.16*(opts.variant || 1)) + idleOff);
+    const win = o.place === 1;
+    const bow = o.place === 2 ? 0.14 : 0.28;
+    B.neck += gesture * (win ? 0.41 + 0.09*beat : -bow + 0.065*beat);
+    skull.rotation.y = gesture * (win ? 0.24 : 0.14) * Math.sin(time*1.6 + idleOff);
     bodyG.position.set(0, B.y, 0);
     bodyG.rotation.z = B.pitch;
     bodyG.rotation.x = B.roll;
@@ -509,11 +700,13 @@ export function createHorse(opts = {}) {
     hindG.rotation.z = B.flex;
 
     const contacts = [];
-    for (const L of legs) {
+    for (const [index,L] of legs.entries()) {
       const g = P.legs.find((x) => x.id === L.leg.id);
       const pts = [g.root, g.knee, g.mid, g.fet, g.hoof];
       for (let i = 0; i < 4; i++) aim(L.bones[i], pts[i], pts[i + 1], g.z);
       L.hoof.position.set(g.hoof.x, g.hoof.y, g.z);
+      const contact = Math.max(0, 1 - (g.hoof.y - DIM.hoofH) / 0.22);
+      feet.setMatrixAt(index, m4.makeScale(0.16*contact, 1, 0.32*contact).setPosition(g.hoof.x, 0.008, g.z));
       L.hoof.rotation.set(0, 0, g.hoofAng);
       if (L.leg.fore) scap[L.leg.z > 0 ? 0 : 1].rotation.z = g.scap;   // ten sam kąt, co w gait.js (układ przodu)
       // postawienie kopyta (początek podpory) – do iskier spod kopyt
@@ -521,6 +714,7 @@ export function createHorse(opts = {}) {
       if (st && !wasStance[g.id]) contacts.push({ x: g.hoof.x, z: g.z });
       wasStance[g.id] = st;
     }
+    feet.instanceMatrix.needsUpdate = true;
     if (embers) {
       embers.userData.p.forEach((em, i) => {
         const k = 0.55 + 0.5 * Math.abs(Math.sin(T * em.k + em.o));        // migotanie
@@ -595,7 +789,7 @@ export function createHorse(opts = {}) {
         const u = i / (NT - 1);
         const hang = Math.PI + ha + 0.45 + 0.5 * u + 0.12 * Math.sin(T * 7 - i * 0.6 + k * 1.9) * u;
         if (i > 0) { hx += Math.cos(hang) * 0.072; hy += Math.sin(hang) * 0.072; }
-        const w = 0.05 + 0.16 * u * (1 + 0.15 * Math.sin(T * 11 + i + k * 2.3));
+        const w = 0.05*(1-u) + 0.16 * Math.sin(Math.PI*u) * (1 + 0.15 * Math.sin(T * 11 + i + k * 2.3));
         let nx = -Math.sin(hang), ny = Math.cos(hang);                         // prostopadle do linii ogona
         if (ny < 0) { nx = -nx; ny = -ny; }                                     // zwrot w górę
         arr.set([hx + nx * w * 0.45, hy + ny * w * 0.45, zs * 0.4, hx - nx * w * 0.65, hy - ny * w * 0.65, zs * (1 + u * 1.6)], i * 6);
@@ -607,15 +801,30 @@ export function createHorse(opts = {}) {
 
     // dżokej: siedzi nad kłębem, nogi amortyzują – głowa spokojniejsza niż grzbiet konia
     const seat = R(true, 0.02, 0.16);
-    jockey.position.set(seat.x, DIM.pivotY + 0.20 + (seat.y - DIM.pivotY - 0.20) * 0.45, 0);
-    jockey.rotation.z = halfAngle(true, B) * 0.35 + B.pitch * 0.1;
-    arms.rotation.z = -0.15 - B.neck * 0.9 + (fa - jockey.rotation.z) * 0.5;         // ręce idą za głową konia
-    // wodze: dłonie → kąciki pyska
-    jockey.updateMatrixWorld(); skull.updateMatrixWorld(); root.updateMatrixWorld();
+    saddle.position.set(seat.x, DIM.pivotY + 0.20 + (seat.y - DIM.pivotY - 0.20) * 0.45, 0);
+    saddle.rotation.z = fa * 0.35 + B.pitch * 0.1;
+    const lean = 0.074 * (1 - stand) * Math.sin(2*Math.PI*(ph - 0.18))
+      + stand * 0.035 * Math.sin(T*2 + idleOff) + gesture * (win ? 0.69 + 0.06*beat : -bow*0.57);
+    // Obrót wokół bioder, buty pozostają w strzemionach.
+    jockey.rotation.z = lean;
+    jockey.position.set(-0.04 + 0.04*Math.cos(lean) + 0.12*Math.sin(lean),
+      0.12 + 0.04*Math.sin(lean) - 0.12*Math.cos(lean), 0);
+    // Stabilizacja wzroku w galopie, spojrzenie w stronę widowni na podium.
+    head.rotation.z = -lean*.87 - saddle.rotation.z*.65 + .037*Math.sin(T*3+idleOff);
+    head.rotation.y = .084*Math.sin(T*2.1+idleOff) + gesture*(win ? -.24 : .13*beat);
+    cloth.wave(T+idleOff,stand);
+    const salute = win ? gesture : 0;
+    for (const arm of arms) arm.rotation.z = -0.15 - B.neck * 0.9 + (fa - lean) * 0.5;
+    arms[0].rotation.x = salute * (0.73 + beat*0.14);
+    arms[0].rotation.z += salute * (2.76 + beat*0.16);
+    // Podczas podnoszenia pięści druga dłoń przejmuje obie wodze.
+    root.updateMatrixWorld();
     const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
     const arr = reinGeo.attributes.position.array;
     [1, -1].forEach((s, i) => {
-      const h = V(0.26, -0.22, 0.09 * s).applyMatrix4(arms.matrixWorld).applyMatrix4(inv);
+      const hand = (index, side) => V(0.26, -0.22, -0.03*side).applyMatrix4(arms[index].matrixWorld).applyMatrix4(inv);
+      const h = hand(i, s);
+      if (i === 0 && win) h.lerp(hand(1,-1), Math.min(1, salute*6));
       const m = V(0.50, -0.10, 0.05 * s).applyMatrix4(skull.matrixWorld).applyMatrix4(inv);
       arr.set([h.x, h.y, h.z, m.x, m.y, m.z], i * 6);
     });
@@ -629,6 +838,6 @@ export function createHorse(opts = {}) {
   return {
     root, update, mats, stride: strideOf(gait), gait: look.gait,
     get pose() { return lastPose; },
-    dispose() { geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); texs.forEach((t) => t.dispose()); shadowTex.dispose(); vert.dispose(); proc.dispose(); },
+    dispose() { geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); texs.forEach((t) => t.dispose()); shadowTex.dispose(); root.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); },
   };
 }
