@@ -1212,8 +1212,8 @@ function liveConnection(view, statePath, apply, options = {}) {
           <div class="sx-auto">
             <div class="label">Auto-sprzedaż <span class="dim">(puste = wyłączona)</span></div>
             <div class="sx-auto-row">
-              <div class="input-wrap"><span class="prefix pos" style="font-weight:800">▲</span><input class="input" id="sx-tp" type="number" inputmode="decimal" min="1" max="100000" step="1" placeholder="zysk" value="${esc(G.store.get('stock.tp', ''))}"><span class="suffix muted" style="font-weight:700">%</span></div>
-              <div class="input-wrap"><span class="prefix neg" style="font-weight:800">▼</span><input class="input" id="sx-sl" type="number" inputmode="decimal" min="1" max="99" step="1" placeholder="strata" value="${esc(G.store.get('stock.sl', ''))}"><span class="suffix muted" style="font-weight:700">%</span></div>
+              <div class="input-wrap"><span class="prefix pos" style="font-weight:800">▲</span><input class="input" id="sx-tp" aria-label="Auto-sprzedaż przy zysku w procentach" type="number" inputmode="decimal" min="1" max="100000" step="1" placeholder="zysk" value="${esc(G.store.get('stock.tp', ''))}"><span class="suffix muted" style="font-weight:700">%</span></div>
+              <div class="input-wrap"><span class="prefix neg" style="font-weight:800">▼</span><input class="input" id="sx-sl" aria-label="Auto-sprzedaż przy stracie w procentach" type="number" inputmode="decimal" min="1" max="99" step="1" placeholder="strata" value="${esc(G.store.get('stock.sl', ''))}"><span class="suffix muted" style="font-weight:700">%</span></div>
             </div>
             <button class="btn btn-ghost btn-sm btn-block" id="sx-auto-save" style="display:none">Zmień auto-sprzedaż</button>
           </div>
@@ -1600,8 +1600,8 @@ function liveConnection(view, statePath, apply, options = {}) {
           <div class="sx-auto">
             <div class="label">Auto-sprzedaż <span class="dim">(puste = wyłączona)</span></div>
             <div class="sx-auto-row">
-              <div class="input-wrap"><span class="prefix pos" style="font-weight:800">▲</span><input class="input" id="gx-tp" type="number" inputmode="decimal" min="1" step="1" placeholder="zysk"><span class="suffix muted" style="font-weight:700">%</span></div>
-              <div class="input-wrap"><span class="prefix neg" style="font-weight:800">▼</span><input class="input" id="gx-sl" type="number" inputmode="decimal" min="1" max="99" step="1" placeholder="strata"><span class="suffix muted" style="font-weight:700">%</span></div>
+              <div class="input-wrap"><span class="prefix pos" style="font-weight:800">▲</span><input class="input" id="gx-tp" aria-label="Auto-sprzedaż przy zysku w procentach" type="number" inputmode="decimal" min="1" step="1" placeholder="zysk"><span class="suffix muted" style="font-weight:700">%</span></div>
+              <div class="input-wrap"><span class="prefix neg" style="font-weight:800">▼</span><input class="input" id="gx-sl" aria-label="Auto-sprzedaż przy stracie w procentach" type="number" inputmode="decimal" min="1" max="99" step="1" placeholder="strata"><span class="suffix muted" style="font-weight:700">%</span></div>
             </div>
             <button class="btn btn-ghost btn-sm btn-block" id="gx-auto-save" style="display:none">Zmień auto-sprzedaż</button>
           </div>
@@ -1881,16 +1881,17 @@ function liveConnection(view, statePath, apply, options = {}) {
       const span = Math.max(hi * 0.004, hi - lo);
       hi += span * 0.18; lo -= span * 0.12;
       const head = $('.st-head', view);
-      const padL = w < 500 ? 44 : 58, padR = w < 500 ? 66 : 78, padB = 34;
+      ctx.font = '600 12px Rubik, Arial, sans-serif'; ctx.lineWidth = 1;
+      const ys = niceStep((hi - lo) / 4), yTxt = (v) => v.toFixed(ys < 0.1 ? 2 : ys < 1 ? 1 : 0).replace('.', ',');
+      // margines z lewej rośnie z długością etykiet („1067,75” przy indeksie WIG nie mieści się w 44 px)
+      const padL = Math.max(w < 500 ? 44 : 58, Math.ceil(ctx.measureText(yTxt(hi)).width) + 14), padR = w < 500 ? 66 : 78, padB = 34;
       const padT = Math.min(h * 0.45, Math.max(head ? head.offsetTop + head.offsetHeight + 14 : 140, FXS ? FXS.bottom() + 22 : 0));
       const X = (t) => padL + ((t - t0) / (range * 1000)) * (w - padL - padR);
       const Y = (v) => h - padB - ((v - lo) / (hi - lo)) * (h - padT - padB);
-      ctx.font = '600 12px Rubik, Arial, sans-serif'; ctx.lineWidth = 1;
-      const ys = niceStep((hi - lo) / 4);
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       for (let v = Math.ceil(lo / ys) * ys; v <= hi + 1e-9; v += ys) {
         ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke();
-        ctx.fillStyle = '#a08a91'; ctx.fillText(v.toFixed(ys < 0.1 ? 2 : ys < 1 ? 1 : 0).replace('.', ','), padL - 8, Y(v));
+        ctx.fillStyle = '#a08a91'; ctx.fillText(yTxt(v), padL - 8, Y(v));
       }
       const xs = { 60: 15, 300: 60, 900: 180, 3600: 600 }[range] || 60;
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';

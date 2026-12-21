@@ -33,7 +33,7 @@ export function createDice({ stage, rail, marker, val, read }) {
   marker.appendChild(plus);
 
   function paint(v) {
-    val.textContent = v.toFixed(2);
+    val.textContent = num(v);
     if (rv) rv.textContent = num(v);
   }
 
@@ -42,7 +42,7 @@ export function createDice({ stage, rail, marker, val, read }) {
     tl?.kill(); tagTl?.kill(); settle?.();
     const lv = level(), f = fast() ? 0.36 : 1;
     const to = Number(r.roll);
-    const from = pos ?? (parseFloat(val.textContent) || 50);
+    const from = pos ?? (parseFloat(val.textContent.replace(',', '.')) || 50);
     const dist = Math.abs(to - from);
     const dur = (0.75 + 0.5 * Math.min(1, dist / 60)) * f;
     const st = { p: from };

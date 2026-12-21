@@ -38,9 +38,12 @@ const Games = (() => {
     },
   };
 
+  /** Stawka w polu: całe złotówki bez groszy, reszta zawsze z dwoma miejscami (0.50, nie 0.5). */
+  const stakeTxt = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(2));
+
   /** Pole stawki; game – klucz gry (limity i wspólna ostatnia stawka). */
   function betField(id, game) {
-    const value = stake.initial(game);
+    const value = stakeTxt(stake.initial(game));
     return `<div class="field" style="margin:0">
       <label for="${id}">Kwota zakładu</label>
       <div class="input-group">
@@ -98,7 +101,7 @@ const Games = (() => {
       v = b.dataset.x === 'half' ? v / 2 : v * 2;
       const { minBet } = limitsFor(key);
       v = Math.max(minBet, Math.min(stake.cap(key), Math.round(v * 100) / 100));
-      input.value = v;
+      input.value = stakeTxt(v);
       upd();
     }));
     input.oninput = upd;
@@ -135,7 +138,7 @@ const Games = (() => {
     clearPop(host);
     const el = document.createElement('div');
     el.className = `result-pop ${kind}`;
-    const label = kind === 'lose' ? 'Przegrana' : `${mult.toFixed(2)}×`;
+    const label = kind === 'lose' ? 'Przegrana' : `${mult.toFixed(2).replace('.', ',')}×`;
     el.innerHTML = `<div class="mult">${label}</div>${note ? `<div class="note">${note}</div>` : ''}
       ${payout > 0 ? `<div class="won">${coin()}${fmt(payout)}</div>` : ''}
       ${lines && lines.length ? `<div class="lines">${lines.join('')}</div>` : ''}`;
@@ -1454,9 +1457,9 @@ const Games = (() => {
               <div class="dice-read" id="d-read" aria-live="polite"><span class="dr-val">–</span><span class="dr-tag"></span></div>
             </div>
             <div class="dice-stats">
-              <div class="field" style="margin:0"><label>Mnożnik</label><div class="input-wrap"><input class="input" id="d-mult" type="number" step="0.0001" min="1.0102" max="49.5"><span class="suffix muted" style="font-weight:700">×</span></div></div>
-              <div class="field" style="margin:0"><label id="d-tlabel">Próg</label><input class="input" id="d-target" type="number" step="0.01" min="2" max="98"></div>
-              <div class="field" style="margin:0"><label>Szansa wygranej</label><div class="input-wrap"><input class="input" id="d-chance" type="number" step="0.01" min="1" max="98"><span class="suffix muted" style="font-weight:700">%</span></div></div>
+              <div class="field" style="margin:0"><label for="d-mult">Mnożnik</label><div class="input-wrap"><input class="input" id="d-mult" type="number" step="0.0001" min="1.0102" max="49.5"><span class="suffix muted" style="font-weight:700">×</span></div></div>
+              <div class="field" style="margin:0"><label id="d-tlabel" for="d-target">Próg</label><input class="input" id="d-target" type="number" step="0.01" min="2" max="98"></div>
+              <div class="field" style="margin:0"><label for="d-chance">Szansa wygranej</label><div class="input-wrap"><input class="input" id="d-chance" type="number" step="0.01" min="1" max="98"><span class="suffix muted" style="font-weight:700">%</span></div></div>
             </div>
           </div>
         </div>
@@ -1534,7 +1537,7 @@ const Games = (() => {
           await pres.roll(r, { mode, target });
           if (!btn.isConnected) { setUser(r.user); return; }   // wyjście w trakcie rzutu
           setUser(r.user);
-          pushRecent($('#d-stage'), r.roll.toFixed(2), r.payout > r.bet);
+          pushRecent($('#d-stage'), r.roll.toFixed(2).replace('.', ','), r.payout > r.bet);
           pres.celebrate(r);
           return;
         }
@@ -1548,15 +1551,15 @@ const Games = (() => {
         const roll = (ts) => {
           if (!val.isConnected) return;
           const f = Math.min(1, (ts - t0) / DUR), e = 1 - Math.pow(1 - f, 3);
-          val.textContent = (from + (r.roll - from) * e).toFixed(2);
+          val.textContent = (from + (r.roll - from) * e).toFixed(2).replace('.', ',');
           if (f < 1) requestAnimationFrame(roll);
         };
         requestAnimationFrame(roll);
         await new Promise((res) => setTimeout(res, DUR - 100));
         m.classList.add(r.won ? 'win' : 'lose');
-        val.textContent = r.roll.toFixed(2);
+        val.textContent = r.roll.toFixed(2).replace('.', ',');
         setUser(r.user);
-        pushRecent($('#d-stage'), r.roll.toFixed(2), r.won);
+        pushRecent($('#d-stage'), r.roll.toFixed(2).replace('.', ','), r.won);
       } catch (e) {
         toast(e.message, 'err');
       } finally {

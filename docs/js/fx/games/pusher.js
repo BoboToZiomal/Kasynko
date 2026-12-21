@@ -450,8 +450,11 @@ export function createPusher({ wrap, base, tier = 10 }) {
     return { X: (P3.x + 1) / 2 * W, Y: (1 - P3.y) / 2 * H, s: d0 / d };
   }
 
-  /** Miejsce na podpowiedź: środek dna tacy (piksele płótna). */
-  const hintAt = () => project(0, (TRAY_Z0 + TRAY_Z1) / 2, (TRAY_Y + 0.02) / ZS);
+  /** Miejsce na podpowiedź: ciemne pole między krawędzią stołu a złotą listwą tacy (piksele płótna). */
+  const hintAt = () => {
+    const a = project(0, D, 0), b = project(0, TRAY_Z1, (TRAY_Y + 0.33) / ZS);
+    return { X: a.X, Y: (a.Y + b.Y) / 2 };
+  };
 
   function dispose() {
     dead = true;
