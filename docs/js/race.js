@@ -76,7 +76,12 @@
     }
     const ro = new ResizeObserver(resize);
     ro.observe(viewEl);
-    onLeave(() => ro.disconnect());
+    // tor poza ekranem (telefon przewinięty do czatu) – nie rysujemy, oszczędzamy baterię; dźwięki i lista grają dalej
+    let onScreen = true;
+    const io = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver((e) => { onScreen = e[0].isIntersecting; }) : null;
+    io?.observe(viewEl);
+    onLeave(() => { ro.disconnect(); io?.disconnect(); });
+    viewEl._rc = { roundMs: () => roundMs(), scene: () => scene, state: () => st };   // do testów (dwie karty, odświeżenie)
     const roundArgs = (s) => ({ roundId: s.roundId, anim: s.anim, order: s.order });
 
     /** Czas rundy według zegara serwera (ms od początku rundy). */
@@ -325,10 +330,7 @@
       last = now;
       if (!st || document.hidden) return;
       const t = roundMs();
-      if (scene) {
-        // runda minęła, a nowy stan jeszcze nie doszedł – zatrzymujemy obraz na końcu podium
-        scene.frame(t, dt);
-      }
+      if (scene && onScreen) scene.frame(t, dt);
       drawLive(t);
       events(t, dt);
     }

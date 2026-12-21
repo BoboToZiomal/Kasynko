@@ -46,18 +46,25 @@ export function createFx({ low = false } = {}) {
   embers.frustumCulled = false;
 
   group.add(smoke, embers, sparks);
+  let dens = 1;                                       // gęstość z regulatora jakości (0…1)
 
   return {
     group,
     /** Iskry z kopyta w punkcie (x, z); siła 0…1 zależy od prędkości konia. */
     burst(x, z, k = 1) {
-      const n = Math.round((low ? 3 : 7) * k);
+      const n = Math.floor((low ? 3 : 7) * k * dens + Math.random());
       for (let j = 0; j < n; j++) {
         const i = sNext; sNext = (sNext + 1) % NS;
         sPos.set([x + (Math.random() - 0.5) * 0.15, 0.06, z + (Math.random() - 0.5) * 0.15], i * 3);
         sVel.set([-1.5 - Math.random() * 3, 1.2 + Math.random() * 2.6, (Math.random() - 0.5) * 1.6], i * 3);
         sLife[i] = 0.35 + Math.random() * 0.35;
       }
+    },
+    /** Mniej cząsteczek na słabszym sprzęcie: k = 1 pełna pula, mniej – część dymu i żaru, rzadsze iskry. */
+    setDensity(k) {
+      dens = Math.max(0.15, Math.min(1, k));
+      mg.setDrawRange(0, Math.max(6, Math.round(NM * dens)));
+      eg.setDrawRange(0, Math.max(12, Math.round(NE * dens)));
     },
     update(dt, t) {
       for (let i = 0; i < NS; i++) {

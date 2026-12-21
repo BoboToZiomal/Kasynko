@@ -3,14 +3,17 @@
    Dwóch graczy w tej samej chwili widzi to samo; spóźniony gracz od razu trafia we właściwy moment biegu.
    Zakłady gracza nie są tu w ogóle przekazywane – przebieg nie może od nich zależeć.
 
+   Jakość: regulator FPS (js/fx/quality.js) – przy spadku klatek mniejsza rozdzielczość, mniej cząsteczek, rzadszy tłum.
+
    API: createRaceScene(canvas, { low }) → { setRound({ roundId, anim, order }), frame(roundMs, dt), info(roundMs),
-        resize(w, h), dispose() } */
+        resize(w, h), dispose(), quality } */
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { createHorse } from './horse.js';
 import { createTrack, PODIUM, STEP_H, STEP_X } from './track.js';
 import { createFx } from './fx.js';
 import { createDirector, TIMING, RACE_START, PODIUM_START } from './camera.js';
 import { createRace, RACE, laneZ } from './sim.js';
+import { QualityGovernor } from '../fx/quality.js';
 
 const IDS = [1, 2, 3, 4, 5, 6];
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -18,7 +21,6 @@ const smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 
 export function createRaceScene(canvas, { low = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(low ? 1 : Math.min(2, window.devicePixelRatio || 1));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.28;
@@ -43,6 +45,22 @@ export function createRaceScene(canvas, { low = false } = {}) {
   fadeQ.position.z = -0.5; fadeQ.renderOrder = 999; fadeQ.frustumCulled = false;
   camera.add(fadeQ);
 
+  // regulator jakości: start „wysoka” (albo „niska” na słabszym sprzęcie), cel 60 FPS
+  let W = 1, H = 1;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const governor = new QualityGovernor({
+    target: 60, start: low ? 2 : 0, devicePixelRatio: dpr,
+    onChange(q) {
+      renderer.setPixelRatio(q.pixelRatio);
+      renderer.setSize(W, H, false);
+      fx.setDensity(low ? Math.min(1, q.particles / 0.35) : q.particles);
+      track.setCrowd(q.id === 'min' ? 0.5 : 1);
+    },
+  });
+  renderer.setPixelRatio(governor.settings.pixelRatio);
+  fx.setDensity(low ? 1 : governor.settings.particles);
+
+  const frustum = new THREE.Frustum(), projView = new THREE.Matrix4(), sphere = new THREE.Sphere(new THREE.Vector3(), 2.4);
   const director = createDirector();
   director.build(null);
   let race = null, key = '', sceneT = 0;
@@ -108,7 +126,17 @@ export function createRaceScene(canvas, { low = false } = {}) {
     if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
     fadeMat.opacity = c.fade;
     fadeQ.visible = c.fade > 0.001;
+    // koń poza kadrem w ogóle nie idzie do rysowania (~45 wywołań na konia) – kula 2,4 m wokół tułowia
+    camera.updateMatrixWorld();
+    projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(projView);
+    for (const H of horses) {
+      if (!H.root.visible) continue;
+      sphere.center.set(H.root.position.x, H.root.position.y + 1.1, H.root.position.z);
+      H.root.visible = frustum.intersectsSphere(sphere);
+    }
     renderer.render(scene, camera);
+    governor.tick(dt);
   }
 
   /** Dla interfejsu: kolejność na żywo (koń 1…6) i kto już minął metę. */
@@ -119,6 +147,7 @@ export function createRaceScene(canvas, { low = false } = {}) {
   }
 
   function resize(w, h) {
+    W = w; H = h;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -133,5 +162,5 @@ export function createRaceScene(canvas, { low = false } = {}) {
     renderer.forceContextLoss?.();
   }
 
-  return { setRound, frame, info, resize, dispose, renderer, get race() { return race; } };
+  return { setRound, frame, info, resize, dispose, renderer, horses, track, get race() { return race; }, get quality() { return { level: governor.settings.id, fps: governor.fps }; } };
 }

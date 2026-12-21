@@ -251,6 +251,7 @@ export function createTrack(opts = {}) {
   const spots = [];
   const stepX = low ? 1.7 : 0.9;
   for (let i = 0; i < TIERS; i++) for (let x = -12; x <= RACE.D + 32; x += stepX * (0.85 + R() * 0.3)) spots.push({ x, y: (i + 1) * 1.0, z: TZ - i * 2 + (R() - 0.5) * 0.5, s: 0.85 + R() * 0.45 });
+  for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }   // przerzedzanie tłumu (count) zabiera widzów równo z całych trybun
   const demons = new THREE.InstancedMesh(demonGeo, demonMat, spots.length);
   const eyes = new THREE.InstancedMesh(eyeG, eyeMat, spots.length);
   const cols = [0x6a1410, 0x8a2010, 0x3e0c18, 0x5a2a12, 0x2a1c22, 0x9a3a14].map((c) => new THREE.Color(c));
@@ -309,6 +310,8 @@ export function createTrack(opts = {}) {
       for (const f of podFlames) { const k = podium ? f.userData.base * (0.8 + 0.2 * Math.sin(t * 11 + f.userData.ph)) : 0.001; f.scale.set(k * 0.5, k, 1); f.position.y = 0.2 + k * 0.45; }
       lineMat.color.setHSL(0.08, 1, 0.68 + 0.08 * Math.sin(t * 4));
     },
+    /** Regulator jakości: część widzów na trybunach (k = 1 – wszyscy). */
+    setCrowd(k) { demons.count = eyes.count = Math.max(1, Math.round(spots.length * Math.max(0.3, Math.min(1, k)))); },
     dispose() {
       disposables.forEach((d) => d.dispose && d.dispose());
       demons.dispose(); eyes.dispose();

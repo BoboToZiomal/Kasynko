@@ -7,7 +7,7 @@
 'use strict';
 
 const FX = (() => {
-  const VER = '119';                              // zwiększaj razem z ?v= w index.html
+  const VER = '120';                              // zwiększaj razem z ?v= w index.html
   const LEVELS = ['full', 'lite', 'off'];
   const get = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } };
   const put = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* brak dostępu */ } };

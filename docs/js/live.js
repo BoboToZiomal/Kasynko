@@ -8,12 +8,18 @@
   const fmtX = (m) => Number(m).toFixed(2).replace('.', ',') + '×';
 
   // ── zegar bazy (żeby wszyscy widzieli te same odliczania) ──
-  let clockOffset = 0;
+  // Przesunięcie zegara bierzemy z odpowiedzi o najkrótszym czasie przelotu (jak NTP) – przy dłuższym przelocie
+  // środek przedziału bywa przesunięty o kilkadziesiąt ms. Najlepszy czas powoli „starzeje się”, żeby zegar nadążał.
+  let clockOffset = 0, bestRtt = Infinity;
   const srvNow = () => Date.now() + clockOffset;
   async function fetchState(path, body) {
     const sent = Date.now();
     const r = await api(path, body);
-    if (r && r.now) clockOffset = r.now - Math.round((sent + Date.now()) / 2);
+    if (r && r.now) {
+      const got = Date.now(), rtt = got - sent;
+      bestRtt = Math.min(bestRtt * 1.03 + 1, 5000);
+      if (rtt <= bestRtt) { bestRtt = rtt; clockOffset = r.now - Math.round((sent + got) / 2); }
+    }
     return r;
   }
   /** Odświeża saldo w nagłówku tylko, gdy się zmieniło. */

@@ -58,6 +58,7 @@ time.oninput = () => { t = +time.value; };
 document.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => { const j = b.dataset.jump; t = j === 'fin' ? RACE_START + sc.race.slowFrom - 400 : +j; }));
 document.getElementById('next').onclick = () => { round++; t = 0; load(); };
 window.__scn = {
+  renderer: sc.renderer, sc,
   seek: (ms) => { t = ms; playing = false; sc.frame(t, 0); },
   info: () => ({ t, round, order: sc.race?.order, finishMs: sc.race?.finishMs, slowFrom: sc.race?.slowFrom, ...sc.info(t) }),
   get fps() { return fps; },
