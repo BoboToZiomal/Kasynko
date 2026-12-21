@@ -6741,7 +6741,7 @@ begin
   select * into r from kasyno.rakeback where user_id = p_uid and week_start = ws;
   if r.amount >= 100 then
     perform kasyno.notify(p_uid, 'bonus', 'Rakeback do odebrania: ' || trim_scale(round(r.amount / 100.0, 2)) || ' ŻK',
-      'Zwrot do ' || replace(trim_scale(r.pct)::text, '.', ',') || '% obrotu z zeszłego tygodnia. Odbierz w Promocjach do niedzieli.', '#/promotions');
+      'Zwrot do ' || replace(trim_scale(r.pct)::text, '.', ',') || '% obrotu z zeszłego tygodnia. Odbierz w Portfelu do niedzieli.', '#/wallet');
   end if;
   return r;
 end $$;

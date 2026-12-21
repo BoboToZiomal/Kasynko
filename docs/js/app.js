@@ -549,10 +549,11 @@ const App = (() => {
       body: `
         <div class="stat" style="background:var(--bg);margin-bottom:12px">
           <div class="k">Twoje saldo</div>
-          <div class="v" style="font-size:28px">${coin()}${fmt(u.balance)} ŻK</div>
+          <div class="v" style="font-size:28px" id="w-bal">${coin()}${fmt(u.balance)} ŻK</div>
         </div>
         ${tokenRows(u)}
         ${bonusRows(u)}
+        ${Number(state.config.rakebackPct || 0) > 0 ? '<div id="w-rb"></div>' : ''}
         ${window.Ads?.rewardRow() || ''}
         ${codeForm('w-code')}
         <p class="muted" style="font-size:14px;margin:12px 0 0">${chipsInfo()}</p>`,
@@ -560,6 +561,7 @@ const App = (() => {
         $$('[data-bonus]', modal).forEach((b) => (b.onclick = async () => { await claimBonus(b.dataset.bonus, b); close(); }));
         window.Ads?.bindReward(modal, close);
         wireCodeForm(modal, 'w-code', close);
+        rakebackBox($('#w-rb', modal), null, (user) => { const v = $('#w-bal', modal); if (v) v.innerHTML = `${coin()}${fmt(user.balance)} ŻK`; });
       },
     });
   }
@@ -1261,7 +1263,17 @@ const App = (() => {
     });
   }
 
+  let shownHash = '#/';
+  /** Link #/wallet (np. z powiadomienia) otwiera portfel nad bieżącą stroną zamiast osobnej podstrony. */
+  function walletLink() {
+    if (location.hash !== '#/wallet') return false;
+    history.replaceState(null, '', shownHash);
+    walletModal();
+    return true;
+  }
+
   function render() {
+    shownHash = location.hash || '#/';
     leaveHandlers.forEach((fn) => { try { fn(); } catch { /* ignoruj */ } });
     leaveHandlers = [];
     viewNo++;
@@ -1522,14 +1534,10 @@ const App = (() => {
   // ───────────────────────── rakeback (co tydzień) ─────────────────────────
   const pctTxt = (p) => String(Number(p)).replace('.', ',');
   const dayMonth = (ts) => new Date(ts).toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' });
-  /** Karta rakebacku: zwrot procentu obrotu z zeszłego tygodnia (serwer liczy kwotę i pilnuje jednego odbioru). */
-  async function rakebackCard(host, rb = null) {
-    if (!host) return;
+  /** Rakeback w portfelu: zwrot procentu obrotu z zeszłego tygodnia (serwer liczy kwotę i pilnuje jednego odbioru). */
+  async function rakebackBox(host, rb = null, onClaim = null) {
+    if (!host || !state.user) return;
     const c = state.config, u = state.user, pct = pctTxt(c.rakebackPct);
-    const icon = coin().replace(/^<svg[^>]*>/, '').replace(/<[/]svg>$/, '');
-    const shell = (body) => `<div class="promo-card" style="background:radial-gradient(circle at 85% 30%, rgba(255,122,61,.3), transparent 45%), linear-gradient(120deg, #4a1408, #170a0b)">
-        <div style="flex:1;min-width:220px"><div class="tag">#RAKEBACK CO TYDZIEŃ</div>${body}</div>
-        <svg class="big-coin" viewBox="0 0 24 24">${icon}</svg></div>`;
     // stawki w grach: najwyżej połowa przewagi kasyna danej gry – grupujemy gry o tej samej stawce
     const groups = {};
     for (const [g, r] of Object.entries(c.rakebackRates || {})) (groups[r] ||= []).push(gameName(g));
@@ -1537,25 +1545,23 @@ const App = (() => {
       .map((r) => `<li><b>${pctTxt(r)}%</b> – ${groups[r].sort((a, b) => a.localeCompare(b, 'pl')).join(', ')}</li>`).join('');
     const about = `Co tydzień oddajemy do ${pct}% Twojego obrotu (suma stawek) z poprzedniego tygodnia – bez względu na to, czy wygrywasz, czy przegrywasz. Tydzień liczymy od poniedziałku do niedzieli, a rakeback odbierasz przez cały następny tydzień.`;
     const fine = `${rates ? `<ul style="margin:8px 0;padding-left:18px">${rates}</ul>` : ''}W każdej grze oddajemy najwyżej połowę przewagi kasyna tej gry, więc rakeback zmniejsza straty, ale nie da się na nim zarobić.`;
-    if (!u) {
-      host.innerHTML = shell(`<h3>Do ${pct}% obrotu z powrotem</h3><p class="muted" style="margin:0 0 16px">${about}</p>
-        <button class="btn btn-white" data-login style="border-radius:999px">Zaloguj się, aby odebrać</button>`);
-      $('[data-login]', host).onclick = () => authModal('login');
-      return;
-    }
     try { rb ||= await api('/rakeback'); } catch { host.innerHTML = ''; return; }
     if (!host.isConnected) return;
     const L = rb.last, C = rb.current;
     const can = !L.claimedAt && L.amount >= 100 && u.approved !== false;
-    const head = L.claimedAt ? `Odebrano ${fmt(L.amount)} ŻK` : L.amount >= 100 ? `${fmt(L.amount)} ŻK do odebrania` : `Do ${pct}% obrotu z powrotem`;
-    const lastLine = L.claimedAt ? `Rakeback za tydzień od ${dayMonth(L.weekStart)} odebrany. Kolejny w poniedziałek ${dayMonth(C.endsAt)}.`
-      : L.amount >= 100 ? `Za tydzień od ${dayMonth(L.weekStart)}: obrót ${fmt(L.wagered)} ŻK → ${fmt(L.amount)} ŻK. Odbierz do niedzieli – potem przepada.`
-      : `W zeszłym tygodniu obrót ${fmt(L.wagered)} ŻK – za mało na rakeback (min. 1 ŻK).`;
-    host.innerHTML = shell(`<h3>${head}</h3>
-      <p class="muted" style="margin:0 0 8px">${lastLine}</p>
-      <p class="muted" style="margin:0 0 16px">W tym tygodniu: obrót <b>${fmt(C.wagered)} ŻK</b> → rakeback <b>${fmt(C.amount)} ŻK</b> (do odebrania od poniedziałku ${dayMonth(C.endsAt)}).</p>
-      <button class="btn btn-green btn-lg" data-rb ${can ? '' : 'disabled'}>${I.gift}${can ? 'Odbierz rakeback' : L.claimedAt ? 'Odebrano' : 'Brak rakebacku'}</button>
-      <details class="dim" style="font-size:13px;margin-top:12px"><summary>Jak to działa?</summary>${about} ${fine}</details>`);
+    const head = L.claimedAt ? `Odebrano ${fmt(L.amount)} ŻK` : L.amount >= 100 ? `${fmt(L.amount)} ŻK do odebrania` : 'Brak rakebacku za zeszły tydzień';
+    const lastLine = L.claimedAt ? `Kolejny w poniedziałek ${dayMonth(C.endsAt)}.`
+      : L.amount >= 100 ? `Za tydzień od ${dayMonth(L.weekStart)} (obrót ${fmt(L.wagered)} ŻK). Odbierz do niedzieli – potem przepada.`
+      : `Obrót w zeszłym tygodniu: ${fmt(L.wagered)} ŻK – za mało (min. 1 ŻK rakebacku).`;
+    host.innerHTML = `<div class="stat rb-box" style="background:var(--bg);margin-bottom:10px">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div style="flex:1"><div class="k">Rakeback <span class="dim">· co tydzień, do ${pct}% obrotu</span></div>
+            <div style="font-weight:800">${head}</div><div class="s">${lastLine}</div></div>
+          <button class="btn btn-green" data-rb ${can ? '' : 'disabled'}>${I.gift}${L.claimedAt ? 'Odebrano' : 'Odbierz'}</button>
+        </div>
+        <div class="s" style="margin-top:8px">W tym tygodniu: obrót <b>${fmt(C.wagered)} ŻK</b> → <b>${fmt(C.amount)} ŻK</b> do odebrania od poniedziałku ${dayMonth(C.endsAt)}.</div>
+        <details class="dim" style="font-size:13px;margin-top:8px"><summary>Jak działa rakeback?</summary>${about} ${fine}</details>
+      </div>`;
     const btn = $('[data-rb]', host);
     btn.onclick = async () => {
       btn.disabled = true;
@@ -1563,10 +1569,11 @@ const App = (() => {
         const from = ptOf(btn);
         const r = await api('/rakeback', {});
         setUser(r.user);
+        onClaim?.(r.user);
         giftCoins(from, r.amount);
         Sound.play('bonus');
         toast(`Rakeback: +${fmt(r.amount)} ŻK`, 'ok');
-        rakebackCard(host, r.rakeback);
+        rakebackBox(host, r.rakeback, onClaim);
       } catch (ex) { toast(ex.message, 'err'); btn.disabled = false; }
     };
   }
@@ -1599,7 +1606,8 @@ const App = (() => {
         ${card('hourly', '#BONUS GODZINNY', 'Co godzinę darmowe żetony – ta sama kwota dla każdego gracza.', 'background:radial-gradient(circle at 85% 30%, rgba(255,122,61,.32), transparent 45%), linear-gradient(120deg, #5a1a10, #1c0b0c)')}
         ${card('daily', '#BONUS DZIENNY', 'Wpadaj codziennie i odbieraj darmowe żetony kalcyjne.', '')}
         ${card('weekly', '#BONUS TYGODNIOWY', 'Raz w tygodniu większa porcja żetonów.', 'background:radial-gradient(circle at 85% 30%, rgba(224,38,63,.35), transparent 45%), linear-gradient(120deg, #5a0f22, #1a0810)')}
-        ${Number(c.rakebackPct || 0) > 0 ? '<div id="rb-card"></div>' : ''}
+        ${Number(c.rakebackPct || 0) > 0 ? `<div class="notice rb-moved">${I.wallet}<div><b>Rakeback co tydzień (do ${pctTxt(c.rakebackPct)}% obrotu) jest teraz w Portfelu.</b>
+          <button class="btn btn-sm btn-green" data-wallet>${u ? 'Otwórz portfel' : 'Zaloguj się'}</button></div></div>` : ''}
         ${card('monthly', '#BONUS MIESIĘCZNY', 'Największy bonus – raz w miesiącu.', 'background:radial-gradient(circle at 85% 30%, rgba(246,197,68,.35), transparent 45%), linear-gradient(120deg, #6b1530, #1e0a20)')}
         ${window.Ads?.promoCard() || ''}
       </div>
@@ -1610,7 +1618,7 @@ const App = (() => {
       </div>`;
     $$('[data-login]', view).forEach((b) => b.addEventListener('click', () => authModal('login')));
     $$('[data-bonus]', view).forEach((b) => b.addEventListener('click', () => claimBonus(b.dataset.bonus, b)));
-    rakebackCard($('#rb-card', view));
+    $('[data-wallet]', view)?.addEventListener('click', walletModal);
     wireCodeForm(view, 'p-code');
     window.Ads?.bindReward(view, () => { if (location.hash === '#/promotions') promotionsView(view); });
     window.Ads?.fill(view);
@@ -2058,7 +2066,10 @@ const App = (() => {
       return;
     }
     let navTimer = 0;
+    const walletAtStart = location.hash === '#/wallet';
+    if (walletAtStart) history.replaceState(null, '', '#/');
     window.addEventListener('hashchange', () => {
+      if (walletLink()) return;
       const view = $('#view');
       clearTimeout(navTimer);
       if (!view.firstElementChild || matchMedia('(prefers-reduced-motion: reduce)').matches) { render(); return; }
@@ -2066,7 +2077,7 @@ const App = (() => {
       navTimer = setTimeout(() => { view.classList.remove('view-out'); render(); }, 220);
     });
     render();
-    maybeWelcome();
+    if (walletAtStart) walletModal(); else maybeWelcome();
     installHint();
     // AdSense wczytujemy od razu, gdy reklamy są włączone – wtedy działa też komunikat o zgodzie na ciasteczka (RODO)
     if (window.Ads?.on()) window.Ads.load();
