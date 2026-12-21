@@ -4,7 +4,7 @@
 'use strict';
 
 const Roulette3D = (() => {
-  const VER = '120';                              // zwiększaj razem z ?v= w index.html
+  const VER = '125';                              // zwiększaj razem z ?v= w index.html
   let mod = null, ok = null, loaded = null;
   // dźwięki koła idą za przełącznikiem dźwięku na stronie (audio.js czyta window.Sound)
   if (typeof Sound !== 'undefined' && !window.Sound) window.Sound = Sound;
@@ -68,7 +68,9 @@ const Roulette3D = (() => {
         if (ui.button && !reducedMotion()) {
           tl.to(ui.button, { scale: P.scale, duration: P.down, ease: 'power2.out' }, 'start').to(ui.button, { scale: 1, duration: P.up, ease: P.ease }, P.down);
         }
-        if (ui.reveal.innerHTML) tl.to(ui.reveal, { opacity: 0, y: reducedMotion() ? 0 : F.y, duration: F.dur, ease: F.ease }, 'start').call(clear, null, F.dur);
+        const previous = ui.reveal.firstChild;
+        if (previous) tl.to(ui.reveal, { opacity: 0, y: reducedMotion() ? 0 : F.y, duration: F.dur, ease: F.ease }, 'start')
+          .call(() => { if (ui.reveal.firstChild === previous) clear(); }, null, F.dur);
       }
       if (name === 'result' && (!ui.show || ui.show())) showResult(tl, at, target);
     });

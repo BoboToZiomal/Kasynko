@@ -216,9 +216,6 @@ body { background: var(--bg); }
   .bc-head { font-size: 12px; letter-spacing: 1px; gap: 6px; }
   .bc-cards { min-height: 86px; padding-left: 26px; }
   .bc-cards .pcard { width: 52px; height: 76px; margin-left: -26px; }
-  .bc-cards .pcard .c-tl, .bc-cards .pcard .c-br { font-size: 13px; }
-  .bc-cards .pcard .c-tl small, .bc-cards .pcard .c-br small { font-size: 11px; }
-  .bc-cards .pcard .c-mid { font-size: 22px; }
   .bc-cards .pcard.third { margin-left: 16px; margin-right: 12px; }
   .bc-msg b { font-size: 19px; }
   .bc-spot { min-height: 50px; font-size: 10px; letter-spacing: .3px; }

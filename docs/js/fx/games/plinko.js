@@ -150,6 +150,7 @@ export function createPlinko({ wrap, base }) {
     g.translate(0, len / 2, 0);
     pegs = new THREE.InstancedMesh(g, pegMat, MAXPEG);
     pegs.frustumCulled = false;
+    pegHot.fill(0); // także kołki usunięte przy zmniejszeniu liczby rzędów
     let k = 0;
     for (let r = 0; r < L.n; r++) for (let j = 0; j < r + 3; j++) {
       if (k >= MAXPEG) break;
@@ -157,7 +158,7 @@ export function createPlinko({ wrap, base }) {
       pegs.setMatrixAt(k, M4); pegs.setColorAt(k, cBase);
       pegXY[k * 2] = wx(pegX(r, j)); pegXY[k * 2 + 1] = wy(pegY(r));
       halos.setMatrixAt(k, M4.makeScale(0, 0, 0));
-      pegKey[k] = r * 100 + j; pegHot[k] = 0; k++;
+      pegKey[k] = r * 100 + j; k++;
     }
     pegs.count = k; halos.count = k; halos.instanceMatrix.needsUpdate = true;
     scene.add(pegs);
@@ -210,13 +211,14 @@ export function createPlinko({ wrap, base }) {
     if (dead || !L) return;
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60; last = now;
     gov.tick(dt);
-    if (!visible || lost || !W) return;
+    if (lost || !W) return;
     // kołki: rozżarzenie po uderzeniu (gaśnie w ~0,5 s)
     if (pegs) {
       let dirty = false;
       for (let k = 0; k < pegs.count; k++) {
         const g = glow.get(pegKey[k]);
         const a = g ? Math.max(0, 1 - (now - g) / 520) : 0;
+        if (g !== undefined && a === 0) glow.delete(pegKey[k]);
         if (a !== pegHot[k]) {
           pegHot[k] = a; pegs.setColorAt(k, cTmp.copy(cBase).lerp(cHot, a).multiplyScalar(1 + a * 1.4)); dirty = true;
           const hs = a > 0 ? L.pegR * (4 + 5 * a) : 0;
@@ -253,7 +255,8 @@ export function createPlinko({ wrap, base }) {
       if (b.t >= 1) { b.m.visible = false; continue; }
       b.m.material.uniforms.uA.value = (b.t < 0.15 ? b.t / 0.15 : 1 - (b.t - 0.15) / 0.85) * 0.85;
     }
-    renderer.render(scene, cam);
+    // Poza ekranem wygaszamy efekty i zostawiamy gotową ostatnią klatkę.
+    if (visible || (!n && !busy())) renderer.render(scene, cam);
   }
   /** Czy trzeba jeszcze rysować (cząstki, słupy, rozżarzone kołki), choć kulek już nie ma. */
   const busy = () => alivePts > 0 || beams.some((b) => b.m.visible) || pegHot.some((v) => v > 0);

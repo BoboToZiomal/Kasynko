@@ -347,6 +347,7 @@
     }
 
     function setBtns() {
+      btn.toggleAttribute('data-no-cost', busy || !!auto || pendingBonus);
       if (auto) { btn.className = 'btn btn-red btn-lg btn-block'; btn.innerHTML = 'Zatrzymaj auto'; btn.disabled = false; }
       else { btn.className = 'btn btn-green btn-lg btn-block'; btn.innerHTML = mode === 'auto' ? `${I.slots}Start auto` : `${I.slots}Kręć`; btn.disabled = busy; }
       $$('.kz-buy', view).forEach((b) => (b.disabled = busy || !!auto));

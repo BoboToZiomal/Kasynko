@@ -1,0 +1,45 @@
+{"path": "poradniki/kosci.html", "title": "Kości (Dice) – jak działa szansa i mnożnik | Diabełskie Kasyno", "h": "Kości: jak szansa przekłada się na mnożnik", "crumb": "Kości", "desc": "Gra w kości z progiem: wzór na mnożnik, tabela szans, wartość oczekiwana i dlaczego zmiana progu nie zmienia przewagi kasyna.", "related": [["poradniki/crash.html", "Crash – kiedy wypłacić?", "Ten sam wzór 99/x w grze na żywo."], ["poradniki/miny-i-wieza.html", "Miny i Wieża", "Mnożniki rosnące z każdym bezpiecznym polem."], ["poradniki/matematyka-gier.html", "Matematyka gier losowych", "Wartość oczekiwana i wariancja."]]}
+    <h1>Kości: jak szansa przekłada się na mnożnik</h1>
+    <p class="meta">Poradnik · aktualizacja: 8 grudnia 2026</p>
+    <p class="lead">Kości to najbardziej „przezroczysta” gra w kasynie: sam wybierasz szansę na wygraną, a gra od razu pokazuje, ile zapłaci. Na jej przykładzie
+      najłatwiej zrozumieć, jak w każdej grze łączą się ryzyko, wypłata i przewaga kasyna.</p>
+
+    <h2>Zasady</h2>
+    <p>Gra losuje liczbę od 0,00 do 99,99 (10 000 możliwych wyników, każdy tak samo prawdopodobny). Ustawiasz próg między 2 a 98 i wybierasz kierunek:
+      <b>poniżej</b> albo <b>powyżej</b> progu. Jeśli wylosowana liczba trafi po Twojej stronie progu – wygrywasz stawkę pomnożoną przez mnożnik.</p>
+
+    <h2>Wzór na mnożnik</h2>
+    <div class="formula">mnożnik = 99 / szansa w %</div>
+    <p>Gdyby kasyno nie miało przewagi, mnożnik wynosiłby 100 / szansa: przy 50% – dokładnie ×2. Liczba 99 zamiast 100 oznacza, że kasyno zatrzymuje 1% każdej
+      stawki. Przykładowe wartości:</p>
+    <div class="tbl"><table>
+      <tr><th class="n">Szansa na wygraną</th><th class="n">Mnożnik</th><th class="n">Zysk przy stawce 10 ŻK</th></tr>
+      <tr><td class="n">98%</td><td class="n">×1,0102</td><td class="n">+0,10 ŻK</td></tr>
+      <tr><td class="n">90%</td><td class="n">×1,10</td><td class="n">+1,00 ŻK</td></tr>
+      <tr><td class="n">75%</td><td class="n">×1,32</td><td class="n">+3,20 ŻK</td></tr>
+      <tr><td class="n">50%</td><td class="n">×1,98</td><td class="n">+9,80 ŻK</td></tr>
+      <tr><td class="n">25%</td><td class="n">×3,96</td><td class="n">+29,60 ŻK</td></tr>
+      <tr><td class="n">10%</td><td class="n">×9,90</td><td class="n">+89,00 ŻK</td></tr>
+      <tr><td class="n">2%</td><td class="n">×49,50</td><td class="n">+485,00 ŻK</td></tr>
+    </table></div>
+
+    <h2>Wartość oczekiwana jest zawsze taka sama</h2>
+    <p>Policzmy średni wynik zakładu 1 żetonu przy szansie p (jako ułamek):</p>
+    <div class="formula">EV = p × (0,99 / p) − 1 = 0,99 − 1 = −0,01</div>
+    <p>Niezależnie od progu średnio tracisz 1% stawki. Wybór progu zmienia więc wyłącznie <b>zmienność</b>: przy szansie 90% saldo rośnie powoli i spada rzadko,
+      ale boleśnie; przy 2% przez długi czas przegrywasz, a potem jedna wygrana zwraca 49,5-krotność stawki.</p>
+
+    <h2>Jak długo trzeba czekać na wygraną</h2>
+    <p>Przy szansie p średni czas oczekiwania na pierwszą wygraną to 1/p rzutów, ale rozrzut jest duży. Szansa, że nie wygrasz ani razu w n rzutach, to (1 − p)<sup>n</sup>:</p>
+    <ul>
+      <li>Szansa 50%, 5 przegranych z rzędu: 0,5<sup>5</sup> ≈ 3,1% – zdarza się co mniej więcej 32 serie.</li>
+      <li>Szansa 10%, 20 przegranych z rzędu: 0,9<sup>20</sup> ≈ 12% – całkiem częste.</li>
+      <li>Szansa 2%, 100 przegranych z rzędu: 0,98<sup>100</sup> ≈ 13%.</li>
+    </ul>
+    <p>Dlatego przy niskich szansach stawka powinna być mała w stosunku do salda – inaczej zwykła seria przegranych szybko je wyczerpie.</p>
+
+    <h2>Czy „poniżej” i „powyżej” się różnią?</h2>
+    <p>Nie. „Poniżej 30” i „powyżej 70” to dwie wersje tego samego zakładu: oba wygrywają w 30% przypadków i płacą ×3,30. Kierunek to tylko kwestia wygody.</p>
+
+    <div class="box"><p>Każdy rzut losuje baza danych z jawnego ziarna (HMAC-SHA256). Wynik możesz policzyć samodzielnie w przeglądarce –
+      <a href="{root}uczciwosc.html">zobacz, jak sprawdzić rzut</a>.</p></div>

@@ -5,7 +5,7 @@
    Układ: piksele CSS siatki bębnów, (0,0) = lewy górny róg, y w dół (w scenie ujemne). */
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
-import { proceduralFighter } from './fighter.js';
+import { proceduralFighter } from './fighter.js?v=121';
 import * as TX from './textures.js';
 
 const SYMS = ['h1', 'h2', 'h3', 'h4', 'l1', 'l2', 'l3', 'l4', 'S'];

@@ -77,12 +77,16 @@ export function createCards({ table, key }) {
     if (faceUp) twoSided(el);
     gsap.set(el, { autoAlpha: 0, zIndex: 5 });
     const tl = gsap.timeline({ delay });
-    tl.set(el, { autoAlpha: 1 })
-      .fromTo(el, { x: dx, y: dy, rotation: base - 32, rotationY: faceUp ? 180 : 0, rotationX: 18, scale: 0.78, transformPerspective: 900 },
-        { x: 0, y: 0, rotation: base, rotationY: 0, rotationX: 0, scale: 1, duration: dur, ease: 'power3.out' })
-      // lądowanie: karta „siada” na suknie (maleje cień uniesienia)
-      .fromTo(el.querySelector('.pc-f') || el, { boxShadow: '0 22px 26px rgba(0,0,0,.45)' }, { boxShadow: '0 4px 10px rgba(0,0,0,.4)', duration: dur * 0.9, ease: 'power2.out', clearProps: 'boxShadow' }, 0.08 * s)
-      .to(el, { y: -3, duration: 0.07 * s, yoyo: true, repeat: 1, ease: 'power1.out' });
+    // Rzut po łuku. Obrót zaczyna się po wyjściu z buta, a kończy przed kontaktem ze stołem.
+    const lift = Math.min(34, r.height * 0.33);
+    tl.set(el, { autoAlpha: 1, x: dx, y: dy, rotation: base - 24, rotationY: faceUp ? 180 : 0,
+      rotationX: 12, scale: 0.88, transformPerspective: 900 })
+      .to(el, { x: 0, rotation: base, rotationX: 0, duration: dur, ease: 'power1.out' }, 0)
+      .to(el, { y: dy * 0.42 - lift, scale: 1.07, duration: dur * 0.38, ease: 'power1.out' }, 0)
+      .to(el, { y: 0, scale: 1, duration: dur * 0.62, ease: 'sine.inOut' }, dur * 0.38)
+      .to(el, { rotationY: 0, duration: dur * 0.68, ease: 'sine.inOut' }, dur * 0.1)
+      .fromTo(el.querySelector('.pc-f') || el, { boxShadow: '0 19px 24px rgba(0,0,0,.38)' },
+        { boxShadow: '0 4px 10px rgba(0,0,0,.4)', duration: dur * 0.62, ease: 'sine.in', clearProps: 'boxShadow' }, dur * 0.38);
     track(tl, el);
   }
 
@@ -92,9 +96,9 @@ export function createCards({ table, key }) {
     const s = k();
     gsap.set(el, { rotationY: 180, transformPerspective: 700, zIndex: 5 });
     const tl = gsap.timeline({ delay });
-    tl.to(el, { y: -14, scale: 1.08, duration: 0.18 * s, ease: 'power2.out' })
-      .to(el, { rotationY: 0, duration: 0.5 * s, ease: 'back.out(1.3)' }, 0.1 * s)
-      .to(el, { y: 0, scale: 1, duration: 0.25 * s, ease: 'power2.in' }, 0.42 * s);
+    tl.to(el, { y: -el.offsetHeight * 0.14, rotation: -5, scale: 1.08, duration: 0.32 * s, ease: 'sine.out' })
+      .to(el, { rotationY: 0, duration: 0.5 * s, ease: 'sine.inOut' }, 0.08 * s)
+      .to(el, { y: 0, rotation: 0, scale: 1, duration: 0.35 * s, ease: 'sine.inOut' }, 0.32 * s);
     track(tl, el);
   }
 
@@ -102,11 +106,16 @@ export function createCards({ table, key }) {
   function run(root) {
     if (!root || level() === 'off') return false;
     root.querySelectorAll('.pcard.deal, .pcard.flip').forEach((el) => {
-      const delay = (parseFloat(el.style.animationDelay) || 0) / 1000;
+      const raw = el.style.animationDelay;
+      const delay = (parseFloat(raw) || 0) / (raw.endsWith('ms') ? 1000 : 1);
       const flip = el.classList.contains('flip');
       el.classList.remove('deal', 'flip');
       el.style.animationDelay = '';
-      if (flip) reveal(el, delay); else deal(el, delay);
+      if (level() === 'lite') {
+        const tl = gsap.timeline({ delay });
+        tl.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.14 * k() });
+        track(tl, el);
+      } else if (flip) reveal(el, delay); else deal(el, delay);
     });
     return true;
   }

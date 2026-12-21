@@ -4,7 +4,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, amt, esc, $, $$, route, onLeave, setUser, requireLogin, state } = App;
+  const { I, toast, amt, esc, $, $$, route, onLeave, setUser, requireLogin, state } = App;
   const G = Games;
   const store = G.store;
 
@@ -56,12 +56,11 @@
 
   route('spin', (view) => {
     let alive = true, busy = false, data = null, tableId = store.get('spin.table', null), mode = '';
-    let clockOffset = null, raf = 0, timer = 0, spunFor = null, lastTurnKey = '', finishedSeen = null;
+    let raf = 0, spunFor = null, lastTurnKey = '', finishedSeen = null;
     let prevT = null, doneSeen = '', dealtHand = 0, turn = { key: '', total: 1 }, logSeen = { key: '', n: 0 };
     const shown = {};                                   // stos wyświetlany przy każdym miejscu (animowany)
     const tweens = {};
-    const now = () => Date.now() + (clockOffset || 0);
-    onLeave(() => { alive = false; clearTimeout(timer); cancelAnimationFrame(raf); Object.values(tweens).forEach(cancelAnimationFrame); });
+    onLeave(() => { alive = false; cancelAnimationFrame(raf); Object.values(tweens).forEach(cancelAnimationFrame); });
 
     view.innerHTML = `
       <div class="game-shell sp-shell">
@@ -94,40 +93,34 @@
       return true;
     }
 
-    async function call(path, body) {
-      const sent = Date.now();
-      const r = await api(path, body);
-      if (r && r.now) {
-        const off = r.now - Math.round((sent + Date.now()) / 2);
-        // wygładzanie – pojedyncze wolne odpowiedzi nie szarpią zegarem
-        clockOffset = clockOffset === null || Math.abs(off - clockOffset) > 2000 ? off : Math.round(clockOffset * 0.8 + off * 0.2);
-      }
+    const link = liveConnection(view, '/spin/state', apply, {
+      smooth: true,
+      params: (body, read) => read ? { table: tableId } : body,
+      lock(paused) {
+        side.inert = $('#sp-actions').inert = paused;
+        $$('#sp-side button, #sp-actions button').forEach((b) => { b.disabled = paused; });
+      },
+    });
+    const { now, refresh } = link;
+    function apply(r, resumed) {
+      if (resumed) prevT = null;
       if (r && r.user && state.user && (r.user.balance !== state.user.balance || JSON.stringify(r.user.tokens || {}) !== JSON.stringify(state.user.tokens || {}))) setUser(r.user);
-      return r;
-    }
-    function apply(r) {
-      if (!alive || !r) return;
       if (r.table) { tableId = r.table.id; store.set('spin.table', tableId); }
       data = r;
       render();
     }
-    async function refresh() {
-      clearTimeout(timer);
-      if (!alive) return;
-      if (!document.hidden && !busy) {
-        try { apply(await call('/spin/state', { table: tableId })); } catch (e) { /* chwilowy brak połączenia – spróbujemy za chwilę */ }
-      }
+    function interval() {
       const t = data?.table;
       const fast = t && (t.status === 'spinning' || (t.status === 'playing' && !(t.toAct && t.seats.find((s) => s.me)?.seat === t.toAct)));
-      if (alive) timer = setTimeout(refresh, !t ? 2500 : fast ? 500 : 900);
+      return !t ? 2500 : fast ? 500 : 900;
     }
     async function act(path, body) {
-      if (busy || !requireLogin()) return;
+      if (link.paused || busy || !requireLogin()) return;
       busy = true;
-      try { apply(await call(path, body)); }
+      try { await link.load(path, body); }
       catch (e) { toast(e.message, 'err'); }
       finally { busy = false; }
-      if (alive) { clearTimeout(timer); timer = setTimeout(refresh, 400); }
+      if (alive) link.schedule(400);
     }
 
     // ───────── panel boczny ─────────
@@ -600,6 +593,7 @@
       return { count: c, lvl };
     }
     function tick() {
+      if (link.paused) return;
       const t = data?.table;
       if (!t) return;
       const txt = clockText(t);
@@ -622,7 +616,7 @@
     raf = requestAnimationFrame(loop);
 
     if (!state.user) { data = { waiting: [] }; render(); }
-    refresh();
+    link.poll(interval, () => busy);
   });
 
   window.Spin = { art };
