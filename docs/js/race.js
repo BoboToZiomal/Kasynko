@@ -85,8 +85,11 @@
     const roundArgs = (s) => ({ roundId: s.roundId, anim: s.anim, order: s.order });
 
     /** Czas rundy według zegara serwera (ms od początku rundy). */
-    const roundMs = () => (st ? Math.min(T.CYCLE - 1, Math.max(0, L.srvNow() - st.roundStart)) : 0);
-    const bettingLeft = () => (st ? st.roundStart + 19700 - L.srvNow() : 0);
+    // wspólne połączenie gier na żywo (live.js): zegar bazy, odpytywanie, przerwa przy braku sieci
+    const link = liveConnection(view, '/live/race', (r) => apply(r), { smooth: true });
+    const srvNow = link.now;
+    const roundMs = () => (st ? Math.min(T.CYCLE - 1, Math.max(0, srvNow() - st.roundStart)) : 0);
+    const bettingLeft = () => (st ? st.roundStart + 19700 - srvNow() : 0);
     const canBet = () => st && st.phase === 'betting' && bettingLeft() > 600;
     const horse = (h) => st?.horses?.find((x) => x.id === h) || { id: h, name: `Koń ${h}`, p: 0, win: 0, place: 0 };
     const w = (h) => Math.round(horse(h).p * 100);
@@ -154,7 +157,7 @@
       if (state.user && a > state.user.balance) return toast('Nie masz tyle ŻK na saldzie', 'err');
       sending = true; drawPick();
       try {
-        apply(await L.fetchState('/live/race/bet', { bets: [{ type, h1: pick[0], h2: type === 'exacta' ? pick[1] : null, amount: a / 100 }], req: reqId() }));
+        await link.load('/live/race/bet', { bets: [{ type, h1: pick[0], h2: type === 'exacta' ? pick[1] : null, amount: a / 100 }], req: reqId() });
         Sound.play('chip');
         toast(`Postawiono ${fmt(a)} ŻK · ${TYPES[type].label.toLowerCase()}`, 'ok');
       } catch (e) { toast(e.message, 'err'); } finally { sending = false; drawPick(); }
@@ -163,7 +166,7 @@
       if (!requireLogin() || !st) return;
       if (!(st.bets || []).some((b) => b.mine)) return;
       if (!canBet()) return toast('Zakłady są już zamknięte – nie można ich wycofać', 'err');
-      try { apply(await L.fetchState('/live/race/clear', {})); toast('Wycofano Twoje zakłady', 'ok'); } catch (e) { toast(e.message, 'err'); }
+      try { await link.load('/live/race/clear', {}); toast('Wycofano Twoje zakłady', 'ok'); } catch (e) { toast(e.message, 'err'); }
     };
 
     // ── listy: moje zakłady, zakłady innych, wyniki, ostatni zwycięzcy ──
@@ -198,7 +201,7 @@
     // ── status u góry panelu i nad torem ──
     function drawStatus() {
       if (!st) return;
-      const t = roundMs(), now = L.srvNow();
+      const t = roundMs(), now = srvNow();
       let text, pct, ph;
       if (t < T.BET) {
         const left = st.roundStart + T.BET - now;
@@ -314,13 +317,13 @@
     // odpytywanie: co sekundę, a tuż przed zamknięciem zakładów – zaraz po nim (żeby mieć kolejność i ziarno animacji)
     const interval = () => {
       if (!st) return 1000;
-      const toGates = st.roundStart + T.BET - L.srvNow();
+      const toGates = st.roundStart + T.BET - srvNow();
       if (st.phase === 'betting' && toGates > 0 && toGates < 1200) return toGates + 60;
-      const toPod = st.roundStart + PODIUM_START - L.srvNow();
+      const toPod = st.roundStart + PODIUM_START - srvNow();
       if (st.phase !== 'podium' && toPod > 0 && toPod < 1200) return toPod + 60;
       return 1000;
     };
-    L.poller(async () => { if (!sending) apply(await L.fetchState('/live/race')); }, interval, L.connError($('#rc-status .ls-text')));
+    link.poll(interval, () => sending);
 
     // ── pętla klatek ──
     let last = performance.now(), raf = 0;

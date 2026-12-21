@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 208" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="velvet" x2=".45" y2="1">
+      <stop stop-color="#bf2637"/><stop offset=".5" stop-color="#710d24"/><stop offset="1" stop-color="#390919"/>
+    </linearGradient>
+    <linearGradient id="foil" x2=".2" y2="1">
+      <stop stop-color="#e6a44e"/><stop offset=".45" stop-color="#fff3ba"/><stop offset="1" stop-color="#b67533"/>
+    </linearGradient>
+    <pattern id="weave" width="18" height="22" patternUnits="userSpaceOnUse">
+      <path d="M0 11 9 0l9 11-9 11Z" fill="none" stroke="#fdd895" stroke-opacity=".35"/>
+      <path d="m9 7 3 4-3 4-3-4z" fill="#260311" opacity=".6"/>
+    </pattern>
+    <g id="tip" fill="#ffdb8d">
+      <path d="M70 56 48 32l18 10 4-23 4 23 18-10Z"/>
+      <path d="M19 54V19h30L32 27l-5 12zm102 0V19H91l17 8 5 12Z"/>
+      <path d="M25 67Q41 35 62 61M115 67Q99 35 78 61" fill="none" stroke="#e6a44e" stroke-width="3"/>
+    </g>
+  </defs>
+  <rect width="140" height="208" fill="url(#velvet)"/>
+  <rect x="7" y="7" width="126" height="194" rx="6" fill="url(#weave)" stroke="url(#foil)" stroke-width="3"/>
+  <use href="#tip"/><use href="#tip" transform="rotate(180 70 104)"/>
+  <circle cx="70" cy="104" r="48" stroke="url(#foil)" stroke-width="3" fill="#250c19"/>
+  <circle cx="70" cy="104" r="41" stroke="url(#foil)" stroke-width="6" fill="none" stroke-dasharray="8.05 8.05"/>
+  <path fill="url(#foil)" d="M70 70l9 20-6-3v20q14-1 14-16l-6 2 8-15 8 15-5-2q0 20-19 23v12l-3 10-3-10v-12q-19-3-19-23l-5 2 8-15 8 15-6-2q0 15 14 16V87l-6 3z"/>
+</svg>

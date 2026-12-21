@@ -405,15 +405,14 @@
     async function dropOne(x) {
       const my = session;
       const r = await api('/games/coinpush/drop', { tier, x });
-      if (my !== session) return;
-      setUser(r.user);
+      if (!alive || my !== session) return;
       showBalance(r.user.balance - r.drop.payout);
       st.jackpot.pool = r.jackpot.pool;
       st.tables[String(tier)] = r.table;
       renderJack();
       await animate(r.drop, r.table, my);
-      if (state.user) showBalance(state.user.balance);
-      if (my !== session) return;
+      if (!alive || my !== session) return;
+      setUser(r.user);
       table = r.table; renderSide();
       const d = r.drop;
       const wrapEl = $('.cp-wrap', view);

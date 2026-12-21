@@ -110,7 +110,7 @@
 
   route('zule', (view) => {
     view.innerHTML = `
-      <div class="game-shell">
+      <div class="game-shell" id="zl-slot">
         <div class="game-side">
           <div class="seg" id="zl-mode"><button data-m="manual" class="active">Ręcznie</button><button data-m="auto">Auto</button></div>
           ${G.betField('zl-bet', 'zule')}
@@ -372,6 +372,7 @@
     }
 
     function setBtns() {
+      btn.toggleAttribute('data-no-cost', busy || !!auto || pendingBonus);
       if (auto) { btn.className = 'btn btn-red btn-lg btn-block'; btn.innerHTML = 'Zatrzymaj auto'; btn.disabled = false; }
       else { btn.className = 'btn btn-green btn-lg btn-block'; btn.innerHTML = mode === 'auto' ? `${I.slots}Start auto` : `${I.slots}Kręć`; btn.disabled = busy; }
       buyBtn.disabled = busy || !!auto;

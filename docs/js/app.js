@@ -107,10 +107,11 @@ const App = (() => {
   const CFG = window.DK_CONFIG || {};
   const configured = () => /^https?:\/\//.test(CFG.supabaseUrl || '') && !!CFG.supabaseKey;
 
+  const sessionKey = CFG.sessionKey || 'dk.token';
   const session = {
     mem: null,
-    get() { try { return localStorage.getItem('dk.token') ?? this.mem; } catch { return this.mem; } },
-    set(t) { this.mem = t; try { if (t) localStorage.setItem('dk.token', t); else localStorage.removeItem('dk.token'); } catch { /* brak dostępu */ } },
+    get() { try { return localStorage.getItem(sessionKey) ?? this.mem; } catch { return this.mem; } },
+    set(t) { this.mem = t; try { if (t) localStorage.setItem(sessionKey, t); else localStorage.removeItem(sessionKey); } catch { /* brak dostępu */ } },
   };
 
   /** Losowy identyfikator tej przeglądarki – pomaga wykrywać zakładanie wielu kont na jednym urządzeniu. */
@@ -273,15 +274,20 @@ const App = (() => {
     const headers = { 'Content-Type': 'application/json', apikey: CFG.supabaseKey };
     if (String(CFG.supabaseKey).startsWith('eyJ')) headers.Authorization = 'Bearer ' + CFG.supabaseKey;
     const readOnly = READ_ONLY.has(fn);
+    const token = session.get(), order = ++requestNo, view = viewNo, account = accountNo;
+    const checkSession = () => {
+      if (account !== accountNo || token !== session.get()) throw new Error('Sesja uległa zmianie');
+    };
 
     for (let attempt = 0; ; attempt++) {
+      checkSession();
       const canRetry = attempt < (readOnly ? 3 : 2);
       let res;
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : 0;
       try {
         res = await fetch(CFG.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, {
-          method: 'POST', headers, body: JSON.stringify({ p_token: session.get(), ...args }), signal: ctrl?.signal,
+          method: 'POST', headers, body: JSON.stringify({ p_token: token, ...args }), signal: ctrl?.signal,
         });
       } catch (e) {
         // zakład w wyścigu ma identyfikator żądania (p_req) – powtórzony nie pobierze stawki drugi raz
@@ -295,11 +301,13 @@ const App = (() => {
       }
       let data = null;
       try { data = await res.json(); } catch { /* brak treści */ }
+      checkSession();
       if (!res.ok) {
         const transient = ROLLED_BACK.has(data?.code) || (readOnly && [502, 503, 504, 520, 522, 524].includes(res.status));
         if (transient && canRetry) { await wait(250 * (attempt + 1) + Math.random() * 200); continue; }
         if (res.status === 401) {
           session.set(null);
+          resetBalance();
           if (state.user) { state.user = null; renderChrome(); }
         }
         if (res.status === 404 && data?.code === 'PGRST202') throw new Error('Baza nie jest skonfigurowana – uruchom plik supabase/schema.sql w Supabase.');
@@ -307,7 +315,17 @@ const App = (() => {
         throw new Error(data?.message || `Błąd (${res.status})`);
       }
       if (data && data.error) throw new Error(data.error);
-      if (data && data.token) session.set(data.token);
+      if (data?.token) { session.set(data.token); resetBalance(); }
+      // Zapamiętujemy odpowiedź przed animacją, bo po wyjściu jej zakończenie może już nie nastąpić.
+      if (data?.user && Number.isFinite(data.user.balance)) {
+        const u = data.user;
+        snapshots.set(u, { order, account: accountNo, plinko: fn === 'dk_plinko_drop' });
+        if (path.startsWith('/games/') && !readOnly && currentBalance(u)) {
+          if (view !== viewNo) setUser(u, true);
+          // Bezpieczny krok w Minach, Wieży lub Przeprawie nie ma wypłaty ani końcowego setUser.
+          else if (data.game?.status !== 'running') pendingUser = latestUser = u;
+        }
+      }
       if (fn === 'dk_logout') session.set(null);
       return data ?? {};
     }
@@ -353,7 +371,8 @@ const App = (() => {
     document.addEventListener('keydown', onKey);
     root.append(back);
     onMount?.(back.querySelector('.modal'), close);
-    $('input', back)?.focus();
+    if (matchMedia('(max-width: 1100px)').matches) $('.modal-head .close', back).focus({ preventScroll: true });
+    else $('input', back)?.focus();
     return close;
   }
 
@@ -671,8 +690,49 @@ const App = (() => {
   }
 
   // ───────────────────────── saldo ─────────────────────────
-  function setUser(user) {
-    const prev = state.user?.balance, prevAch = state.user?.ach?.n, prevVip = state.user?.vip?.index;
+  // Konto do obliczeń i kwota widoczna na pasku to dwie różne rzeczy.
+  const snapshots = new WeakMap();
+  let requestNo = 0, viewNo = 0, accountNo = 0;
+  let latestUser = null, pendingUser = null;
+  const betUser = () => latestUser ?? state.user;
+
+  function currentBalance(user) {
+    const next = snapshots.get(user), prev = snapshots.get(betUser());
+    if (!next) return user === state.user;
+    if (next.account !== accountNo || (state.user && state.user.id !== user.id)) return false;
+    if (!prev || prev.account !== accountNo) return true;
+    // Równoległe kulki serwer może rozliczyć w innej kolejności niż zostały wysłane.
+    if (next.plinko && prev.plinko && user.prestige === betUser().prestige &&
+        Number.isFinite(user.wagered) && Number.isFinite(betUser().wagered) && user.wagered !== betUser().wagered)
+      return user.wagered > betUser().wagered;
+    return next.order >= prev.order;
+  }
+
+  function stopBalance() {
+    cancelAnimationFrame(balRaf);
+    balNow = state.shownBalance = null;
+  }
+  function resetBalance() {
+    accountNo++;
+    latestUser = pendingUser = null;
+    stopBalance();
+  }
+  function revealBalance(instant = false) {
+    if (pendingUser) setUser(pendingUser, instant);
+  }
+  function setUser(user, instant = false) {
+    if (user === pendingUser && pendingUser) {
+      // W międzyczasie mogła dojść nowsza odpowiedź, np. po odebraniu bonusu.
+      pendingUser = null;
+      user = latestUser;
+    } else {
+      if (!currentBalance(user)) return;
+      latestUser = user;
+      if (pendingUser) return;
+    }
+    const from = balNow ?? state.shownBalance ?? state.user?.balance;
+    stopBalance();
+    const prevAch = state.user?.ach?.n, prevVip = state.user?.vip?.index;
     state.user = user;
     // awans VIP (ten sam gracz, wyższy poziom) – po chwili, żeby nie zdradzić wyniku przed końcem animacji gry
     if (user?.vip && prevVip != null && Number(user.vip.index) > Number(prevVip) && typeof FX !== 'undefined') {
@@ -680,16 +740,19 @@ const App = (() => {
       setTimeout(() => FX.vipUp(v), 2200);
     }
     if (user?.ach && prevAch !== undefined && user.ach.n > prevAch && typeof Social !== "undefined") Social.achUnlocked();
-    state.shownBalance = null;
-    const from = balNow ?? prev;
     renderChrome();
-    if (user && prev !== undefined && prev !== user.balance) { flashBalance(user.balance > prev); tweenBalance(from, user.balance); }
+    if (!instant && user && from != null && from !== user.balance) {
+      flashBalance(user.balance > from);
+      tweenBalance(from, user.balance);
+    }
     tokenPill();
     document.dispatchEvent(new CustomEvent('dk:user'));   // np. ostrzeżenie „To X% Twojego salda” przy polu stawki
   }
   /** Chwilowo pokazuje inne saldo (np. po pobraniu stawki, zanim animacja gry się skończy). */
   function showBalance(cents) {
-    const from = balNow ?? state.user?.balance;
+    if (!pendingUser) return; // spóźniona animacja po rozliczeniu lub zmianie konta
+    const from = balNow ?? state.shownBalance ?? state.user?.balance;
+    stopBalance();
     state.shownBalance = cents;
     if (from != null && from !== cents) tweenBalance(from, cents);
     else { const el = $('#bal-amount'); if (el) el.textContent = fmt(cents); }
@@ -698,7 +761,6 @@ const App = (() => {
   /** Saldo w nagłówku „przelicza się” płynnie do nowej wartości (dłużej przy większej zmianie). */
   let balRaf = 0, balNow = null;
   function tweenBalance(from, to) {
-    cancelAnimationFrame(balRaf);
     const t0 = performance.now(), dur = Math.min(1500, 650 + 220 * Math.log10(1 + Math.abs(to - from) / 100));
     const paint = (v) => { balNow = v; const el = $('#bal-amount'); if (el) el.textContent = fmt(v); };
     paint(from);
@@ -725,6 +787,7 @@ const App = (() => {
 
   async function logout() {
     try { await api('/auth/logout', {}); } catch { /* ignoruj */ }
+    resetBalance();
     state.user = null;
     location.hash = '#/';
     renderChrome();
@@ -1004,7 +1067,7 @@ const App = (() => {
     if (!el) return;
     const u = state.user;
     el.innerHTML = u && u.approved === false ? `<div class="notice">${I.shield}<div><b>Twoje konto czeka na akceptację administratora.</b>
-      Do tego czasu nie możesz grać ani odbierać bonusów. Napisz do administratora – po akceptacji dostaniesz żetony powitalne.
+      Po akceptacji dostaniesz żetony powitalne i możesz zacząć grę. Nie musisz nic robić.
       <button class="btn btn-sm" id="notice-refresh">Sprawdź ponownie</button></div></div>` : '';
     $('#notice-refresh', el)?.addEventListener('click', async () => {
       try { const { user } = await api('/me'); setUser(user); if (user?.approved) toast('Konto zaakceptowane – miłej gry!', 'ok'); }
@@ -1138,51 +1201,72 @@ const App = (() => {
   function route(name, fn) { routes[name] = fn; }
   function onLeave(fn) { leaveHandlers.push(fn); }
 
-  /**
-   * Telefon: pasek z głównym przyciskiem gry przyklejony nad dolnym menu.
-   * Kopiuje przyciski akcji z panelu gry (Graj / Zakręć / Rozdaj / Dobierz…) i pokazuje się tylko wtedy,
-   * gdy żadnego z prawdziwych przycisków nie widać na ekranie. Kliknięcie w kopię klika oryginał.
-   */
+  // Te same przyciski pozostają w grze (obsługa dotyku, disabled i inert).
+  // Na wąskim ekranie rezerwujemy pod przewijaną treścią miejsce na ich wiersze.
   function mobileActions(view) {
     const side = $('.game-side', view);
     if (!side) return;
-    const srcs = $$('button.btn-green, button[data-a]', side).filter((b) => !b.closest('.chat-box, .presets, form, details'));
-    if (!srcs.length) return;
-    const mq = matchMedia('(max-width: 640px)');
-    const bar = document.createElement('div');
-    bar.className = 'm-act';
-    bar.setAttribute('aria-hidden', 'true');           // to tylko skrót – prawdziwe przyciski są w panelu
-    document.body.append(bar);
-    const onScreen = new Set();
-    let raf = 0;
-    const sync = () => {
-      raf = 0;
-      const vis = srcs.filter((b) => b.isConnected && b.offsetParent !== null);
-      const html = vis.map((b) => `<button type="button" tabindex="-1" class="${b.className}" data-i="${srcs.indexOf(b)}"${b.disabled ? ' disabled' : ''}>${b.innerHTML}</button>`).join('');
-      if (bar._h !== html) { bar._h = html; bar.innerHTML = html; }
-      const show = mq.matches && vis.length > 0 && !vis.some((b) => onScreen.has(b)) && !document.body.classList.contains('nav-open');
-      bar.classList.toggle('show', show);
-      // przycisk w panelu, częściowo widoczny pod paskiem, nie prześwituje spod niego
-      srcs.forEach((b) => { if (show) b.dataset.mhid = ''; else delete b.dataset.mhid; });
-    };
-    const later = () => { if (!raf) raf = requestAnimationFrame(sync); };
-    const io = new IntersectionObserver((es) => { es.forEach((e) => (e.isIntersecting ? onScreen.add(e.target) : onScreen.delete(e.target))); later(); },
-      { rootMargin: '0px 0px -70px 0px', threshold: 0.6 });
-    srcs.forEach((b) => io.observe(b));
-    const mo = new MutationObserver(later);
-    mo.observe(side, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'class', 'hidden', 'style'] });
-    const srcOf = (e) => { const c = e.target.closest('button[data-i]'); const b = c && srcs[+c.dataset.i]; return b && !b.disabled ? b : null; };
-    // część gier reaguje już na wciśnięcie (np. wypłata w Crashu) – przekazujemy je od razu, kliknięcie potem
-    bar.addEventListener('pointerdown', (e) => { const b = srcOf(e); if (b && e.button === 0) b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: e.pointerType })); });
-    bar.addEventListener('click', (e) => { const b = srcOf(e); if (b) b.click(); });
-    mq.addEventListener('change', later);
+    const main = view.closest('.main');
+    const mq = matchMedia('(max-width: 1100px)');
+    const poker = $('#sp-actions', view);
+    const wheel = $('.r-dock', view);
+    const chips = $('#lr-stage', view) && $('#chips', side);
+    const observer = new MutationObserver(sync);
+    let placed = [];
+    function sync() {
+      const primary = [], secondary = [];
+      if (mq.matches && !wheel) {
+        const buttons = $$('button.btn-lg, button[data-a], button[data-dock-action], #sp-bots, #sp-leave, #mn-rand, #tw-rand, #lr-double, #lr-clear', side);
+        if (poker) buttons.push(...$$('button[data-a]', poker));
+        for (const btn of buttons) {
+          if (btn.closest('.chat-box, .presets, form, details, [hidden], .hidden') || !btn.getClientRects().length) continue;
+          const extra = btn.dataset.a || btn.dataset.dockAction === 'sell';
+          (extra ? secondary : primary).push(btn);
+        }
+      }
+      const next = [...primary, ...secondary];
+      const layout = !mq.matches ? '' : wheel ? 'wheel' : chips ? 'chips'
+        : primary.length && secondary.length ? 'two' : next.length ? 'one' : '';
+      if (main.dataset.dock === layout && next.length === placed.length && next.every((b, i) => b === placed[i])) return;
+      observer.disconnect();
+      for (const b of placed) {
+        b.removeAttribute('data-slot');
+        b.style.removeProperty('--column');
+        b.style.removeProperty('--columns');
+      }
+      placed = next;
+      const row = (buttons, level) => buttons.forEach((b, i) => {
+        b.dataset.slot = level;
+        b.style.setProperty('--column', i);
+        b.style.setProperty('--columns', buttons.length);
+      });
+      row(primary, 'base');
+      row(secondary, primary.length ? 'extra' : 'base');
+      if (layout) main.dataset.dock = layout;
+      else main.removeAttribute('data-dock');
+      if (mq.matches && !wheel) {
+        const opts = { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] };
+        observer.observe(side, opts);
+        if (poker) observer.observe(poker, opts);
+      }
+    }
+    mq.addEventListener('change', sync);
     sync();
-    onLeave(() => { srcs.forEach((b) => delete b.dataset.mhid); io.disconnect(); mo.disconnect(); mq.removeEventListener('change', later); bar.remove(); });
+    if (mq.matches) main.scrollTop = 0;
+    onLeave(() => {
+      observer.disconnect();
+      mq.removeEventListener('change', sync);
+      if (mq.matches) main.scrollTop = 0;
+      main.removeAttribute('data-dock');
+    });
   }
 
   function render() {
     leaveHandlers.forEach((fn) => { try { fn(); } catch { /* ignoruj */ } });
     leaveHandlers = [];
+    viewNo++;
+    revealBalance(true);
+    stopBalance();
     const name = location.hash.replace(/^#\/?/, '').split('?')[0];
     // przy przejściu do innej strony uciszamy dźwięki zaplanowane przez poprzednią grę
     if (typeof Sound !== 'undefined' && (routes[name] ? name : '') !== state.route) Sound.cancel();
@@ -1989,7 +2073,7 @@ const App = (() => {
   }
 
   return {
-    state, I, api, toast, openModal, ask, authModal, walletModal, setUser, showBalance, requireLogin,
+    state, I, api, toast, openModal, ask, authModal, walletModal, setUser, showBalance, betUser, revealBalance, requireLogin,
     route, onLeave, render, start, coin, logoSvg, fmt, amt, esc, ago, dateTime, $, $$,
     GAMES, gameName, gameOff, loginWall, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut, nk, pzBadge, nbSet, pzLoad,
   };

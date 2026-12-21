@@ -2,51 +2,128 @@
    Rundy prowadzi baza według własnego zegara; strona co chwilę pobiera stan stołu. */
 'use strict';
 
+// Osobny zegar i jedna pętla odczytu na ekran. Wznowienie nigdy nie powtarza ruchu gracza.
+function liveConnection(view, statePath, apply, options = {}) {
+  const note = document.createElement('div');
+  note.className = 'live-connection';
+  note.setAttribute('role', 'alert');
+  note.textContent = 'Brak połączenia. Czekamy na aktualne dane z gry.';
+  note.hidden = true;
+  (document.querySelector('.topbar') || view).append(note);
+
+  let offset = null, frozen = null, stopped = false;
+  let reads = 0;
+  let issued = 0, accepted = 0, generation = 0, timer = 0, cycle = 0;
+  const now = () => frozen ?? (Date.now() + (offset || 0));
+  function pause() {
+    if (stopped) return;
+    generation++; // odpowiedź sprzed przerwy nie może wznowić gry
+    if (frozen !== null) return;
+    frozen = now();
+    note.hidden = false;
+    options.lock?.(true);
+  }
+
+  async function load(path, body) {
+    const read = path === statePath;
+    if (stopped || (!read && frozen !== null)) throw new Error('Brak połączenia z grą.');
+    const id = ++issued, start = Date.now(), gen = generation;
+    // App.api ponawia nieudane odczyty. Ograniczamy też czas wskazań z ostatniej rundy,
+    // gdy sieć milczy bez błędu i przeglądarka nie zgłosiła zdarzenia offline.
+    const current = () => !stopped && gen === generation && id > accepted && (!read || id === issued);
+    if (read) reads++;
+    // Po zmianie wykresu w trakcie przerwy wolny odczyt nie może zatrzymać pętli.
+    // Dopuszczamy tylko jeden równoległy odczyt, nigdy ponowienie zlecenia.
+    const recover = read && frozen !== null && reads === 1 && options.recoverAfter;
+    const guard = setTimeout(() => {
+      if (!current()) return;
+      if (recover && reads === 1 && navigator.onLine) {
+        schedule(0);
+        return;
+      }
+      // Jeden dodatkowy odczyt na początku przerwy. Nie czekaj na długi timeout
+      // poprzedniego, ale też nie dokładaj kolejnych zapytań, gdy sieć milczy.
+      const first = frozen === null;
+      pause();
+      if (first && read) schedule(1000);
+    }, recover || 5000);
+    let r, params;
+    try {
+      params = options.params ? options.params(body, read) : body;
+      r = await App.api(path, params);
+      if (!Number.isFinite(r?.now)) throw new Error('Brak aktualnych danych z gry.');
+    } catch (e) {
+      if (current() && read) pause();
+      throw e;
+    } finally {
+      clearTimeout(guard);
+      if (read) reads--;
+    }
+
+    if (!current()) {
+      if (!read && gen !== generation) throw new Error('Połączenie przerwane. Sprawdź wynik przed kolejnym ruchem.');
+      return r;
+    }
+    if (read && options.outdated?.(params)) {
+      schedule(100);
+      return r;
+    }
+    accepted = id;
+    const resumed = frozen !== null;
+    const off = r.now - Math.round((start + Date.now()) / 2);
+    offset = options.smooth && !resumed && offset !== null && Math.abs(off - offset) <= 2000
+      ? Math.round(offset * 0.8 + off * 0.2) : off;
+    frozen = null;
+    if (resumed) options.lock?.(false);
+    apply(r, resumed);
+    note.hidden = true;
+    return r;
+  }
+
+  let interval, busy;
+  function schedule(ms) {
+    clearTimeout(timer);
+    cycle++;
+    if (!stopped) timer = setTimeout(refresh, ms);
+  }
+  async function refresh() {
+    clearTimeout(timer);
+    if (stopped) return;
+    const n = ++cycle;
+    if (!document.hidden && !busy() && (!options.recoverAfter || reads < 2)) {
+      try { await load(statePath); } catch { /* kolejna próba tylko dla odczytu */ }
+    }
+    if (!stopped && n === cycle) timer = setTimeout(refresh, typeof interval === 'function' ? interval() : interval);
+  }
+  function poll(ms, isBusy) {
+    interval = ms;
+    busy = isBusy;
+    window.addEventListener('offline', pause);
+    window.addEventListener('online', refresh);
+    if (!navigator.onLine) pause();
+    refresh();
+  }
+  App.onLeave(() => {
+    stopped = true;
+    clearTimeout(timer);
+    window.removeEventListener('offline', pause);
+    window.removeEventListener('online', refresh);
+    note.remove();
+  });
+  return { now, load, poll, refresh, schedule, get reading() { return reads > 0; }, get paused() { return frozen !== null; } };
+}
+
 (() => {
   const { I, api, toast, coin, fmt, amt, esc, nk, $, $$, route, onLeave, setUser, requireLogin, state } = App;
   const G = Games;
   const fmtX = (m) => Number(m).toFixed(2).replace('.', ',') + '×';
 
-  // ── zegar bazy (żeby wszyscy widzieli te same odliczania) ──
-  // Przesunięcie zegara bierzemy z odpowiedzi o najkrótszym czasie przelotu (jak NTP) – przy dłuższym przelocie
-  // środek przedziału bywa przesunięty o kilkadziesiąt ms. Najlepszy czas powoli „starzeje się”, żeby zegar nadążał.
-  let clockOffset = 0, bestRtt = Infinity;
-  const srvNow = () => Date.now() + clockOffset;
-  async function fetchState(path, body) {
-    const sent = Date.now();
-    const r = await api(path, body);
-    if (r && r.now) {
-      const got = Date.now(), rtt = got - sent;
-      bestRtt = Math.min(bestRtt * 1.03 + 1, 5000);
-      if (rtt <= bestRtt) { bestRtt = rtt; clockOffset = r.now - Math.round((sent + got) / 2); }
-    }
-    return r;
-  }
   /** Odświeża saldo w nagłówku tylko, gdy się zmieniło. */
   function syncUser(u) {
     if (u && state.user && (u.balance !== state.user.balance || u.wagered !== state.user.wagered || u.approved !== state.user.approved
       || JSON.stringify(u.tokens || {}) !== JSON.stringify(state.user.tokens || {}))) setUser(u);
   }
-  /** Powtarzane pobieranie stanu; kończy się po opuszczeniu strony. */
-  function poller(fn, interval, onError) {
-    let stopped = false, timer = 0, fails = 0;
-    const run = async () => {
-      if (stopped) return;
-      if (!document.hidden) {
-        try { await fn(); fails = 0; } catch (e) { fails++; if (onError && fails >= 2) onError(e); }
-      }
-      if (!stopped) timer = setTimeout(run, typeof interval === 'function' ? interval() : interval);
-    };
-    run();
-    onLeave(() => { stopped = true; clearTimeout(timer); });
-    return () => { clearTimeout(timer); run(); };       // natychmiastowe odświeżenie
-  }
   const secs = (ms) => Math.max(0, Math.ceil(ms / 1000));
-  /** Komunikat w polu statusu, gdy gra nie może połączyć się z bazą. */
-  const connError = (el) => (e) => {
-    if (!el) return;
-    el.innerHTML = `<b class="neg">Brak połączenia z grą.</b> ${esc(e.message)}`;
-  };
   const liveBadge = '<span class="live-badge"><i></i>NA ŻYWO</span>';
 
   function resultsList(players, opts = {}) {
@@ -402,9 +479,9 @@
         if (!r) return old ? old.wheel.spin(n, left) : undefined;
         if (r.spinning) r.settle();                          // poprzedni rzut nie skończył się (karta była w tle)
         if (!on) r.begin();                                  // START bez zamknięcia zakładów na ekranie (np. wejście w trakcie)
-        if (left < 2200) { r.cancel(); r.setRest(n); return; }   // za późno na rzut: pętle idle wracają, kulka od razu w kieszeni
-        // zapas na policzenie rzutu (kulka ma leżeć w kieszeni, zanim serwer ogłosi wynik)
-        try { await r.spin(n, left - 500); } catch (e) { console.warn('Ruletka 3D:', e); r.cancel(); r.setRest(n); }
+        const spinMs = left - 500;                         // zapas przed ogłoszeniem wyniku
+        if (spinMs < 2100) { r.cancel(); r.setRest(n); return; }
+        try { await r.spin(n, spinMs); } catch (e) { console.warn('Ruletka 3D:', e); r.cancel(); r.setRest(n); }
       },
       destroy() { dead = true; impl?.dispose(); old?.wheel.destroy(); },
       get animated() { return !!impl; },
@@ -530,7 +607,7 @@
     let st = null, preparedRound = null, spunRound = null, landedRound = null, poppedRound = null, backRound = null, histKey = '';
     const pending = new Map();
     const chipStack = new Map();          // pole → kolejne żetony położone w tej rundzie (do zdejmowania prawym przyciskiem)
-    let sendTimer = 0, sending = false;
+    let sendTimer = 0, sending = false, removing = false;
 
     let chip = G.stake.chip('live_roulette');     // wspólna ostatnia stawka
     const drawChipBtns = () => $$('.chip-btn[data-v]', view).forEach((b) => b.classList.toggle('active', +b.dataset.v === chip));
@@ -572,13 +649,14 @@
         // animacja „wskoczenia” tylko dla nowego żetonu, nie przy zmianie kwoty czy podglądzie
         if (!fresh) $$('.chip-on', el).forEach((c) => c.classList.add('still'));
       });
-      $('#lr-mine').innerHTML = amt(mineConfirmed() + pendingSum());
       const m = mineConfirmed() + pendingSum();
+      $('#lr-mine').innerHTML = amt(m);
+      $('#lr-double').dataset.cost = 'Suma: ' + fmt(m) + ' ŻK';
       $('#lr-mmine').innerHTML = m ? `Moje: ${amt(m)}` : '';
     }
 
     function drawStatus() {
-      if (!st) return;
+      if (!st || link.paused) return;
       const now = srvNow();
       let text, pct;
       if (st.phase === 'betting') {
@@ -664,9 +742,10 @@
     }
     let ballDown = null;                 // runda, w której kulka już leży w kieszeni
     function landed(roundId, show = true) {
+      if (!alive || !st) return;
       ballDown = roundId;
-      crowdReact(roundId);
-      if (!alive || !st || st.roundId !== roundId) return;
+      if (!link.paused) crowdReact(roundId);
+      if (st.roundId !== roundId) return;
       landedRound = roundId;
       G.pushRecent(stage, String(st.number), false, 'n-' + App.colorOf(st.number), wheel.animated);
       if (!show) { backToBoard(roundId); return; }
@@ -675,8 +754,10 @@
     }
 
     let setFair = null;
-    function apply(r) {
+    function apply(r, resumed) {
       const prevRound = st?.roundId;
+      if (resumed && prevRound !== r.roundId) { crowdRound = prevRound; ballDown = null; }
+      if (prevRound !== r.roundId) { clearTimeout(sendTimer); pending.clear(); }
       st = r;
       (setFair ||= liveExtras(view, 'live_roulette'))(r.fair);
       syncUser(r.user);
@@ -700,7 +781,20 @@
       popResult();
     }
 
-    const refresh = poller(async () => { if (!sending) apply(await fetchState('/live/roulette')); }, 1000, connError($('#lr-status .ls-text')));
+    const link = liveConnection(view, '/live/roulette', apply, {
+      lock(paused) {
+        board.inert = $('#lr-presets').inert = paused;
+        $('#lr-clear').disabled = $('#lr-double').disabled = paused;
+        if (paused) {
+          clearTimeout(sendTimer);
+          pending.clear();
+          drawBoard();
+        }
+      },
+    });
+    const { now: srvNow, load } = link;
+    link.poll(1000, () => sending || removing);
+    onLeave(() => { clearTimeout(sendTimer); pending.clear(); });
     G.buildHotspots(board);
     const ro = new ResizeObserver(() => {
       G.buildHotspots(board);                                   // strefy narysowane od nowa – żetony też
@@ -710,13 +804,16 @@
     ro.observe(board);
     onLeave(() => ro.disconnect());
 
-    async function flush() {
+    async function flush(preset) {
       sendTimer = 0;
-      if (!pending.size || sending) return;
+      if (!alive || link.paused || !pending.size || sending) return;
       const bets = [...pending].map(([k, v]) => keyToBet(k, v));
       pending.clear();
       sending = true;
-      try { apply(await fetchState('/live/roulette/bet', { bets })); } catch (e) { toast(e.message, 'err'); drawBoard(); }
+      try {
+        await load('/live/roulette/bet', { bets });
+        if (preset) toast(preset, 'ok');
+      } catch (e) { if (alive) { toast(e.message, 'err'); drawBoard(); } }
       finally { sending = false; if (pending.size) flush(); }
     }
 
@@ -729,7 +826,7 @@
 
     board.addEventListener('click', (e) => {
       const el = e.target.closest('[data-k]');
-      if (!el || !st) return;
+      if (!el || !st || link.paused) return;
       if (!requireLogin()) return;
       if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
       let a = chip;
@@ -746,12 +843,11 @@
     });
     // prawy przycisk albo przytrzymanie palcem: zdejmuje ostatni żeton z pola (niewysłany – od razu, wysłany – przez serwer)
     G.longPress(board);
-    let removing = false;
     board.addEventListener('contextmenu', async (e) => {
       const el = e.target.closest('[data-k]');
       if (!el) return;
       e.preventDefault();
-      if (!st || removing || !requireLogin()) return;
+      if (link.paused || !st || removing || !requireLogin()) return;
       if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – nie można zdjąć żetonu', 'err');
       const k = el.dataset.k, stack = chipStack.get(k) || [];
       const p = pending.get(k) || 0;
@@ -766,7 +862,7 @@
       if (!mineOn) return;
       const a = Math.min(stack.length ? stack.pop() : chip, mineOn);
       removing = true;
-      try { apply(await fetchState('/live/roulette/remove', { bet: keyToBet(k, a) })); Sound.play('chip'); }
+      try { await load('/live/roulette/remove', { bet: keyToBet(k, a) }); Sound.play('chip'); }
       catch (err) { toast(err.message, 'err'); stack.push(a); }
       finally { removing = false; }
     });
@@ -780,10 +876,10 @@
     board.addEventListener('mouseleave', clearHl);
 
     $('#lr-clear').onclick = async () => {
-      if (!requireLogin() || !st) return;
+      if (link.paused || !requireLogin() || !st) return;
       pending.clear();
       if (!mineConfirmed()) { drawBoard(); return; }
-      try { apply(await fetchState('/live/roulette/clear', {})); toast('Wycofano Twoje zakłady', 'ok'); } catch (e) { toast(e.message, 'err'); }
+      try { await load('/live/roulette/clear', {}); toast('Wycofano Twoje zakłady', 'ok'); } catch (e) { toast(e.message, 'err'); }
     };
     G.presetPanel($('#lr-presets'), {
       chip: () => chip,
@@ -794,7 +890,7 @@
         return mine;
       },
       apply(map, name) {
-        if (!requireLogin() || !st) return;
+        if (link.paused || !requireLogin() || !st) return;
         if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
         const sum = [...map.values()].reduce((a, v) => a + v, 0);
         if (sum > room()) return toast('Ten preset przekroczyłby Twoje saldo albo limit stawki w rundzie', 'err');
@@ -805,12 +901,11 @@
         }
         Sound.play('chip');
         drawBoard();
-        flush();
-        toast(`Postawiono: ${name} (${fmt(sum)} ŻK)`, 'ok');
+        flush(`Postawiono: ${name} (${fmt(sum)} ŻK)`);
       },
     });
     $('#lr-double').onclick = () => {
-      if (!requireLogin() || !st) return;
+      if (link.paused || !requireLogin() || !st) return;
       if (st.phase !== 'betting' || bettingLeft() < 800) return toast('Zakłady zamknięte – poczekaj na następną rundę', 'err');
       const mine = new Map();
       for (const b of st.bets.filter((x) => x.mine)) mine.set(betKey(b), (mine.get(betKey(b)) || 0) + b.amount);
@@ -822,7 +917,6 @@
       drawBoard();
       flush();
     };
-    void refresh;
   });
 
   // ═════════════════════════ CRASH (na żywo) ═════════════════════════
@@ -948,7 +1042,7 @@
     let lastPh = null, lastCount = null;
     function frame() {
       raf = requestAnimationFrame(frame);
-      if (!st) return;
+      if (!st || link.paused) return;
       const ph = phase();
       if (lastPh && ph !== lastPh) {
         if (ph === 'flying') Sound.play('launch');
@@ -1011,7 +1105,7 @@
     function setBtn() {
       const ph = phase();
       const mine = me();
-      btn.disabled = busy;
+      btn.disabled = link.paused || busy;
       btn.classList.remove('btn-green', 'btn-orange', 'btn-red');
       if (ph === 'betting') {
         if (mine) { btn.innerHTML = 'Wycofaj zakład'; btn.classList.add('btn-red'); btn.dataset.act = 'cancel'; }
@@ -1028,7 +1122,8 @@
     }
 
     let setFair = null, prevStatus = new Map();
-    function apply(r) {
+    function apply(r, resumed) {
+      if (resumed) { lastPh = null; prevStatus.clear(); }
       st = r;
       (setFair ||= liveExtras(view, 'crash'))(r.fair);
       syncUser(r.user);
@@ -1063,18 +1158,14 @@
       setBtn();
     }
 
-    // numerujemy zapytania: odpowiedź starsza niż już pokazana (np. odświeżenie wysłane przed wypłatą) jest pomijana
-    let reqNo = 0, appliedNo = 0;
-    const load = async (path, body) => { const n = ++reqNo; const r = await fetchState(path, body); if (n > appliedNo) { appliedNo = n; apply(r); } };
-    poller(async () => { if (!busy) await load('/live/crash'); }, () => (phase() === 'flying' ? 350 : 1000), (e) => {
-      multEl.textContent = '—'; multEl.className = 'cr-mult wait';
-      subEl.innerHTML = `<b>Brak połączenia z grą.</b> ${esc(e.message)}`; subEl.className = 'cr-sub bad';
-    });
+    const link = liveConnection(view, '/live/crash', apply, { lock: setBtn });
+    const { now: srvNow, load } = link;
+    link.poll(() => phase() === 'flying' ? 350 : 1000, () => busy);
     const btnTimer = setInterval(() => { if (!busy) setBtn(); }, 250);
     onLeave(() => clearInterval(btnTimer));
 
     async function act(a) {
-      if (busy || !requireLogin() || !st) return;
+      if (link.paused || busy || !requireLogin() || !st) return;
       busy = true; setBtn();
       try {
         if (a === 'bet') { await load('/live/crash/bet', { amount: getBet() / 100, auto: autoVal() }); Sound.play('chip'); }
@@ -1101,6 +1192,19 @@
   // Rundy jak w Crashu: 10 s zakupów po kursie startowym 100, potem kurs skacze w górę i w dół,
   // aż w losowej chwili (najpóźniej po 3 min) przychodzi krach. W trakcie można dokupić albo sprzedać.
   // Przyszłych kursów strona nie zna – baza wysyła notowania tylko do bieżącego ticku.
+  // Odczyty kursu mogą odświeżać przyciski także w trakcie blokady.
+  function orderCooldown(render) {
+    const timers = new Map();
+    function start(kind) {
+      timers.set(kind, setTimeout(() => {
+        timers.delete(kind);
+        render();
+      }, 600));
+    }
+    onLeave(() => timers.forEach(clearTimeout));
+    return { start, active: (kind) => timers.has(kind) };
+  }
+
   route('stock', (view) => {
     view.innerHTML = `
       <div class="game-shell">
@@ -1115,10 +1219,10 @@
             </div>
             <button class="btn btn-ghost btn-sm btn-block" id="sx-auto-save" style="display:none">Zmień auto-sprzedaż</button>
           </div>
-          <button class="btn btn-orange btn-lg btn-block" id="sx-sell" style="display:none"></button>
+          <button class="btn btn-orange btn-lg btn-block" id="sx-sell" data-dock-action="sell" style="display:none"></button>
           <div class="sx-btns">
             <button class="btn btn-green btn-lg btn-block" id="sx-buy" disabled>${I.chart}Kup akcje</button>
-            <button class="btn btn-lg" id="sx-half" style="display:none">Sprzedaj połowę</button>
+            <button class="btn btn-lg" id="sx-half" data-dock-action="sell" style="display:none">Sprzedaj połowę</button>
           </div>
           <p class="dim" style="font-size:13px;margin:0">Każda runda zaczyna się od kursu <b>100</b> – przez 10 s przed startem kupujesz akcje po tej cenie.
             Potem kurs co 0,4 s skacze w górę i w dół – po równo, bez trendu – a w losowej chwili, przy dowolnym kursie, przychodzi <b>krach</b> (najpóźniej po 3 minutach). Niesprzedane akcje przepadają i startuje następna runda.
@@ -1256,7 +1360,7 @@
     const setCenter = (html) => { if (html !== centerHtml) { centerHtml = html; centerEl.innerHTML = html; } centerEl.hidden = !html; };
     function frame() {
       raf = requestAnimationFrame(frame);
-      if (!st) return;
+      if (!st || link.paused) return;
       draw();
       const now = srvNow();
       const crashing = crashView && now - crashView.at < 4500;
@@ -1313,20 +1417,20 @@
     function setBtns() {
       const mine = me(), bet = betting();
       const p = bet ? 100 : cur();
-      buyBtn.disabled = busy || !st;
+      buyBtn.disabled = link.paused || busy || cooldown.active('buy') || !st;
       label(buyBtn, mine ? 'more' : 'buy', `${I.chart}${mine ? 'Dokup' : 'Kup akcje'} po <b class="v"></b>`);
       setTxt(buyBtn, '.v', fmtP(p));
       sellBtn.style.display = mine ? '' : 'none';
-      sellBtn.disabled = busy;
+      sellBtn.disabled = link.paused || busy || cooldown.active('sell');
       halfBtn.style.display = !mine || bet ? 'none' : '';
-      halfBtn.disabled = busy;
+      halfBtn.disabled = link.paused || busy || cooldown.active('sell');
       if (mine) {
         if (bet) { label(sellBtn, 'undo', 'Wycofaj zakup (zwrot <b class="v"></b>&nbsp;ŻK)'); setTxt(sellBtn, '.v', fmt(mine.cost)); }
         else { label(sellBtn, 'sell', 'Sprzedaj wszystko za <b class="v"></b>&nbsp;ŻK'); setTxt(sellBtn, '.v', fmt(mine.value)); }
       }
       const changed = mine && (pctVal(tpIn, 100000) !== (mine.tp == null ? null : Number(mine.tp)) || pctVal(slIn, 99) !== (mine.sl == null ? null : Number(mine.sl)));
       autoSave.style.display = changed ? '' : 'none';
-      autoSave.disabled = busy;
+      autoSave.disabled = link.paused || busy;
     }
 
     function renderPos() {
@@ -1367,9 +1471,10 @@
     }
 
     let setFair = null, firstApply = true, lastRoundSeen = null;
-    function apply(r) {
+    function apply(r, resumed) {
       const prevRound = round;
       merge(r);
+      if (resumed) { crashView = null; shown = 0; wasBetting = null; }
       st = r;
       (setFair ||= liveExtras(view, 'stock'))(r.fair);
       syncUser(r.user);
@@ -1381,7 +1486,7 @@
         if (t) G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, bet: t.bet, kind: t.payout >= t.bet ? 'win' : 'push', note: t.auto === 'tp' ? 'Auto-sprzedaż: zysk' : 'Auto-sprzedaż: strata' });
         else if (prevRound !== null && r.round !== prevRound && crashView) { crashView.lost = myCost; Sound.later(250, 'lose'); }
       }
-      if (prevRound !== null && r.round !== prevRound && lastRoundSeen !== r.round) {
+      if (!resumed && prevRound !== null && r.round !== prevRound && lastRoundSeen !== r.round) {
         Sound.play('bomb');
         if (crashView && srvNow() - crashView.at < 3000) FXS?.crash({ mine: !!crashView.lost });
       }
@@ -1399,25 +1504,29 @@
       renderPos(); renderPlayers(); setBtns();
     }
 
-    let reqNo = 0, appliedNo = 0;
-    const since = () => (ticks.length ? ticks[ticks.length - 1][0] : 0);
-    const load = async (p, body) => { const n = ++reqNo; const r = await fetchState(p, { since: since(), ...body }); if (n > appliedNo) { appliedNo = n; apply(r); } return r; };
-    const refresh = poller(async () => { if (!busy) await load('/live/stock'); }, 500, (e) => {
-      subEl.innerHTML = `<b>Brak połączenia z giełdą.</b> ${esc(e.message)}`; subEl.className = 'cr-sub bad';
+    const cooldown = orderCooldown(setBtns);
+    const link = liveConnection(view, '/live/stock', apply, {
+      params: (body) => ({ since: ticks.at(-1)?.[0] ?? 0, ...body }),
+      lock: setBtns,
     });
-    const timer = setInterval(() => { if (st && !busy) { renderPos(); setBtns(); } }, 250);
+    const { now: srvNow, load, refresh } = link;
+    link.poll(500, () => busy);
+    const timer = setInterval(() => { if (st && !link.paused && !busy) { renderPos(); setBtns(); } }, 250);
     onLeave(() => clearInterval(timer));
 
     async function act(a) {
-      if (busy || !requireLogin() || !st) return;
+      const kind = a === 'auto' ? null : a === 'buy' ? 'buy' : 'sell';
+      if (link.paused || busy || cooldown.active(kind) || !requireLogin() || !st) return;
       busy = true; setBtns();
       try {
         if (a === 'buy') {
           await load('/live/stock/buy', { amount: getBet() / 100, tp: pctVal(tpIn, 100000), sl: pctVal(slIn, 99) });
+          cooldown.start(kind);
           Sound.play('chip');
         } else if (a === 'sell' || a === 'half') {
           const r = await load('/live/stock/sell', { part: a === 'half' ? 0.5 : 1 });
           if (r.refunded) toast(`Zakup wycofany – ${fmt(r.refunded)} ŻK wróciło na saldo`, 'ok');
+          cooldown.start(kind);
           const s = r.sold;
           if (s && s.payout > s.amount) FXS?.profit(s.payout / s.amount);
           if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, bet: s.amount, kind: s.payout >= s.amount ? 'win' : 'push', note: s.full ? 'Sprzedane' : 'Sprzedana połowa' });
@@ -1432,7 +1541,7 @@
     // sprzedaż już w chwili wciśnięcia – liczy się każdy ułamek sekundy
     for (const [b, a] of [[sellBtn, 'sell'], [halfBtn, 'half']]) {
       let skipUntil = 0;
-      b.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); skipUntil = Date.now() + 1500; act(a); });
+      b.addEventListener('pointerdown', (e) => { if (e.button !== 0 || b.disabled) return; e.preventDefault(); skipUntil = Date.now() + 1500; act(a); });
       b.onclick = () => { if (Date.now() < skipUntil) { skipUntil = 0; return; } act(a); };
     }
   });
@@ -1575,7 +1684,9 @@
       ticks = []; hist = []; split = null; shown = 0;
       $$('#gx-qbody tr').forEach((tr) => tr.classList.toggle('on', tr.dataset.v === vw));
       renderHead();
-      refresh();
+      renderSide();
+      // Trwający odczyt sam zleci pobranie ostatnio wybranego wykresu.
+      if (!link.reading) link.schedule(100);
     }
     function selectSym(s) {
       if (!names[s]) return;
@@ -1592,6 +1703,15 @@
       renderSide();
     }
     $$('#gx-side button').forEach((b) => { b.onclick = () => setSide(b.dataset.s); });
+    const cooldown = orderCooldown(renderSide);
+    const link = liveConnection(view, '/live/stock24', apply, {
+      recoverAfter: 1400,
+      // Przy powrocie A → B → A potrzebna jest pełna historia, nie przyrost A.
+      outdated: ({ view, since }) => view !== vw || (!ticks.length && since > 0),
+      params: (body) => ({ view: vw, since: ticks.at(-1)?.[0] ?? 0, ...body }),
+      lock: renderSide,
+    });
+    const { now: srvNow, load, refresh } = link;
     setSide(side);
     symSel.onchange = () => { selectSym(symSel.value); setView(symSel.value); };
     $$('#gx-range button').forEach((b) => {
@@ -1701,6 +1821,14 @@
       $('#gx-tk').textContent = vw;
       $('#gx-name').textContent = isIdx ? 'WIG-Piekło – indeks 8 spółek' : `${names[vw] || ''} · ${GX_MARKETS[quote(vw)?.market] || ''}`;
       if (!st) return;
+      if (!ticks.length) {
+        shown = lastTickT = 0;
+        priceEl.textContent = subEl.textContent = '–';
+        priceEl.className = 'cr-mult';
+        chgEl.textContent = '';
+        draw();
+        return;
+      }
       const q = isIdx ? st.index : quote(vw);
       if (!q) return;
       const p = isIdx ? null : myPos(vw);
@@ -1840,7 +1968,7 @@
     let lastTickT = 0;
     function frame() {
       raf = requestAnimationFrame(frame);
-      if (!st) return;
+      if (!st || link.paused) return;
       draw();
       if (!ticks.length) return;
       const c = cur();
@@ -1859,21 +1987,31 @@
     raf = requestAnimationFrame(frame);
     onLeave(() => cancelAnimationFrame(raf));
 
+    const betInput = $('#gx-bet');
+    function showAmount() {
+      const amount = btn.querySelector('.gx-amount');
+      if (amount) amount.textContent = getBet() > 0 ? fmt(getBet()) + ' ŻK' : '–';
+    }
+    betInput.addEventListener('input', renderSide);
+    betInput.closest('.input-group').addEventListener('click', renderSide);
+
     // ── panel zlecenia i pozycji ──
     function renderSide() {
       const q = st && quote(tsym), p = st && myPos(tsym);
       const conflict = p && p.side !== side;
       // przycisk zlecenia
-      const key = `${side}:${tsym}:${p ? 'add' : 'new'}`;
+      const key = `${side}:${tsym}:${conflict ? 'conflict' : p ? 'add' : 'new'}`;
       if (key !== btnKey) {
         btnKey = key;
         btn.className = `btn btn-lg btn-block ${side === 'short' ? 'btn-red' : 'btn-green'}`;
-        btn.innerHTML = side === 'short'
-          ? `▼ ${p ? 'Dołóż' : 'Graj'} na spadek ${tsym} po <b class="cb-p"></b>`
-          : `${I.chart}${p ? 'Dokup' : 'Kup'} ${tsym} po <b class="cb-p"></b>`;
+        btn.innerHTML = conflict ? `${tsym} · ${sideTxt(p.side)}` : side === 'short'
+          ? `▼ ${p ? 'Dołóż' : 'Graj'} na spadek ${tsym} <span class="dock-symbol">za <b class="gx-amount"></b></span><span class="gx-course"> po <b class="cb-p"></b></span>`
+          : `${I.chart}${p ? 'Dokup' : 'Kup'} ${tsym} <span class="dock-symbol">za <b class="gx-amount"></b></span><span class="gx-course"> po <b class="cb-p"></b></span>`;
       }
-      if (q) btn.querySelector('.cb-p').textContent = fmtP(q.price * (side === 'short' ? 0.995 : 1.005));
-      btn.disabled = busy || !st || !!conflict;
+      showAmount();
+      const ready = q && (vw !== tsym || ticks.length);
+      if (!conflict) btn.querySelector('.cb-p').textContent = ready ? fmtP(q.price * (side === 'short' ? 0.995 : 1.005)) : '–';
+      btn.disabled = link.paused || busy || cooldown.active('buy') || !ready || !!conflict || !(getBet() > 0);
       noteEl.hidden = !conflict;
       if (conflict) noteEl.innerHTML = `Masz w ${tsym} grę <b>${sideTxt(p.side)}</b> – żeby grać ${sideTxt(side)}, najpierw ją sprzedaj.`;
       // karta pozycji wybranej spółki
@@ -1888,8 +2026,14 @@
             <div class="sx-rows"><span>Wkład</span><b data-f="cost"></b><span>${sh ? 'Sprzedane po (śr.)' : 'Kupione po (śr.)'}</span><b data-f="entry"></b>
               <span>${sh ? 'Odkupienie teraz' : 'Sprzedaż teraz'}</span><b data-f="now"></b>${sh ? '<span>Likwidacja przy</span><b class="neg" data-f="liq"></b>' : ''}
               <span data-f="autoL">Auto-sprzedaż</span><b data-f="auto"></b></div>
-            <div class="gx-btns"><button class="btn btn-ghost" data-part="0.5">Sprzedaj połowę</button><button class="btn btn-orange" data-part="1">Sprzedaj wszystko</button></div>`;
-          posCard.querySelectorAll('[data-part]').forEach((b) => fastBtn(b, () => act('close', Number(b.dataset.part))));
+            <div class="gx-btns"><button class="btn btn-ghost" data-dock-action="sell" data-part="0.5">Sprzedaj połowę</button><button class="btn btn-orange" data-dock-action="sell" data-part="1">Sprzedaj wszystko</button></div>`;
+          posCard.querySelectorAll('[data-part]').forEach((b) => {
+            const symbol = document.createElement('span');
+            symbol.className = 'dock-symbol';
+            symbol.textContent = p.sym;
+            b.append(symbol);
+            fastBtn(b, () => act('close', Number(b.dataset.part)));
+          });
         }
         const d = p.value - p.cost, f = (k) => posCard.querySelector(`[data-f="${k}"]`);
         f('age').textContent = `od ${secsAgo(p.at)}`;
@@ -1897,23 +2041,26 @@
         f('pl').textContent = `${d >= 0 ? '+' : '−'}${fmt(Math.abs(d))} ŻK · ${pct((p.value / p.cost - 1) * 100)}`; f('pl').className = `sx-pl ${pcls(d)}`;
         f('cost').textContent = `${fmt(p.cost)} ŻK${p.buys > 1 ? ` (${p.buys}×)` : ''}`;
         f('entry').textContent = fmtP(p.entry);
-        if (q) f('now').textContent = fmtP(q.price * (p.side === 'short' ? 1.005 : 0.995));
+        f('now').textContent = ready ? fmtP(q.price * (p.side === 'short' ? 1.005 : 0.995)) : '–';
         if (f('liq')) f('liq').textContent = fmtP(p.liq);
         const n0 = (v) => String(Number(v)).replace('.', ',');
         const auto = [p.tp != null ? `+${n0(p.tp)}%` : '', p.sl != null ? `−${n0(p.sl)}%` : ''].filter(Boolean).join(' / ');
         f('auto').textContent = auto || 'wyłączona';
-        posCard.querySelectorAll('[data-part]').forEach((b) => { b.disabled = busy; });
+        posCard.querySelectorAll('[data-part]').forEach((b) => { b.disabled = link.paused || busy || cooldown.active('sell'); });
       } else cardKey = '';
       const changed = p && (pctVal(tpIn, p.side === 'short' ? 99 : 100000) !== (p.tp == null ? null : Number(p.tp)) || pctVal(slIn, 99) !== (p.sl == null ? null : Number(p.sl)));
       autoSave.style.display = changed ? '' : 'none';
-      autoSave.disabled = busy;
+      autoSave.disabled = link.paused || busy;
       renderPort();
     }
 
     function renderPort() {
       const ps = mineAll(), el = $('#gx-port');
       el.hidden = !ps.length;
-      if (!ps.length) return;
+      if (!ps.length) {
+        if (el.firstChild) el.replaceChildren();
+        return;
+      }
       const cost = ps.reduce((a, p) => a + p.cost, 0), val = ps.reduce((a, p) => a + p.value, 0), d = val - cost;
       el.innerHTML = `<div class="gx-port-head"><span class="label" style="margin:0">Twój portfel (${ps.length})</span><b class="${pcls(d)}">${fmt(val)} ŻK</b></div>
         <div class="gx-port-sum dim">Wkład ${fmt(cost)} ŻK · wynik <b class="${pcls(d)}">${d >= 0 ? '+' : '−'}${fmt(Math.abs(d))} ŻK (${pct((val / cost - 1) * 100, 1)})</b></div>
@@ -1989,7 +2136,7 @@
           const t = r.trades.find((x) => x.mine && x.sym === sym && x.auto);
           if (t) {
             if (t.auto === 'liq') FXS?.liquidated(); else if (t.payout > t.bet) FXS?.profit(t.payout / t.bet);
-            G.resultPop(stage, { mult: t.payout / t.bet, payout: t.payout, bet: t.bet, kind: t.payout >= t.bet ? 'win' : 'push',
+            G.resultPop(btn.hasAttribute('data-slot') ? gxStage : stage, { mult: t.payout / t.bet, payout: t.payout, bet: t.bet, kind: t.payout >= t.bet ? 'win' : 'push',
               note: t.auto === 'liq' ? `${sym}: likwidacja` : t.auto === 'tp' ? `${sym}: auto-sprzedaż z zyskiem` : `${sym}: auto-sprzedaż ze stratą` });
           }
         }
@@ -1999,40 +2146,33 @@
       renderQuotes(); renderNews(); renderHead(); renderSide(); renderTab(); renderRecent();
       const vq = vw === 'WIG' ? r.index : quote(vw);
       FXS?.setMood((vq?.ch5 ?? 0) / 1.5);
-      if (m === 'reset') refresh();
+      if (m === 'reset' || (m === 'skip' && r.view !== vw)) link.schedule(100);
     }
 
-    // numerujemy zapytania: odpowiedź starsza niż już pokazana jest pomijana
-    let reqNo = 0, appliedNo = 0;
-    const since = () => (ticks.length ? ticks[ticks.length - 1][0] : 0);
-    const load = async (p, body) => {
-      const n = ++reqNo;
-      const r = await fetchState(p, { view: vw, since: since(), ...body });
-      if (n > appliedNo) { appliedNo = n; apply(r); }
-      return r;
-    };
-    const refresh = poller(async () => { if (!busy) await load('/live/stock24'); }, 500, (e) => {
-      subEl.innerHTML = `<b>Brak połączenia z giełdą.</b> ${esc(e.message)}`; subEl.className = 'cr-sub bad';
-    });
-    const timer = setInterval(() => { if (st && !busy) { renderSide(); updateNewsTimes(); } }, 1000);
+    link.poll(500, () => busy);
+    const timer = setInterval(() => { if (st && !link.paused && !busy) { renderSide(); updateNewsTimes(); } }, 1000);
     onLeave(() => clearInterval(timer));
 
     async function act(a, part) {
-      if (busy || !requireLogin() || !st) return;
+      const kind = a === 'auto' ? null : a === 'open' ? 'buy' : 'sell';
+      if (link.paused || busy || cooldown.active(kind) || !requireLogin() || !st) return;
       busy = true; renderSide();
       try {
         if (a === 'open') {
+          if (!(getBet() > 0)) return;
           const mx = tpMax();
           await load('/live/stock24/open', { sym: tsym, side, amount: getBet() / 100, tp: pctVal(tpIn, mx), sl: pctVal(slIn, 99) });
+          cooldown.start(kind);
           Sound.play('chip');
         } else if (a === 'close') {
           const p = myPos(tsym);
           if (!p) return;
           if (part >= 1) justClosed.add(`${p.sym}:${p.side}`);
           const r = await load('/live/stock24/close', { sym: p.sym, side: p.side, part });
+          cooldown.start(kind);
           const s = r.sold;
           if (s && s.payout > s.amount) FXS?.profit(s.payout / s.amount);
-          if (s) G.resultPop(stage, { mult: s.payout / s.amount, payout: s.payout, bet: s.amount, kind: s.payout >= s.amount ? 'win' : 'push', note: `${s.sym}: ${s.full ? 'sprzedane' : 'sprzedana połowa'}` });
+          if (s) G.resultPop(btn.hasAttribute('data-slot') ? gxStage : stage, { mult: s.payout / s.amount, payout: s.payout, bet: s.amount, kind: s.payout >= s.amount ? 'win' : 'push', note: `${s.sym}: ${s.full ? 'sprzedane' : 'sprzedana połowa'}` });
         } else if (a === 'auto') {
           const p = myPos(tsym);
           if (!p) return;
@@ -2088,7 +2228,7 @@
     const bettingOpen = () => st && (st.phase === 'waiting' || st.phase === 'betting');
 
     function drawStatus() {
-      if (!st) return;
+      if (!st || link.paused) return;
       const left = st.deadline ? st.deadline - srvNow() : 0;
       const turn = st.seats.find((s) => s.seat === st.turnSeat);
       let text, pct = 0;
@@ -2215,25 +2355,18 @@
 
     function setButtons() {
       const me = st?.seats.find((s) => s.mine);
-      betBtn.disabled = busy || !seated() || !bettingOpen() || !!me?.hasBet;
+      $$('.mb-seat.joinable', seatsEl).forEach((seat) => { seat.disabled = link.paused; });
+      betBtn.disabled = link.paused || busy || !seated() || !bettingOpen() || !!me?.hasBet;
+      betBtn.toggleAttribute('data-no-cost', !!me?.hasBet);
       betBtn.innerHTML = me?.hasBet ? `${I.spade}Zakład postawiony` : `${I.spade}Postaw zakład`;
-      cancelBtn.disabled = busy || !(me?.hasBet && bettingOpen());
-      leaveBtn.disabled = busy || !seated() || (me?.hasBet && st.phase === 'playing');
-      actBtns.forEach((b) => (b.disabled = busy || !st || !st.actions.includes(b.dataset.a)));
+      cancelBtn.disabled = link.paused || busy || !(me?.hasBet && bettingOpen());
+      leaveBtn.disabled = link.paused || busy || !seated() || (me?.hasBet && st.phase === 'playing');
+      actBtns.forEach((b) => (b.disabled = link.paused || busy || !st || !st.actions.includes(b.dataset.a)));
       $('#mb-bet').disabled = !!me?.hasBet;
       $('#mb-hint').innerHTML = seated()
         ? `${I.spade}<span>Siedzisz na miejscu <b>${st.mySeat}</b>. ${me?.hasBet ? 'Zakład przyjęty.' : bettingOpen() ? 'Ustaw stawkę i kliknij <b>Postaw zakład</b>.' : 'Zakład postawisz w następnym rozdaniu.'}</span>`
         : `${I.spade}<span><b>Kliknij wolne miejsce</b> przy stole, aby usiąść.</span>`;
     }
-
-    // Odpowiedzi mogą wrócić w innej kolejności (odpytywanie + ruch gracza). Starszy stan cofnąłby karty
-    // i animacja z dźwiękiem rozdania odtworzyłaby się drugi raz – dlatego stosujemy tylko najnowszy.
-    let reqNo = 0, appliedNo = 0;
-    const load = async (path, body) => {
-      const no = ++reqNo;
-      const r = await fetchState(path, body);
-      if (no > appliedNo) { appliedNo = no; apply(r); }
-    };
 
     let setFair = null;
     function apply(r) {
@@ -2251,21 +2384,26 @@
         const mine = st.seats.find((s) => s.mine && s.hasBet);
         if (mine) {
           const bet = mine.hands.reduce((a, h) => a + h.bet, 0);
-          setTimeout(() => G.resultPop(stage, { mult: mine.payout / bet, payout: mine.payout, kind: mine.payout > bet ? 'win' : mine.payout === bet ? 'push' : 'lose' }), dealWait + 500);
+          setTimeout(() => {
+            if (stage.isConnected && !link.paused && st.roundNo === r.roundNo && st.phase === 'results')
+              G.resultPop(stage, { mult: mine.payout / bet, payout: mine.payout, kind: mine.payout > bet ? 'win' : mine.payout === bet ? 'push' : 'lose' });
+          }, dealWait + 500);
         }
       }
     }
 
-    poller(async () => { if (!busy) await load('/live/blackjack'); }, 1000, connError($('#mb-status .ls-text')));
+    const link = liveConnection(view, '/live/blackjack', apply, { lock: setButtons });
+    const { now: srvNow, load } = link;
+    link.poll(1000, () => busy);
 
     async function act(path, body, sound) {
-      if (busy) return;
+      if (link.paused || busy) return;
       busy = true; setButtons();
       try { await load(path, body); if (sound) Sound.play(sound); } catch (e) { toast(e.message, 'err'); } finally { busy = false; if (st) setButtons(); }
     }
     seatsEl.addEventListener('click', (e) => {
       const seat = e.target.closest('.mb-seat.joinable');
-      if (!seat || !requireLogin()) return;
+      if (link.paused || !seat || !requireLogin()) return;
       act('/live/blackjack/sit', { seat: +seat.dataset.seat }, 'click');
     });
     betBtn.onclick = () => act('/live/blackjack/bet', { amount: getBet() / 100 }, 'chip');
@@ -2275,5 +2413,5 @@
   });
 
   // wspólne narzędzia gier na żywo dla osobnych plików (race.js – Piekielny Wyścig)
-  window.Live = { fetchState, srvNow, syncUser, poller, secs, connError, liveBadge, resultsList, liveExtras, fmtX };
+  window.Live = { syncUser, secs, liveBadge, resultsList, liveExtras, fmtX };
 })();

@@ -22,7 +22,8 @@ const Games = (() => {
     /** Górna granica: limit gry, a u zalogowanego gracza także jego saldo (+ żetony specjalne tej gry), w ŻK. */
     cap(game) {
       const { maxBet } = limitsFor(game);
-      return state.user ? Math.min(maxBet, Math.floor(state.user.balance + (state.user.tokens?.[game] || 0)) / 100) : maxBet;
+      const u = App.betUser();
+      return u ? Math.min(maxBet, Math.floor(u.balance + (u.tokens?.[game] || 0)) / 100) : maxBet;
     },
     /** Stawka na wejście do gry (ŻK). */
     initial(game) {
@@ -77,13 +78,21 @@ const Games = (() => {
     /** Ostrzeżenie: stawka powyżej 25% salda – podświetlone pole i „To X% Twojego salda”. */
     const warn = () => {
       if (!input.isConnected) return;
-      const v = Number(input.value) || 0, bal = state.user?.balance || 0;
+      const v = Number(input.value) || 0, bal = App.betUser()?.balance || 0;
       const pct = bal > 0 ? (v * 100 * 100) / bal : 0;
       const on = !!state.user && v > 0 && pct > 25;
       field.classList.toggle('bet-high', on);
       if (note) { note.classList.toggle('hidden', !on); note.textContent = on ? `To ${pct >= 1000 ? 'ponad 1000' : Math.round(pct)}% Twojego salda` : ''; }
     };
-    const upd = () => { stake.set(Number(input.value) || 0); warn(); };
+    const readBet = () => Math.round((Number(input.value) || 0) * 100);
+    const target = { 'sx-bet': 'sx-buy', 'mb-bet': 'mb-betbtn', 'd-bet': 'd-roll',
+      'sl-bet': 'sl-spin', 'nv-bet': 'nv-spin', 'zl-bet': 'zl-spin', 'kz-bet': 'kz-spin' }[id];
+    const button = target && $('#' + target, root);
+    const showBet = () => {
+      if (button) button.dataset.cost = readBet() > 0 ? fmt(readBet()) + ' ŻK' : '–';
+    };
+    showBet();
+    const upd = () => { stake.set(Number(input.value) || 0); warn(); showBet(); };
     $$('.ig-btn', input.closest('.input-group')).forEach((b) => (b.onclick = () => {
       let v = Number(input.value) || 0;
       v = b.dataset.x === 'half' ? v / 2 : v * 2;
@@ -97,7 +106,7 @@ const Games = (() => {
     // saldo zmienia się po każdej rundzie – ostrzeżenie liczymy na nowo
     document.addEventListener('dk:user', warn);
     onLeave(() => document.removeEventListener('dk:user', warn));
-    return () => Math.round((Number(input.value) || 0) * 100);
+    return readBet;
   }
 
   /** Limity stawki w danej grze (ustawione przez admina albo globalne). Prestiż podnosi maksymalną stawkę gracza. */
@@ -969,6 +978,7 @@ const Games = (() => {
         wheel.cancel?.();
         return;
       }
+      if (!alive) return;
       showBalance(r.user.balance - r.payout);
       hub.textContent = '';
       hub.classList.add('spinning');
@@ -993,15 +1003,54 @@ const Games = (() => {
   });
 
   // ───────────────────────── BLACKJACK ─────────────────────────
-  const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
+  // Wspólna talia blackjacka, baccarat i pokera. Jedna skala także dla małych kart na telefonie.
+  const SUITS = {
+    S: ['pik', 'M0-10C-3-6-10-3-10 2Q-9 10-1 5L-4 10H4L1 5Q9 10 10 2C10-3 3-6 0-10Z'],
+    C: ['trefl', 'M-3-1a5.2 5.2 0 1 1 6 0A5.2 5.2 0 1 1 1 5L4 10H-4L-1 5a5.2 5.2 0 1 1-2-6Z'],
+    H: ['kier', 'M0 10C-3 6-10 0-10-4A5.5 5.5 0 0 1 0-7 5.5 5.5 0 0 1 10-4C10 0 3 6 0 10Z'],
+    D: ['karo', 'M0-11 8 0 0 11-8 0Z'],
+  };
+  const COURT = { J: 'jack', Q: 'queen', K: 'king' };
+  const cardFaces = new Map();
+  function faceHtml(rank, suit) {
+    const pip = (x, y, size = 1) =>
+      `<path transform="translate(${x} ${y}) scale(${y > 72 ? -size : size})" d="${SUITS[suit][1]}"/>`;
+    const mirror = (half) => half + `<g transform="rotate(180 50 72)">${half}</g>`;
+    const index = `<text x="14" y="24" ${rank === '10' ? 'textLength="23" lengthAdjust="spacingAndGlyphs"' : ''}>${rank}</text>${pip(14, 36, .86)}`;
+    let center;
+    if (rank === 'A') {
+      center = `<g fill="none" stroke="#b57e34">
+        <circle cx="50" cy="72" r="31" stroke-width="2"/>
+        <circle cx="50" cy="72" r="27" stroke-width="3" stroke-dasharray="3 4.07"/>
+        ${mirror('<path fill="#dca447" d="M50 17l4 14 9-5-7 10H44l-7-10 9 5z"/>')}
+      </g>${pip(50, 72, 1.94)}`;
+    } else if (COURT[rank]) {
+      center = `<rect x="24" y="16" width="52" height="112" rx="3" fill="#f3ddb0" stroke="#b57e34" stroke-width="2"/>
+        ${mirror(`<use href="assets/cards/court.svg#${COURT[rank]}" transform="translate(24 16) scale(.93 .935)"/>`)}`;
+    } else {
+      const n = Number(rank);
+      const size = n >= 9 ? .79 : .9;
+      const pair = (y) => pip(35, y, size) + pip(65, y, size);
+      center = n <= 3 ? pip(50, 23, 1.2) + pip(50, 121, 1.2) : pair(23) + pair(121);
+      if (n >= 6 && n <= 8) center += pair(72);
+      if (n >= 9) center += pair(55) + pair(89);
+      if (n === 3 || n === 5 || n === 9) center += pip(50, 72, n === 9 ? size : 1);
+      if (n === 7 || n === 8) center += pip(50, 47);
+      if (n === 8) center += pip(50, 97);
+      if (n === 10) center += pip(50, 39, size) + pip(50, 105, size);
+    }
+    return `<svg class="deck-face" viewBox="0 0 100 144" fill="currentColor" aria-hidden="true">${center}${mirror(index)}</svg>`;
+  }
   function cardHtml(card, cls = '', delay = 0) {
     const style = delay ? ` style="animation-delay:${delay}ms"` : '';
-    if (card === '??') return `<div class="pcard back ${cls}"${style}></div>`;
-    const rank = card.slice(0, -1), s = card.slice(-1);
-    const red = s === 'H' || s === 'D';
-    return `<div class="pcard ${red ? 'red' : ''} ${cls}"${style}>
-      <div class="c-tl">${rank}<small>${SUIT[s]}</small></div><div class="c-mid">${SUIT[s]}</div>
-      <div class="c-br">${rank}<small>${SUIT[s]}</small></div></div>`;
+    const rank = card.slice(0, -1), suit = card.slice(-1);
+    if (!SUITS[suit] || !/^(?:[2-9]|10|[AJQK])$/.test(rank)) {
+      return `<div class="pcard back ${cls}"${style} role="img" aria-label="Zakryta karta"></div>`;
+    }
+    if (!cardFaces.has(card)) cardFaces.set(card, faceHtml(rank, suit));
+    const red = suit === 'H' || suit === 'D';
+    const name = { A: 'As', J: 'Walet', Q: 'Dama', K: 'Król' }[rank] || rank;
+    return `<div class="pcard ${red ? 'red' : ''} ${cls}"${style} role="img" aria-label="${name} ${SUITS[suit][0]}">${cardFaces.get(card)}</div>`;
   }
   const RESULT_TXT = { win: 'Wygrana', blackjack: 'Blackjack!', push: 'Remis', lose: 'Przegrana', bust: 'Fura' };
 
@@ -1128,6 +1177,7 @@ const Games = (() => {
       busy = true; controls(null);
       try {
         const r = await api('/games/blackjack/deal', { amount: getBet() / 100 });
+        if (!dealBtn.isConnected) return;
         showBalance(r.user.balance - r.game.payout);
         const wait = draw(r.game, true);
         finish(r.game, r.user, wait);
@@ -1144,6 +1194,7 @@ const Games = (() => {
       actBtns.forEach((x) => (x.disabled = true));
       try {
         const r = await api('/games/blackjack/action', { action: b.dataset.a });
+        if (!dealBtn.isConnected) return;
         if (r.game.phase === 'done') showBalance(r.user.balance - r.game.payout);
         else setUser(r.user);
         const wait = draw(r.game, false);
@@ -1254,6 +1305,7 @@ const Games = (() => {
         btn.disabled = spinning;
       }
       $$('#sl-mode button, #sl-count, #sl-stopwin, #sl-stoplow').forEach((el) => (el.disabled = !!auto));
+      btn.toggleAttribute('data-no-cost', !!auto);
       $('#sl-bet').disabled = !!auto;
     }
 
@@ -1579,7 +1631,7 @@ const Games = (() => {
     riskSel.value = risk; rowsSel.value = rows;
 
     let alive = true, raf = 0, mode = 'manual', auto = null;
-    let balls = [], glow = new Map(), inFlight = 0, pending = 0, reqNo = 0, appliedNo = 0;
+    let balls = [], glow = new Map(), inFlight = 0, pending = 0;
     let L = null;                                  // geometria planszy
     const timers = [];
     const wait = (ms) => new Promise((res) => timers.push(setTimeout(res, ms)));
@@ -1595,7 +1647,6 @@ const Games = (() => {
       alive = false; auto = null;
       GL?.dispose(); GL = null;
       cancelAnimationFrame(raf); timers.forEach(clearTimeout); ro.disconnect();
-      if (pending && state.user) setUser(state.user);           // pokaż prawdziwe saldo
     });
 
     // ── geometria ──
@@ -1668,11 +1719,12 @@ const Games = (() => {
     function loop(now) {
       raf = 0;
       if (!alive) return;
+      const count = balls.length;
       balls = balls.filter((b) => !b.landed);
       for (const b of balls) step(b, now);
       draw(now);
-      if (balls.length || glow.size || GL?.busy()) raf = requestAnimationFrame(loop);
-      setControls();
+      if (balls.length || glow.size || (GL?.ok() && GL.busy())) raf = requestAnimationFrame(loop);
+      if (balls.length !== count) setControls();
     }
     const kick = () => { if (!raf && alive) raf = requestAnimationFrame(loop); };
 
@@ -1707,13 +1759,19 @@ const Games = (() => {
       }
       if (t >= FIRST_MS + L.n * STEP_MS) land(b);
     }
+    function updateBalance() {
+      // W saldzie drugiej kulki może już być wypłata z pierwszej, której odpowiedź jeszcze nie dotarła.
+      if (inFlight || !alive || !App.betUser()) return;
+      if (pending > 0) showBalance(App.betUser().balance - pending);
+      else App.revealBalance();
+    }
     function land(b) {
       b.landed = true;
       const el = $(`.pk-slot[data-k="${b.r.slot}"]`, slotsEl);
       if (el) { el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); }
       Sound.play('plinkoLand', b.r.multiplier);
       pending -= b.r.payout;
-      if (state.user) { if (pending > 0) showBalance(state.user.balance - pending); else setUser(state.user); }
+      updateBalance();
       const m = Number(b.r.multiplier);
       pushRecent(stage, `${plinkoLabel(m)}×`, m > 1);
       // wybuch w przegródce (siła wg mnożnika); od 2× monety do salda, od 15× ekran wielkiej wygranej.
@@ -1735,13 +1793,12 @@ const Games = (() => {
       $('#pk-bet').disabled = !!auto;
       if (auto) {
         btn.className = 'btn btn-red btn-lg btn-block';
-        if (!btn.dataset.stopping) btn.innerHTML = 'Zatrzymaj auto';
-        btn.disabled = false;
+        btn.textContent = auto.stopping ? 'Zatrzymuję…' : 'Zatrzymaj auto';
+        btn.disabled = auto.stopping;
       } else {
         btn.className = 'btn btn-green btn-lg btn-block';
         btn.innerHTML = mode === 'auto' ? `${I.plinko}Start auto` : `${I.plinko}Zrzuć kulkę`;
         btn.disabled = inFlight >= 3 || balls.length >= 20;
-        delete btn.dataset.stopping;
       }
     }
     riskSel.onchange = () => { risk = riskSel.value; store.set('plinko.risk', risk); drawSlots(); };
@@ -1756,18 +1813,19 @@ const Games = (() => {
 
     /** Jedna kulka: zakład na serwerze, potem animacja. Zwraca wynik albo null przy błędzie. */
     async function dropOnce() {
-      const no = ++reqNo;
       inFlight++; setControls();
       let r;
       try {
         r = await api('/games/plinko/drop', { amount: getBet() / 100, risk, rows });
       } catch (e) {
         toast(e.message, 'err'); return null;
-      } finally { inFlight--; }
+      } finally {
+        inFlight--;
+        if (alive && !r) { updateBalance(); setControls(); }
+      }
       if (!alive) return null;
       pending += r.payout;
-      if (no > appliedNo) { appliedNo = no; setUser(r.user); }
-      showBalance(state.user.balance - pending);
+      updateBalance();
       Sound.play('chip');
       const rights = [0];
       r.path.forEach((d, i) => rights.push(rights[i] + d));
@@ -1780,32 +1838,34 @@ const Games = (() => {
       const total = +$('#pk-count').value;
       const stopWin = Math.round((parseFloat($('#pk-stopwin').value) || 0) * 100);
       const stopLow = Math.round((parseFloat($('#pk-stoplow').value) || 0) * 100);
-      const stats = { done: 0, profit: 0 };
+      // Stop blokuje ponowny start do końca wysłanego rzutu lub przerwy między kulkami.
+      const stats = { done: 0, profit: 0, stopping: false };
       auto = stats;
       $('#pk-autostat').classList.remove('hidden');
       setControls();
       let reason = 'Auto zakończone';
       const info = () => { $('#pk-autoinfo').innerHTML = `${stats.done}${total ? ' / ' + total : ''} · bilans <span class="${stats.profit >= 0 ? 'pos' : 'neg'}">${stats.profit >= 0 ? '+' : ''}${fmt(stats.profit)}</span>`; };
       info();
-      while (auto && alive) {
+      while (alive && !stats.stopping) {
         if (total && stats.done >= total) { reason = `Auto zakończone: ${total} kulek`; break; }
-        if (stopLow && (state.user?.balance ?? 0) - pending - getBet() < stopLow) { reason = 'Auto zatrzymane: saldo poniżej progu'; break; }
+        if (stopLow && (App.betUser()?.balance ?? 0) - pending - getBet() < stopLow) { reason = 'Auto zatrzymane: saldo poniżej progu'; break; }
         const r = await dropOnce();
         if (!r) { reason = 'Auto przerwane'; break; }
         stats.done++; stats.profit += r.payout - r.bet;
         info();
         if (stopWin && r.payout >= stopWin) { reason = `Auto zatrzymane: wygrana ${fmt(r.payout)} ŻK`; break; }
-        if (!auto) { reason = 'Auto zatrzymane'; break; }
-        await wait(420);
+        if (!stats.stopping) await wait(420);
       }
-      if (alive) toast(`${reason}${stats.done ? ` (${stats.done} ${stats.done === 1 ? 'kulka' : 'kulek'}, bilans ${stats.profit >= 0 ? '+' : ''}${fmt(stats.profit)} ŻK)` : ''}`, 'ok');
+      if (!alive) return;
+      if (stats.stopping) reason = 'Auto zatrzymane';
+      toast(`${reason}${stats.done ? ` (${stats.done} ${stats.done === 1 ? 'kulka' : 'kulek'}, bilans ${stats.profit >= 0 ? '+' : ''}${fmt(stats.profit)} ŻK)` : ''}`, 'ok');
       auto = null;
       setControls();
     }
 
     btn.onclick = () => {
       if (!requireLogin()) return;
-      if (auto) { auto = null; btn.dataset.stopping = '1'; btn.disabled = true; btn.innerHTML = 'Zatrzymuję…'; return; }
+      if (auto) { auto.stopping = true; setControls(); return; }
       if (mode === 'auto') runAuto(); else dropOnce();
     };
 
