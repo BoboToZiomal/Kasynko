@@ -74,7 +74,6 @@ body { background: var(--bg); }
 
 /* kafelki gier: gęstsza siatka pionowych kart (ok. 150 px), napis skaluje się z kafelkiem */
 .games-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.games-row { grid-auto-columns: minmax(150px, 1fr); gap: 12px; }
 .tile-art { container-type: inline-size; border-radius: 12px; box-shadow: 0 3px 6px rgba(0,0,0,.4); }
 .tile-art .t-title { font-size: 21cqw; bottom: 16%; left: 4px; right: 4px; }
 .tile-art .t-title.long { font-size: 14cqw; left: 8px; right: 8px; }

@@ -76,7 +76,6 @@
     const ZT = 0.17, ZB = 0.1, ZB2 = 0.088, ZR = 0.03, ZP = -0.024, ZF = 0, ZFR = 0.014, ZC = 0.15, ZTAB = -0.13;
     const R_RIM = 0.93;
     const R_TR = 0.84, R_RING = 0.8, R_PK = 0.69, R_IN = 0.56, R_TOP = 0.12, R_BALL = 0.037;
-    const ease = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
     const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     /** Wysokość powierzchni misy w odległości r od środka (tor → zjazd → pola → kieszeń). */
     const zSurf = (r) => (r >= R_TR ? ZB2 + ((ZB - ZB2) * (Math.min(r, R_RIM) - R_TR)) / (R_RIM - R_TR) : r >= R_RING ? ZR + ((ZB2 - ZR) * (r - R_RING)) / (R_TR - R_RING)
@@ -527,7 +526,7 @@
     }
     const board = $('#board'), stage = $('#lr-stage');
     let restSet = false;
-    let st = null, preparedRound = null, spunRound = null, landedRound = null, poppedRound = null, backRound = null, histKey = '';
+    let st = null, preparedRound = null, spunRound = null, poppedRound = null, backRound = null, histKey = '';
     const pending = new Map();
     const chipStack = new Map();          // pole → kolejne żetony położone w tej rundzie (do zdejmowania prawym przyciskiem)
     let sendTimer = 0, sending = false;
@@ -667,7 +666,6 @@
       ballDown = roundId;
       crowdReact(roundId);
       if (!alive || !st || st.roundId !== roundId) return;
-      landedRound = roundId;
       G.pushRecent(stage, String(st.number), false, 'n-' + App.colorOf(st.number), wheel.animated);
       if (!show) { backToBoard(roundId); return; }
       view3d.reveal(st.number);

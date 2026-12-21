@@ -187,7 +187,7 @@ const Fair = (() => {
 if (typeof module !== 'undefined') module.exports = Fair;
 
 if (typeof App !== 'undefined') (() => {
-  const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
+  const { I, api, toast, esc, dateTime, $, route, state, authModal, gameName } = App;
   const GAMES = {
     roulette: 'Ruletka', live_roulette: 'Ruletka Live', race: 'Piekielny Wyścig', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
     crash: 'Crash', blackjack: 'Blackjack', baccarat: 'Baccarat', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Diabelskie Wiertła', cross: 'Piekielna Przeprawa', spin: 'Poker Spin',

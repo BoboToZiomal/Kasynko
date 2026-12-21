@@ -5,7 +5,7 @@
 'use strict';
 
 (() => {
-  const { I, toast, fmt, amt, esc, nk, $, $$, route, onLeave, requireLogin, state } = App;
+  const { toast, fmt, amt, esc, nk, $, $$, route, onLeave, requireLogin, state } = App;
   const G = Games;
   const L = window.Live;
   const T = { BET: 20000, GATES: 3000, RACE: 16000, CYCLE: 45000 };

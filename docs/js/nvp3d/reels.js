@@ -229,7 +229,7 @@ export async function createReels({ renderer, SYM, reduced = false }) {
   flash.renderOrder = 8; scene.add(flash);
 
   // stan
-  let gw = 100, gh = 100, cw = 20, ch = 20;
+  let gh = 100, cw = 20, ch = 20;
   const rand = TX.rng(9);
   const filler = () => FILL[Math.floor(rand() * FILL.length)];
   const lowFill = () => ['l1', 'l2', 'l3', 'l4'][Math.floor(rand() * 4)];
@@ -333,7 +333,7 @@ export async function createReels({ renderer, SYM, reduced = false }) {
     });
   }
   function layout(w, h) {
-    gw = w; gh = h; cw = w / 5; ch = h / 5;
+    gh = h; cw = w / 5; ch = h / 5;
     cam.left = 0; cam.right = w; cam.top = 0; cam.bottom = -h; cam.updateProjectionMatrix();
     bg.position.set(w / 2, -h / 2, 0); bg.scale.set(w, h, 1);
     flash.position.copy(bg.position); flash.scale.copy(bg.scale);

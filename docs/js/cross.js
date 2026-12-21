@@ -61,7 +61,6 @@
     <path d="M2 22q38-20 76 0v8q-38-16-76 0z" fill="#b3122e" stroke="#4a0610" stroke-width="2"/><rect x="14" y="36" width="52" height="7" fill="#6a1020"/>
     <path d="M10 18q-4-10 2-16q0 8 6 10zM70 18q4-10-2-16q0 8-6 10z" fill="#ff7a1a"/>
     <path d="M30 56h20l-4 12h-12z" fill="#f6c544" stroke="#5a3a06" stroke-width="2"/><text x="40" y="88" text-anchor="middle" font-size="12" font-weight="900" fill="#f6c544" font-family="system-ui">META</text></svg>`;
-  const SKULL = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c-5 0-8 3-8 7 0 3 2 4 3 5v3h10v-3c1-1 3-2 3-5 0-4-3-7-8-7z" fill="#f1e7d6"/><circle cx="9" cy="10.5" r="2" fill="#2a0a14"/><circle cx="15" cy="10.5" r="2" fill="#2a0a14"/><path d="M12 13l-1 2h2z" fill="#2a0a14"/></svg>`;
 
   route('cross', (view) => {
     let diff = DIFFS[store.get('cross.diff', 'medium')] ? store.get('cross.diff', 'medium') : 'medium';
@@ -389,5 +388,4 @@
     }
   });
 
-  window.Cross = { DIFFS, mults, GOAT, carSvg };
 })();

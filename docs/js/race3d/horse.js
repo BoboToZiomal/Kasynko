@@ -471,7 +471,6 @@ export function createHorse(opts = {}) {
   root.add(shadow);
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), euler = new THREE.Euler();
-  const zAxis = V(0, 0, 1);
   /** Kość wzdłuż +Y od punktu a do b (płaszczyzna xz = z nogi). */
   const aim = (o, a, b, z) => {
     o.position.set(a.x, a.y, z);

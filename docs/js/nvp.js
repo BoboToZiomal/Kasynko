@@ -878,5 +878,4 @@
     }
   });
 
-  window.NvP = { SYM, NAMES, SIDES };
 })();

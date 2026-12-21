@@ -399,5 +399,4 @@
     }
   });
 
-  window.Forge = { SYM, NAMES, symHtml, coinSvg };
 })();

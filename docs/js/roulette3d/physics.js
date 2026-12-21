@@ -13,7 +13,6 @@
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const mod = (a, m) => ((a % m) + m) % m;
   const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-  const at = (a, r, z) => [Math.sin(a) * r, -Math.cos(a) * r, z];
   const coneZ = (r) => ZF + (ZC - ZF) * (1 - Math.pow((r - R_TOP) / (R_IN - R_TOP), 1.35));
   const apronZ = (r) => ZR + ((ZB2 - ZR) * (r - R_RING)) / (R_TR - R_RING);
 
