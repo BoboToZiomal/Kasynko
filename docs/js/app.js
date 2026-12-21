@@ -1762,7 +1762,7 @@ const App = (() => {
   function betDesc(b) {
     const d = b.details || {};
     if (b.game === 'roulette' || b.game === 'live_roulette') return `<div class="bd-head">Wypadło ${numChip(d.number)}</div>${Games.rouletteDetails(d)}`;
-    if (b.game === 'nvp') return `${d.side === 'chybice' ? 'Chybice' : 'Drezdenko'} · ${d.buy ? `kupiona bitka · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins && !d.buy ? ` · bitka ${d.freeSpins} spinów` : ''}${d.battles ? ` · walk: ${d.battles}` : ''}`;
+    if (b.game === 'nvp') return `${d.side === 'chybice' ? 'Chybice' : 'Drezdenko'} · ${d.buy ? `kupiona bitka · ${xTxt(Number(d.x) / (Number(d.price) || 100))} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins && !d.buy ? ` · bitka ${d.freeSpins} spinów` : ''}${d.battles ? ` · walk: ${d.battles}` : ''}`;
     if (b.game === 'zule') return `${d.buy ? `kupiony bonus · ${xTxt(Number(d.x) / 100)} ceny` : `${xTxt(d.x)} stawki`}${d.freeSpins ? ` · ${d.freeSpins} spinów, mnożnik ×${d.fsMult}` : ''}`;
     if (b.game === 'cross') {
       const N = { easy: 'Łatwy', medium: 'Średni', hard: 'Trudny', expert: 'Ekspert' };

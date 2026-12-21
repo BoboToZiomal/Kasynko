@@ -7,11 +7,11 @@
   const G = Games;
 
   const LINES = [[2,2,2,2,2],[1,1,1,1,1],[3,3,3,3,3],[0,0,0,0,0],[4,4,4,4,4],[0,1,2,3,4],[4,3,2,1,0],[1,2,3,2,1],[3,2,1,2,3],[2,1,0,1,2],[2,3,4,3,2],[1,2,1,2,1],[3,2,3,2,3],[0,0,2,4,4],[4,4,2,0,0]];
-  const PAY = { h1: [1.25, 3.75, 12.5], h2: [1, 2.5, 7.5], h3: [0.75, 1.9, 5], h4: [0.6, 1.5, 3.75], l1: [0.4, 0.75, 1.9], l2: [0.3, 0.6, 1.5], l3: [0.25, 0.5, 1.25], l4: [0.2, 0.4, 1] };
+  const PAY = { h1: [4.5, 10, 20], h2: [3, 7.5, 15], h3: [2.4, 5, 10], h4: [1.7, 3.8, 7.5], l1: [1, 2, 4], l2: [0.75, 1.7, 3.5], l3: [0.6, 1.4, 3], l4: [0.45, 1.1, 2.5] };
   const NAMES = { h1: 'Złoty kufel', h2: 'Autobus PKS', h3: 'Składak', h4: 'Wózek z marketu', l1: 'Klapek', l2: 'Ławka', l3: 'Reklamówka', l4: 'Skarpeta' };
   const SIDES = {
-    drezdenko: { name: 'Drezdenko', hero: 'Menelach z Drezdenka', desc: 'Częstsze bębny żuli ×2–×5. W bonusie dużo więcej.' },
-    chybice: { name: 'Chybice', hero: 'Binek z Chybic', desc: 'Rzadsze bębny żuli, ale do ×25. W bonusie zostają do końca.' },
+    drezdenko: { name: 'Drezdenko', hero: 'Menelach z Drezdenka', desc: 'Częstsze bębny żuli ×2–×3. W bonusie dużo więcej, do ×5.' },
+    chybice: { name: 'Chybice', hero: 'Binek z Chybic', desc: 'Rzadsze bębny żuli ×2–×5, w bonusie do ×10 i zostają do końca.' },
   };
   const OTHER = { drezdenko: 'chybice', chybice: 'drezdenko' };
 
@@ -116,7 +116,7 @@
           <div class="nv-vol"><label for="nv-music">Muzyka <small id="nv-music-off" class="dim hidden">(dźwięk strony wyłączony)</small></label><input type="range" id="nv-music" min="0" max="100" step="5" aria-label="Głośność muzyki"><span id="nv-music-v"></span></div>
           <div class="stat-pill hidden" id="nv-autostat"><span class="muted">Auto</span><span id="nv-autoinfo"></span></div>
           <p class="dim" style="font-size:13px;margin:0">Wybierz, za kim stoisz. 15 linii, wygrana za 3+ takie same symbole od lewej. Na bębnach 2–4 może wypaść <b>żul na cały bęben</b> – bęben jest dziki i ma mnożnik. Mnożniki na jednej linii się <b>mnożą</b>. Gdy w spinie są obaj żule, jest <b>walka mnożników</b>: zwycięzca mnoży swój mnożnik przez mnożniki przeciwnika (Twój zawodnik wygrywa częściej).
-            3+ znaki <b>BITKA</b> = 10 darmowych spinów (kolejne 3+ = +5). Bitkę można kupić za 100× stawki. Zwrot ≈ 96%, maks. wygrana 10 000×.</p>
+            3+ znaki <b>BITKA</b> = 10 darmowych spinów (kolejne 3+ = +5). Bitkę można kupić za 30× stawki. Zwrot ≈ 96%, maks. wygrana 10 000×.</p>
         </div>
         <div class="game-stage nv-stage" id="nv-stage">
           <div class="recent-results"></div>
@@ -204,7 +204,7 @@
         once(forced === 'buy');
       }));
     }
-    const updBuy = () => { $('#nv-buycost').textContent = `· ${fmt(getBet() * 100)} ŻK`; };
+    const updBuy = () => { $('#nv-buycost').textContent = `· ${fmt(getBet() * 30)} ŻK`; };
     $('#nv-bet').addEventListener('input', updBuy); $$('.ig-btn', view).forEach((b) => b.addEventListener('click', updBuy)); updBuy();
 
     // ── scena 3D (three.js): miasteczko i zawodnicy. Bez WebGL2 albo przy błędzie zostaje wersja 2D. ──
@@ -671,7 +671,7 @@
     /** Żetony wygranej lecą do salda w nagłówku (wspólny silnik efektów); nic przy wypłacie ≤ koszt. */
     const coinsHome = (r) => { if (r.payout > r.cost && typeof FX !== 'undefined') FX.toBalance({ from: stage, payout: r.payout, bet: r.cost }); };
     async function finishRound(r) {
-      const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 100× stawki)
+      const paidX = r.payout / r.cost;                 // zwrot względem kosztu (przy kupionym bonusie 30× stawki)
       const ev = seq ? seq.events.resultEvent(r) : null;
       // WebGL: wielka wygrana / zwykła wygrana w scenie. Próg 'none' (wypłata ≤ koszt) – bez świętowania, tylko cicha kwota.
       // po bitce wygraną < 15× pokazało już podsumowanie bonusu (bonusEnd) – bez drugiej tabliczki
@@ -866,7 +866,7 @@
     };
     buyBtn.onclick = async () => {
       if (!requireLogin() || busy || auto) return;
-      if (!(await ask(`Kupić bitkę (10 darmowych spinów, strona: ${SIDES[curSide].name}) za ${fmt(getBet() * 100)} ŻK?`, { title: 'Kup bitkę', ok: 'Kupuję' })) || busy || auto) return;
+      if (!(await ask(`Kupić bitkę (10 darmowych spinów, strona: ${SIDES[curSide].name}) za ${fmt(getBet() * 30)} ŻK?`, { title: 'Kup bitkę', ok: 'Kupuję' })) || busy || auto) return;
       once(true);
     };
     setSide(curSide);
