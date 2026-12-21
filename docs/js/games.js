@@ -111,7 +111,8 @@ const Games = (() => {
 
   /** Limity stawki w danej grze (ustawione przez admina albo globalne). Prestiż podnosi maksymalną stawkę gracza. */
   function limitsFor(game) {
-    const l = state.config.gameLimits?.[game];
+    const gl = state.config.gameLimits || {};
+    const l = gl[game] ?? (game === 'race' ? gl.live_roulette : undefined);   // wyścig bez własnych limitów → jak Ruletka Live (tak samo liczy baza)
     const pz = Number(state.user?.prestigeBetMult ?? 1) || 1;
     return { minBet: Number(l?.minBet ?? state.config.minBet), maxBet: Math.round(Number(l?.maxBet ?? state.config.maxBet) * pz * 100) / 100 };
   }

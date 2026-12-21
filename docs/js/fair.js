@@ -67,11 +67,26 @@ const Fair = (() => {
   const CROSS = { easy: [20, 40, 10], medium: [20, 120, 15], hard: [16, 200, 20], expert: [12, 300, 30] };
   const TOWER = { easy: [4, 1], medium: [3, 1], hard: [2, 1], expert: [3, 2], master: [4, 3] };
 
+  /** Piekielny Wyścig: wagi koni 1–6 (szansa na zwycięstwo w %) – jak kasyno.race_draw. */
+  const RACE_W = [30, 22, 17, 13, 10, 8];
+  /** Kolejność na mecie: kolejne miejsca losowane według wag koni, które jeszcze nie są na mecie (bez zwracania). */
+  async function raceOrder(rng) {
+    const rest = [1, 2, 3, 4, 5, 6], order = [];
+    while (rest.length > 1) {
+      const r = await rng(rest.reduce((a, h) => a + RACE_W[h - 1], 0));
+      let acc = 0, i = 0;
+      for (; i < rest.length; i++) { acc += RACE_W[rest[i] - 1]; if (r < acc) break; }
+      order.push(rest.splice(i, 1)[0]);
+    }
+    return order.concat(rest);
+  }
+
   /** Wynik gry z ziaren. p – parametry gry (miny, rzędy, poziom). */
   async function replay(game, seed, client, nonce, p = {}) {
     const rng = await makeRng(seed, client, nonce);
     switch (game) {
       case 'roulette': case 'live_roulette': return { number: await rng(37) };
+      case 'race': return { raceOrder: await raceOrder(rng) };
       case 'dice': return { roll: (await rng(10000)) / 100 };
       case 'plinko': {
         const rows = +p.rows || 16, path = [];
@@ -167,14 +182,14 @@ const Fair = (() => {
       default: return null;
     }
   }
-  return { sha256hex, makeRng, shuffle, replay, bacShoe, bacHand };
+  return { sha256hex, makeRng, shuffle, replay, bacShoe, bacHand, raceOrder };
 })();
 if (typeof module !== 'undefined') module.exports = Fair;
 
 if (typeof App !== 'undefined') (() => {
   const { I, api, toast, esc, dateTime, $, $$, route, state, authModal, gameName } = App;
   const GAMES = {
-    roulette: 'Ruletka', live_roulette: 'Ruletka Live', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
+    roulette: 'Ruletka', live_roulette: 'Ruletka Live', race: 'Piekielny Wyścig', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Diabelska Wieża',
     crash: 'Crash', blackjack: 'Blackjack', baccarat: 'Baccarat', live_blackjack: 'Blackjack Live', stock: 'Diabelska Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Diabelskie Wiertła', cross: 'Piekielna Przeprawa', spin: 'Poker Spin',
   };
   const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier', cross: 'difficulty', baccarat: 'pos' };
@@ -182,6 +197,10 @@ if (typeof App !== 'undefined') (() => {
   function describe(game, r, p) {
     if (!r) return 'Tej gry nie da się jeszcze powtórzyć w przeglądarce – sprawdź zgodność hasha.';
     if ('number' in r) return `Wypadł numer <b>${r.number}</b>`;
+    if ('raceOrder' in r) {
+      const N = ['Kościogrzmot', 'Popielec', 'Łańcuchowy', 'Zaraza', 'Mróz z Dna', 'Trzynoga'];
+      return `Kolejność na mecie: ${r.raceOrder.map((h, i) => `${i + 1}. <b>${N[h - 1]}</b> (${h})`).join(' · ')}`;
+    }
     if ('roll' in r) return `Wynik rzutu: <b>${r.roll.toFixed(2)}</b>`;
     if ('slot' in r) return `Ścieżka: ${r.path.map((d) => (d ? 'P' : 'L')).join('')} → przegródka <b>${r.slot}</b> (licząc od lewej od 0)`;
     if ('mines' in r) return `Miny na polach: <b>${r.mines.join(', ')}</b> (pola 0–24, od lewego górnego, wierszami)`;
@@ -245,7 +264,7 @@ if (typeof App !== 'undefined') (() => {
         <p class="muted">Każdy wynik powstaje z <b>tajnego ziarna serwera</b>, Twojego <b>ziarna gracza</b> i <b>numeru zakładu (nonce)</b>.
         Zanim zagrasz, widzisz <b>hash</b> (odcisk SHA-256) ziarna serwera – serwer nie może go już zmienić, bo hash przestałby pasować.
         Gdy klikniesz „Zmień ziarno”, poprzednie ziarno zostaje ujawnione: sprawdzisz, że pasuje do hasha, i powtórzysz każdy wynik poniżej.
-        W grach na żywo (Ruletka Live, Crash, Blackjack Live, Diabelska Giełda, Giełda 24/7) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.
+        W grach na żywo (Ruletka Live, Piekielny Wyścig, Crash, Blackjack Live, Diabelska Giełda, Giełda 24/7) każda runda ma własne ziarno – hash widać w trakcie zakładów, ziarno po rundzie.
         W Baccaracie ziarno ma cały wspólny but (nonce = numer buta) – hash widać przy stole, ziarno po wymianie buta.</p></div>
       <div class="fair-grid">
         <div class="card" id="fair-mine">${state.user ? '<div class="empty">Ładowanie…</div>' : `<p class="muted">Zaloguj się, aby zobaczyć swoje ziarna.</p><button class="btn btn-green" id="fair-login">Zaloguj się</button>`}</div>
@@ -266,6 +285,7 @@ if (typeof App !== 'undefined') (() => {
       $('#fc-plabel').textContent = { pos: 'Numer pierwszej karty rozdania (z historii)', rows: 'Liczba rzędów (8–16)', mines: 'Liczba min (1–24)', difficulty: 'Poziom: easy, medium, hard, expert, master', tier: 'Nominał monety (10, 100 albo 1000 ŻK)' }[k] || '';
       if (k && !$('#fc-param').value) $('#fc-param').value = { pos: '', rows: 16, mines: 3, difficulty: 'medium', tier: 10 }[k];
       if (game.value === 'live_roulette') $('#fc-client').value = 'live_roulette';
+      if (game.value === 'race') $('#fc-client').value = 'race';
       if (game.value === 'crash') $('#fc-client').value = 'crash';
       if (game.value === 'live_blackjack') $('#fc-client').value = 'live_blackjack';
       if (game.value === 'baccarat') $('#fc-client').value = 'baccarat';

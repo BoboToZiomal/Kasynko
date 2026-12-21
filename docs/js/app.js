@@ -26,6 +26,7 @@ const App = (() => {
     shield: svg('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>'),
     cards: svg('<rect x="3" y="6" width="11" height="15" rx="2"/><path d="M8 6V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-5"/>'),
     poker: svg('<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M12 7.2s4.2 3.1 4.2 5.8a2.3 2.3 0 0 1-3.7 1.8l.5 2.9h-2l.5-2.9A2.3 2.3 0 0 1 7.8 13c0-2.7 4.2-5.8 4.2-5.8z" fill="currentColor" stroke="none"/>'),
+    horse: svg('<path d="M7 21l1.2-5.6C6 14 5 12 5.6 9.6L4 8.4l2-1.1C7 4.6 9.8 3 13 3.2l1.6-1.4.4 2.2c2.7 1.3 4.6 3.8 5 7.2l-2.3 1.2-1.9-2.4-1.6 1.6.8 2.7L17 21"/><circle cx="9.3" cy="7.4" r=".9" fill="currentColor" stroke="none"/><path d="M8.6 13.2h3.4M8.8 15.6h3"/>'),
     rlive: svg('<circle cx="11" cy="13" r="8"/><circle cx="11" cy="13" r="2.6"/><path d="M11 5v5.4M11 15.6V21M3 13h5.4M13.6 13H19M5.3 7.3l3.8 3.8M12.9 14.9l3.8 3.8M16.7 7.3l-3.8 3.8M9.1 14.9l-3.8 3.8"/><circle cx="20" cy="4" r="2.8" fill="currentColor" stroke="none"/>'),
     pchip: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'),
     burst: svg('<path d="M12 2l2.2 5.3L20 6l-3 5 5 3-5.7 1.2L17 21l-5-3.5L7 21l.7-5.8L2 14l5-3-3-5 5.8 1.3z"/>'),
@@ -205,6 +206,9 @@ const App = (() => {
     [/^\/live\/roulette\/bet$/, (m, b) => ['dk_lr_bet', { p_bets: b.bets }]],
     [/^\/live\/roulette\/remove$/, (m, b) => ['dk_lr_remove', { p_bet: b.bet }]],
     [/^\/live\/roulette\/clear$/, () => ['dk_lr_clear', {}]],
+    [/^\/live\/race$/, () => ['dk_race_state', {}]],
+    [/^\/live\/race\/bet$/, (m, b) => ['dk_race_bet', { p_bets: b.bets, p_req: b.req }]],
+    [/^\/live\/race\/clear$/, () => ['dk_race_clear', {}]],
     [/^\/live\/stock$/, (m, b) => ['dk_sx_state', { p_since: b?.since ?? 0 }]],
     [/^\/live\/stock\/buy$/, (m, b) => ['dk_sx_buy', { p_amount: b.amount, p_tp: b.tp ?? null, p_sl: b.sl ?? null, p_since: b.since ?? 0 }]],
     [/^\/live\/stock\/sell$/, (m, b) => ['dk_sx_sell', { p_part: b?.part ?? 1, p_since: b?.since ?? 0 }]],
@@ -259,7 +263,7 @@ const App = (() => {
   // Zakładów NIE powtarzamy po zerwanym połączeniu (mogły już przejść) – tylko gdy baza
   // jednoznacznie odrzuciła całe zapytanie (zakleszczenie / konflikt), co nic nie zmienia w saldzie.
   const READ_ONLY = new Set(['dk_config', 'dk_me', 'dk_rakeback', 'dk_lobby', 'dk_leaderboard', 'dk_history', 'dk_bj_state', 'dk_bac_state', 'dk_bac_shoe', 'dk_admin_ledger', 'dk_admin_player_bets', 'dk_admin_player_tx',
-    'dk_lr_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_spin_state', 'dk_rpreset_list', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_nick_marks', 'dk_recent_games', 'dk_hidden_codes']);
+    'dk_lr_state', 'dk_race_state', 'dk_cr_state', 'dk_sx_state', 'dk_gx_state', 'dk_gx_rank', 'dk_cp_state', 'dk_mbj_state', 'dk_mines_state', 'dk_tower_state', 'dk_cross_state', 'dk_spin_state', 'dk_rpreset_list', 'dk_admin_stats', 'dk_admin_users', 'dk_admin_transactions', 'dk_admin_bets', 'dk_admin_access', 'dk_admin_codes', 'dk_credit_state', 'dk_admin_loans', 'dk_slot_bonus_state', 'dk_notifications', 'dk_chat_list', 'dk_challenges', 'dk_my_stats', 'dk_achievements', 'dk_fair_state', 'dk_profile', 'dk_avatars', 'dk_prestige_list', 'dk_nick_marks', 'dk_recent_games', 'dk_hidden_codes']);
   const ROLLED_BACK = new Set(['40P01', '40001', '55P03', '57014']); // deadlock, serialization, lock timeout, cancel
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -286,7 +290,8 @@ const App = (() => {
           method: 'POST', headers, body: JSON.stringify({ p_token: token, ...args }), signal: ctrl?.signal,
         });
       } catch (e) {
-        if (readOnly && canRetry) { await wait(400 * (attempt + 1)); continue; }
+        // zakład w wyścigu ma identyfikator żądania (p_req) – powtórzony nie pobierze stawki drugi raz
+        if ((readOnly || (fn === 'dk_race_bet' && args.p_req)) && canRetry) { await wait(400 * (attempt + 1)); continue; }
         throw new Error(e?.name === 'AbortError'
           ? 'Baza danych nie odpowiada. Jeśli projekt Supabase był długo nieużywany, mógł zostać uśpiony – wejdź na supabase.com i kliknij „Restore project”.'
           : readOnly ? 'Brak połączenia z bazą danych. Sprawdź internet i spróbuj ponownie.'
@@ -906,6 +911,25 @@ const App = (() => {
       <path d="M62.5 35l2 1.2M69.5 35l-2 1.2M63.5 39q2.5 2 5 0" stroke="#2a0a14" stroke-width="1.5" fill="none" stroke-linecap="round"/></g></g></svg>`;
   }
 
+  /** Kafelek wyścigu: księżyc, lawa i szkielet konia w galopie. */
+  function raceArt() {
+    const bone = '#f3e6cf';
+    return `<svg viewBox="0 0 100 100">
+      <circle cx="76" cy="20" r="11" fill="#ff5a3c" opacity=".85"/><circle cx="72" cy="17" r="11" fill="#ffffff10"/>
+      <path d="M0 84 Q25 78 50 84 T100 82 V100 H0z" fill="#ff7a1a" opacity=".55"/><path d="M0 90 Q30 86 60 91 T100 89 V100 H0z" fill="#ffd54a" opacity=".45"/>
+      <g stroke="${bone}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M24 46 Q40 40 58 43"/><path d="M30 45 V54 M36 43 V55 M42 42 V55 M48 42 V54 M53 43 V52"/>
+        <path d="M58 43 Q62 33 63 22"/><path d="M60 39 L64 37 M61.5 33 L65 31.5 M62.5 27 L66 26"/>
+        <path d="M24 46 L18 52 L10 54 L6 58"/><path d="M26 48 L28 60 L24 70 L26 78"/>
+        <path d="M57 45 L66 52 L74 50 L78 54"/><path d="M55 46 L57 60 L54 70 L56 78"/>
+        <path d="M24 46 Q15 44 12 36"/>
+      </g>
+      <path d="M61 19 Q67 16 72 20 L83 30 Q84 34 80 34 L70 30 Q64 28 61 24z" fill="${bone}"/>
+      <circle cx="68.5" cy="22.5" r="1.7" fill="#ff3b1a"/><path d="M73 29 L80 31.5" stroke="#5a1a14" stroke-width="1.2"/>
+      <path d="M62 17 Q58 26 60 40 Q55 30 57 20 Q58 15 62 17z" fill="#ff7a1a"/><path d="M12 36 Q7 28 11 22 Q12 30 17 33z" fill="#ff7a1a"/>
+    </svg>`;
+  }
+
   function crashArt() {
     const curve = 'M12 86 C40 84 58 72 70 50 C76 38 80 28 84 18';
     return `<svg viewBox="0 0 100 100">
@@ -965,6 +989,7 @@ const App = (() => {
     { id: 'stock24', name: 'Giełda 24/7', sub: '8 spółek · short', cat: 'random', bg: 'linear-gradient(165deg,#38bdf8 0%,#1d4ed8 50%,#0b1a3a 100%)', art: stockArt, icon: 'pulse' },
     { id: 'mines', name: 'Miny', sub: 'Kryształy i bomby', cat: 'random', bg: 'linear-gradient(165deg,#2ec4b6 0%,#13808a 55%,#0b3f4e 100%)', art: minesArt, icon: 'bomb' },
     { id: 'tower', name: 'Wieża', sub: 'Diabelska wspinaczka', cat: 'random', bg: 'linear-gradient(165deg,#a78bfa 0%,#6d28d9 55%,#2e1065 100%)', art: towerArt, icon: 'tower' },
+    { id: 'race', name: 'Piekielny Wyścig', sub: 'Na żywo · konie', cat: 'random', bg: '', art: raceArt, icon: 'horse' },
     { id: 'live_roulette', name: 'Ruletka Live', sub: 'Na żywo · z innymi', cat: 'table', bg: 'linear-gradient(165deg,#ff8a3d 0%,#e0234e 50%,#6b0d3a 100%)', art: wheelArt, icon: 'rlive' },
     { id: 'roulette', name: 'Ruletka', sub: 'Solo · europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
     { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'cards' },
@@ -989,7 +1014,7 @@ const App = (() => {
     slots: 'linear-gradient(165deg,#ffd257 0%,#e2780f 50%,#4a1a04 100%)',
     quick: 'linear-gradient(165deg,#b06cff 0%,#6a1fb8 50%,#200a3c 100%)',
   };
-  const KIND_OF = { crash: 'live', stock: 'live', stock24: 'live', live_roulette: 'live', live_blackjack: 'live', spin: 'live',
+  const KIND_OF = { crash: 'live', stock: 'live', stock24: 'live', live_roulette: 'live', race: 'live', live_blackjack: 'live', spin: 'live',
     roulette: 'table', blackjack: 'table', baccarat: 'table', slots: 'slots', nvp: 'slots', zule: 'slots', forge: 'slots', coinpush: 'slots' };
   GAMES.forEach((g) => { g.kind = KIND_OF[g.id] || 'quick'; g.bg = KIND_BG[g.kind]; });
   const gameName = (id) => GAMES.find((g) => g.id === id)?.name ?? id;
@@ -1780,6 +1805,12 @@ const App = (() => {
           : `<b>${esc(d.sym)}</b> · kupno ${n(d.buy)} → sprzedaż ${n(d.sell)}${part} · ${held}${auto}`;
       }
       return `Kupno ${n(d.buy)} → sprzedaż ${n(d.sell)} · trzymane ${held}${auto}`;
+    }
+    if (b.game === 'race' && Array.isArray(d.order)) {
+      const N = ['', 'Kościogrzmot', 'Popielec', 'Łańcuchowy', 'Zaraza', 'Mróz z Dna', 'Trzynoga'];
+      const T = { win: 'zwycięzca', place: 'pierwsza dwójka', exacta: 'kolejność 1-2' };
+      const bets = (d.bets || []).map((x) => `${T[x.type] ?? x.type}: <b>${x.type === 'exacta' ? `${x.h1}-${x.h2}` : `${x.h1}. ${N[x.h1] ?? ''}`}</b> ${xTxt(x.mult)}${x.payout > 0 ? ' ✓' : ''}`);
+      return `Meta: ${d.order.slice(0, 3).map((h, i) => `${i + 1}. ${N[h] ?? h}`).join(' · ')}${bets.length ? '<br>' + bets.join(' · ') : ''}`;
     }
     if (b.game === 'crash') return `Wybuch ${Number(d.crash).toFixed(2)}× · ${d.cashout ? 'wypłata ' + Number(d.cashout).toFixed(2) + '×' : 'bez wypłaty'}`;
     return '';

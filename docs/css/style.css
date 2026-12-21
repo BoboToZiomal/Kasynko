@@ -3156,3 +3156,84 @@ body.fx-bw-on .result-pop { visibility: hidden; }
 .spk-crown svg { display: block; width: 100%; filter: drop-shadow(0 3px 4px rgba(0,0,0,.6)); }
 .spk-ring { position: absolute; left: 50%; top: 100%; width: 100%; aspect-ratio: 1; margin: -20% 0 0 -50%; border-radius: 50%; border: 2px solid #ffd54a; opacity: 0; }
 .crw.t-big .crw-row, .crw-row:has(.crw-crown) { padding-top: 9px; }
+
+/* ───────── Piekielny Wyścig (#/race) ─────────
+   Telefon: tor u góry (stała proporcja), pod nim ostatni zwycięzcy, niżej karty koni, stawka i przyklejony „Postaw”.
+   Komputer: panel z zakładami po lewej, tor wypełnia scenę. */
+.race-shell { overflow: clip; }
+.race-shell > * { min-width: 0; }
+.race-shell .game-side > * { min-width: 0; }
+.race-shell .game-stage { min-height: 0; }
+.race-shell .live-results .label { flex-wrap: wrap; }
+.rc-view { scroll-margin-top: 72px; position: relative; flex: 1; min-height: 300px; background: #120404 radial-gradient(ellipse at 50% 30%, #3a0c0c 0%, #120404 70%); overflow: hidden; }
+.rc-view .rc-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.rc-hud { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; align-items: center; gap: 8px; z-index: 2; pointer-events: none; }
+.rc-phase { font-size: 12px; font-weight: 800; color: #fff; background: rgba(10,4,4,.62); border: 1px solid rgba(255,255,255,.12); padding: 3px 9px; border-radius: 99px; backdrop-filter: blur(4px); }
+.rc-banner { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; white-space: nowrap;
+  font-weight: 800; font-size: 14px; color: #ffd54a; background: rgba(10,4,4,.72); border: 1px solid rgba(255,213,74,.35); padding: 6px 14px; border-radius: 99px; }
+.rc-fail { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--muted); }
+.rc-live { position: absolute; left: 10px; top: 42px; z-index: 2; margin: 0; padding: 6px; list-style: none; counter-reset: rk;
+  display: flex; flex-direction: column; gap: 3px; background: rgba(10,4,4,.58); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; backdrop-filter: blur(4px); }
+.rc-live li { counter-increment: rk; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #f3e6cf; padding: 2px 8px 2px 4px; border-radius: 8px; }
+.rc-live li::before { content: counter(rk); width: 14px; text-align: right; color: var(--muted); font-size: 11px; }
+.rc-live li.me { background: rgba(255,213,74,.2); box-shadow: inset 0 0 0 1px rgba(255,213,74,.7); color: #fff; }
+.rc-live li.fin span { color: #ffd54a; }
+.rc-live .rc-dot { width: 16px; height: 16px; font-size: 10px; }
+.rc-you { font-size: 10px; color: #1a0a06; background: #ffd54a; border-radius: 4px; padding: 0 4px; }
+.rc-dot { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--silk); color: #fff;
+  font: 800 12px/1 system-ui, sans-serif; font-style: normal; box-shadow: 0 0 0 2px #f3e6cf; text-shadow: 0 1px 1px rgba(0,0,0,.5); }
+.rc-strip { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--line); }
+.rc-wins { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rc-winners { display: flex; gap: 5px; overflow: hidden; }
+.rc-win { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--silk); color: #fff; font-weight: 800; font-size: 12px; flex: none; text-shadow: 0 1px 1px rgba(0,0,0,.5); }
+.rc-win:first-child { box-shadow: 0 0 0 2px #ffd54a; }
+.rc-players { font-size: 13px; }
+.rc-types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; background: var(--bg); padding: 4px; border-radius: var(--radius); }
+.rc-types button { border: 0; background: none; color: var(--muted); font-weight: 700; font-size: 13px; padding: 8px 4px; border-radius: calc(var(--radius) - 3px); cursor: pointer; }
+.rc-types button[aria-selected="true"] { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.rc-horses { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.rc-horse { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer; padding: 8px 10px; border-radius: var(--radius);
+  background: var(--bg); color: var(--text); border: 1px solid var(--line); border-left: 4px solid var(--silk); transition: border-color .2s, background .2s; }
+.rc-horse:hover { background: var(--panel-2); }
+.rc-horse.sel { border-color: var(--gold); background: rgba(246,197,68,.1); box-shadow: inset 0 0 0 1px var(--gold); border-left-color: var(--silk); }
+.rc-horse.mine .rc-hn b::after { content: ' •'; color: var(--gold); }
+.rc-hn { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.rc-hn b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-hn small { font-size: 12px; color: var(--muted); }
+.rc-hm { font-weight: 800; font-size: 15px; color: var(--gold); white-space: nowrap; }
+.rc-hm em { font-style: normal; color: #1a0a06; background: var(--gold); border-radius: 6px; padding: 1px 7px; }
+.rc-pick { font-size: 13px; color: var(--muted); min-height: 22px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.rc-pick b { color: var(--text); }
+.rc-pick .rc-dot { width: 18px; height: 18px; font-size: 10px; }
+.rc-box { background: var(--bg); border-radius: var(--radius); padding: 10px 12px; }
+.rc-boxhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.rc-boxhead .btn { padding: 4px 10px; min-height: 0; }
+.rc-bets { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.rc-bets li { display: flex; align-items: center; gap: 8px; }
+.rc-bets li > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-bets .rc-dot { width: 18px; height: 18px; font-size: 10px; }
+.rc-bets .num { color: var(--muted); white-space: nowrap; }
+.rc-empty, .rc-more { padding: 4px 0; font-size: 13px; }
+.race-shell .recent-results { display: none; }
+@media (min-width: 1101px) {
+  .race-shell { height: max(600px, calc(100dvh - 64px - 24px - 12px)); }
+  .race-shell .game-side { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+  .race-shell .game-side > * { flex-shrink: 0; }
+}
+@media (max-width: 1100px) {
+  .rc-view { flex: none; min-height: 0; aspect-ratio: 16 / 10; max-height: 62vh; }
+  .race-shell .game-side { gap: 10px; }
+  .race-shell #rc-place { position: sticky; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 6; box-shadow: 0 -6px 18px rgba(0,0,0,.4); }
+}
+@media (min-width: 961px) and (max-width: 1100px) { .race-shell #rc-place { bottom: 8px; } }
+@media (max-width: 600px) {
+  .rc-view { aspect-ratio: 4 / 3.4; }
+  .rc-live { top: 38px; left: 6px; padding: 4px; }
+  .rc-live li { font-size: 11px; padding: 1px 6px 1px 2px; }
+  .rc-banner { font-size: 13px; bottom: 10px; }
+  .rc-horses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rc-horse { flex-wrap: wrap; gap: 4px 8px; padding: 8px; }
+  .rc-hn b { font-size: 13px; }
+  .rc-hn small { font-size: 11px; }
+  .rc-hm { font-size: 14px; }
+}
