@@ -100,7 +100,7 @@ export function fromFree(n, { k, bet, sticky = null }) {
   return ev;
 }
 
-/** Koniec rundy: kwota i próg wygranej (dla kupionego bonusu koszt = 100× stawki). */
+/** Koniec rundy: kwota i próg wygranej (dla kupionego bonusu koszt = 30× stawki). */
 export function resultEvent(r) {
   const cost = Number(r.cost || r.bet), payout = Number(r.payout || 0), bet = Number(r.bet);
   return { type: 'result', payout, bet, cost, capped: !!r.capped, buy: !!r.buy, x: payout / bet,

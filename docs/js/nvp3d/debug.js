@@ -9,9 +9,9 @@ export const allowed = () => ['localhost', '127.0.0.1', '[::1]'].includes(locati
   && new URLSearchParams(location.search || (location.hash.split('?')[1] || '')).get('debug') === '1';
 
 const LINES = [[2,2,2,2,2],[1,1,1,1,1],[3,3,3,3,3],[0,0,0,0,0],[4,4,4,4,4],[0,1,2,3,4],[4,3,2,1,0],[1,2,3,2,1],[3,2,1,2,3],[2,1,0,1,2],[2,3,4,3,2],[1,2,1,2,1],[3,2,3,2,3],[0,0,2,4,4],[4,4,2,0,0]];
-const PAY = { h1: [1.25, 3.75, 12.5], h2: [1, 2.5, 7.5], h3: [0.75, 1.9, 5], h4: [0.6, 1.5, 3.75], l1: [0.4, 0.75, 1.9], l2: [0.3, 0.6, 1.5], l3: [0.25, 0.5, 1.25], l4: [0.2, 0.4, 1] };
+const PAY = { h1: [4.5, 10, 20], h2: [3, 7.5, 15], h3: [2.4, 5, 10], h4: [1.7, 3.8, 7.5], l1: [1, 2, 4], l2: [0.75, 1.7, 3.5], l3: [0.6, 1.4, 3], l4: [0.45, 1.1, 2.5] };
 const SYMS = ['h1', 'h2', 'h3', 'h4', 'l1', 'l2', 'l3', 'l4', 'S'];
-const W = [300, 400, 500, 600, 800, 900, 1000, 1100, 75];
+const W = [250, 350, 500, 650, 950, 1250, 1550, 1850, 110];
 
 /** Mały deterministyczny generator (te same przykłady przy każdym uruchomieniu). */
 function rng(seed) {
@@ -122,7 +122,7 @@ export function build(name, { bet, side, user }) {
   const withHeroes = (hs) => (R) => evalSpin(randCells(R), hs, side);
   const big = (R) => {
     const hs = [null, null, null, null, null];
-    for (let r = 1; r <= 3; r++) if (R() < 0.55) hs[r] = mine + [2, 3, 5, 10, 25][Math.floor(R() * 5)];
+    for (let r = 1; r <= 3; r++) if (R() < 0.55) hs[r] = mine + [2, 3, 4, 5, 10][Math.floor(R() * 5)];
     const cells = randCells(R).map((s) => (R() < 0.35 ? 'h1' : s));
     return evalSpin(cells, hs, side);
   };
@@ -146,7 +146,7 @@ export function build(name, { bet, side, user }) {
     case 'buy': pending = true; buy = true; break;
     default: throw new Error('debug: nieznany scenariusz ' + name);
   }
-  const cost = buy ? bet * 100 : bet;
+  const cost = buy ? bet * 30 : bet;
   const bx = base ? base.x : 0, scx = base ? scatterX(base.sc) : 0;
   const summary = { side, bet, cost, buy, base, baseX: bx, scatterX: scx, fsStart: 10 };
   if (!pending) {

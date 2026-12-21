@@ -2041,14 +2041,16 @@ end $$;
 -- i ma mnożnik. Mnożniki bębnów na jednej linii się MNOŻĄ. Gdy w spinie są bębny obu żuli, jest WALKA: zwycięzca zabiera
 -- wszystkie mnożniki (iloczyn trafia na jego pierwszy bęben), bębny przegranego zostają dzikie z ×1.
 -- Zawodnik wybranej strony wygrywa w 60% walk.
--- Strony: DREZDENKO – częstsze bębny, mnożniki ×2–×5; CHYBICE – rzadsze, ×2–×25, w bonusie bębny zostają do końca.
--- 3+ znaki BITKA = 10 darmowych spinów (+5 za kolejne 3+). Kupno bonusu: 100× stawki. Maks. wygrana 10 000×.
+-- Strony: DREZDENKO – częstsze bębny, mnożniki ×2–×3 (w bonusie ×2–×5); CHYBICE – rzadsze, ×2–×5 (w bonusie ×2–×10),
+-- w bonusie bębny zostają do końca.
+-- 3+ znaki BITKA = 10 darmowych spinów (+5 za kolejne 3+). Kupno bonusu: 30× stawki. Maks. wygrana 10 000×.
+-- Zmienność obniżona (2026-12): częstsze wygrane z linii, bonus co ~180 spinów za ~30×; zwrot ≈ 96% na obu stronach.
 
 /** Wypłaty (× stawka całkowita) za 3, 4 i 5 symboli na linii. */
 create or replace function kasyno.nv_pay() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '{"h1":[1.25,3.75,12.5],"h2":[1,2.5,7.5],"h3":[0.75,1.9,5],"h4":[0.6,1.5,3.75],
-           "l1":[0.4,0.75,1.9],"l2":[0.3,0.6,1.5],"l3":[0.25,0.5,1.25],"l4":[0.2,0.4,1]}'::jsonb
+  select '{"h1":[4.5,10,20],"h2":[3,7.5,15],"h3":[2.4,5,10],"h4":[1.7,3.8,7.5],
+           "l1":[1,2,4],"l2":[0.75,1.7,3.5],"l3":[0.6,1.4,3],"l4":[0.45,1.1,2.5]}'::jsonb
 $$;
 
 /** 15 linii: wiersz (0–4) na każdym z 5 bębnów. */
@@ -2064,8 +2066,8 @@ create or replace function kasyno.nv_cell() returns text
 language plpgsql volatile set search_path = '' as $$
 declare
   syms text[] := array['h1','h2','h3','h4','l1','l2','l3','l4','S'];
-  w int[] := array[300,400,500,600,800,900,1000,1100,75];
-  r int := kasyno.rand_int(5675); i int;
+  w int[] := array[250,350,500,650,950,1250,1550,1850,110];
+  r int := kasyno.rand_int(7460); i int;
 begin
   for i in 1..9 loop
     if r < w[i] then return syms[i]; end if;
@@ -2079,12 +2081,15 @@ create or replace function kasyno.nv_hero(fs boolean, side text) returns text
 language plpgsql volatile set search_path = '' as $$
 declare p int; mv int[]; mw int[]; t int := 0; r int; i int;
 begin
-  p := case when side = 'drezdenko' then (case when fs then 2100 else 430 end) else (case when fs then 254 else 265 end) end;
+  p := case when side = 'drezdenko' then (case when fs then 672 else 243 end) else (case when fs then 99 else 197 end) end;
   if kasyno.rand_int(10000) >= p then return null; end if;
   if side = 'drezdenko' then
     if fs then mv := array[2,3,4,5]; mw := array[40,30,20,10];
-    else mv := array[2,3,4,5]; mw := array[45,28,17,10]; end if;
-  else mv := array[2,3,5,10,25]; mw := array[40,28,18,10,4]; end if;
+    else mv := array[2,3]; mw := array[70,30]; end if;
+  else
+    if fs then mv := array[2,3,4,5,10]; mw := array[38,28,17,11,6];
+    else mv := array[2,3,5]; mw := array[55,30,15]; end if;
+  end if;
   for i in 1..cardinality(mw) loop t := t + mw[i]; end loop;
   r := kasyno.rand_int(t);
   for i in 1..cardinality(mw) loop
@@ -2171,7 +2176,7 @@ begin
   if side is null or side not in ('drezdenko', 'chybice') then perform kasyno.fail('Wybierz stronę: Drezdenko albo Chybice'); end if;
   perform kasyno.slot_no_pending(u.id, 'nvp');
   perform kasyno.validate_stake(bet, 'nvp');
-  cost := case when buy then bet * 100 else bet end;
+  cost := case when buy then bet * 30 else bet end;
   perform kasyno.take_bet(u.id, cost, 'nvp');
   perform kasyno.fair_user(u.id);
   if not buy then
@@ -2202,7 +2207,8 @@ begin
   if tot >= cap then tot := cap; capped := true; end if;
   payout := floor(bet * tot);
   return kasyno.slot_settle(u.id, 'nvp', bet, cost, least(bx + scx, cap), fs, payout,
-    jsonb_build_object('side', side, 'buy', buy, 'x', tot, 'freeSpins', nfs, 'battles', nbattles, 'capped', capped),
+    jsonb_build_object('side', side, 'buy', buy, 'price', case when buy then 30 else 1 end, 'x', tot, 'freeSpins', nfs,
+      'battles', nbattles, 'capped', capped),
     jsonb_build_object('side', side, 'bet', bet, 'cost', cost, 'buy', buy, 'base', base, 'baseX', bx, 'scatterX', scx, 'fsStart', 10,
       'freeX', fsx, 'totalX', tot, 'capped', capped, 'payout', payout));
 end $$;
