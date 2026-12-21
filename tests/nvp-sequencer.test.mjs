@@ -18,7 +18,7 @@ check(tierOf(100, 100) === 'none' && tierOf(50, 100) === 'none' && tierOf(0, 100
 check(tierOf(101, 100) === 'small' && tierOf(1499, 100) === 'small', 'zwykła wygrana poniżej 15×');
 check(tierOf(1500, 100) === 'duza' && tierOf(4000, 100) === 'mega' && tierOf(10000, 100) === 'epicka' && tierOf(50000, 100) === 'diabelska', 'progi 15 / 40 / 100 / 500');
 check(tierOf(1000000, 100, 100, true) === 'max', 'maks. wygrana');
-check(tierOf(9000, 100, 10000) === 'none', 'kupiony bonus: wypłata poniżej ceny bonusu → bez świętowania');
+check(tierOf(2900, 100, 3000) === 'none', 'kupiony bonus: wypłata poniżej ceny bonusu → bez świętowania');
 check(tierSteps('epicka').map((t) => t.id).join() === 'duza,mega,epicka', 'licznik przechodzi przez kolejne progi');
 check(tensionReels(['S', 'a', 'a', 'a', 'a', 'S', 'a', 'a', 'a', 'a', ...Array(15).fill('a')]).join() === '2,3,4', 'napięcie po 2 znakach BITKA');
 
@@ -63,7 +63,7 @@ for (const side of ['drezdenko', 'chybice']) {
     if (name === 'tension') ok &&= ev.find((e) => e.type === 'reels').tension.length > 0;
     if (name === 'retrigger') ok &&= free.some((n) => n.spin.retrig);
     if (name === 'max') ok &&= last.capped && last.payout === bet * 10000;
-    if (name === 'buy') ok &&= r.base === null && r.cost === bet * 100;
+    if (name === 'buy') ok &&= r.base === null && r.cost === bet * 30;
     ok &&= r.user.balance === user.balance;   // DEBUG nie zmienia salda
     check(ok, `${side.padEnd(9)} ${name.padEnd(10)} → ${types.join(' ')}${free.length ? ` + ${free.length} darmowych` : ''} → ${last.tier}`);
   }
