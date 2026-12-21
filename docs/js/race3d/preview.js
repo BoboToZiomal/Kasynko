@@ -83,7 +83,7 @@ function frame(now) {
     document.getElementById('phase').value = ph;
   }
   groundTex.offset.x = (groundX / 6) % 1;
-  horse.update(ph, { L });
+  horse.update(ph, { L, t: performance.now() / 1000 });
   lava.intensity = 16 + Math.sin(now / 300) * 2 + Math.sin(now / 77) * 1.2;
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

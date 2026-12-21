@@ -70,7 +70,7 @@ function ribcageGeo() {
     g.scale(1, 1, 0.82);
     g.translate(0, -r, 0);                                        // góra łuku przy kręgosłupie
     g.rotateZ(-0.24);                                             // dolne końce odchylone do tyłu
-    g.translate(x, 0.06, 0);
+    g.translate(x, 0.06 - Math.max(0, x - 0.15) * 0.26, 0);   // przód kręgosłupa piersiowego opada ku nasadzie szyi
     parts.push(g);
   }
   parts.push(boneBetween(V(0.56, -0.36), V(0.06, -0.50), 0.03, 0.022, 1.1));   // mostek
@@ -91,26 +91,73 @@ function pelvisGeo() {
   return merge(parts);
 }
 
-/** Czaszka konia wzdłuż +x (pysk do przodu), początek w potylicy. Zwraca { bone, dark, eyes }. */
+/** Czaszka konia: początek w potylicy, linia twarzy wzdłuż +x (do chrap), długość ok. 0,63 m.
+    Duża puszka i oczodoły z tyłu, długa zwężająca się twarz, głęboka żuchwa z szeroką okrągłą gałęzią. */
 function skullGeo() {
-  const face = new THREE.LatheGeometry([[0.001, 0], [0.06, 0.02], [0.088, 0.12], [0.08, 0.26], [0.06, 0.42], [0.05, 0.52], [0.001, 0.56]]
-    .map(([r, y]) => new THREE.Vector2(r, y)), 14);
+  const face = new THREE.LatheGeometry([[0.001, 0.03], [0.05, 0.04], [0.10, 0.12], [0.097, 0.22], [0.077, 0.34], [0.057, 0.48], [0.047, 0.58], [0.02, 0.63], [0.001, 0.635]]
+    .map(([r, y]) => new THREE.Vector2(r, y)), 16);
   const bone = [
-    placed(new THREE.SphereGeometry(0.1, 16, 12), { x: 0.04, y: 0.02, sx: 1.25, sy: 1.05, sz: 0.92 }),       // puszka mózgowa
-    placed(face, { x: 0.0, y: 0.0, rz: -Math.PI / 2 - 0.08, sz: 0.82, sx: 0.95 }),                         // część twarzowa
-    placed(new THREE.BoxGeometry(0.46, 0.03, 0.09), { x: 0.30, y: -0.115, rz: 0.10 }),                       // żuchwa
-    placed(new THREE.BoxGeometry(0.11, 0.13, 0.085), { x: 0.10, y: -0.08, rz: -0.35 }),                      // gałąź żuchwy
+    placed(new THREE.SphereGeometry(0.085, 16, 12), { x: 0.06, y: -0.015, sx: 1.3, sy: 1.0, sz: 1.05 }),       // puszka mózgowa
+    placed(face, { y: -0.035, rz: -Math.PI / 2, sz: 0.82 }),                                                  // część twarzowa
+    placed(new THREE.SphereGeometry(0.03, 8, 6), { x: -0.02, y: 0.01, sx: 1.4, sz: 2.2 }),                      // guzowatość potyliczna
   ];
-  for (const s of [1, -1]) bone.push(boneBetween(V(0.02, 0.0, 0.085 * s), V(0.22, -0.02, 0.07 * s), 0.016, 0.016, 1.4));   // łuk jarzmowy
-  for (let i = 0; i < 7; i++) bone.push(placed(new THREE.BoxGeometry(0.02, 0.034, 0.05), { x: 0.30 + i * 0.03, y: -0.09 + i * 0.004 }));   // zęby
-  for (let i = 0; i < 3; i++) bone.push(placed(new THREE.BoxGeometry(0.03, 0.022, 0.014), { x: 0.555, y: -0.055, z: (i - 1) * 0.018 })); // siekacze
+  for (const s of [1, -1]) {
+    const rim = new THREE.TorusGeometry(0.046, 0.013, 6, 18);                                                  // obwódka oczodołu
+    bone.push(placed(rim, { x: 0.165, y: 0.015, z: 0.088 * s, ry: 0.35 * s }));
+    bone.push(boneBetween(V(0.10, -0.05, 0.09 * s), V(0.34, -0.075, 0.072 * s), 0.017, 0.014, 1.3));         // grzebień twarzowy
+    // żuchwa: szeroka zaokrąglona gałąź pod okiem + trzon do siekaczy
+    bone.push(placed(new THREE.CylinderGeometry(0.09, 0.09, 0.022, 22), { rx: Math.PI / 2, x: 0.12, y: -0.135, z: 0.068 * s, sx: 0.9, sz: 1.2 }));
+    bone.push(plateBetween(V(0.15, -0.20, 0.062 * s), V(0.60, -0.10, 0.028 * s), 0.08, 0.04, 0.022));
+  }
+  bone.push(placed(new THREE.SphereGeometry(0.032, 10, 8), { x: 0.60, y: -0.10, sx: 1.2, sz: 1.3 }));          // bródka
+  for (let i = 0; i < 6; i++) {                                                                                 // zęby trzonowe (góra/dół)
+    bone.push(placed(new THREE.BoxGeometry(0.026, 0.05, 0.1), { x: 0.25 + i * 0.03, y: -0.125 + i * 0.007 }));
+  }
+  for (let i = 0; i < 3; i++) bone.push(placed(new THREE.BoxGeometry(0.03, 0.05, 0.016), { x: 0.625, y: -0.075, z: (i - 1) * 0.02, rz: -0.25 }));   // siekacze
   const dark = [], eyes = [];
   for (const s of [1, -1]) {
-    dark.push(placed(new THREE.SphereGeometry(0.04, 10, 8), { x: 0.13, y: 0.045, z: 0.066 * s }));          // oczodoły
-    eyes.push(placed(new THREE.SphereGeometry(0.02, 8, 6), { x: 0.135, y: 0.045, z: 0.084 * s }));           // żar w oczach
-    dark.push(placed(new THREE.SphereGeometry(0.024, 8, 6), { x: 0.50, y: 0.012, z: 0.025 * s }));           // nozdrza
+    dark.push(placed(new THREE.SphereGeometry(0.04, 12, 10), { x: 0.165, y: 0.015, z: 0.08 * s }));         // oczodoły
+    eyes.push(placed(new THREE.SphereGeometry(0.019, 8, 6), { x: 0.17, y: 0.015, z: 0.1 * s }));              // żar w oczach
+    dark.push(placed(new THREE.SphereGeometry(0.026, 8, 6), { x: 0.555, y: -0.005, z: 0.03 * s, sx: 1.8 }));  // otwór nosowy
   }
   return { bone: merge(bone), dark: merge(dark), eyes: merge(eyes) };
+}
+
+/** Tekstura płomieni/włosia: języki od podstawy (v=0) do końców (v=1), powtarzalna w poziomie. */
+function hairTexture(fire) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const x = c.getContext('2d');
+  x.globalCompositeOperation = 'lighter';
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 26; k++) {
+    const cx = (k + 0.5) * 256 / 26 + (rnd() - 0.5) * 6, w = 9 + rnd() * 9, h = 70 + rnd() * 56, bend = (rnd() - 0.5) * 22;
+    const g = x.createLinearGradient(0, 128, 0, 128 - h);
+    if (fire) { g.addColorStop(0, 'rgba(255,236,170,0.95)'); g.addColorStop(0.35, 'rgba(255,140,30,0.75)'); g.addColorStop(1, 'rgba(170,20,0,0)'); }
+    else { g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.7, 'rgba(255,255,255,0.6)'); g.addColorStop(1, 'rgba(255,255,255,0)'); }
+    x.fillStyle = g;
+    for (const off of [-256, 0, 256]) {
+      x.beginPath(); x.moveTo(cx + off - w, 128);
+      x.quadraticCurveTo(cx + off - w * 0.4 + bend * 0.3, 128 - h * 0.5, cx + off + bend, 128 - h);
+      x.quadraticCurveTo(cx + off + w * 0.4 + bend * 0.3, 128 - h * 0.5, cx + off + w, 128);
+      x.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+/** Pasek włosia z n punktów podstawy: wierzchołki [podstawa, koniec] na punkt; uv.x wzdłuż, uv.y od podstawy. */
+function hairStrip(n, rep) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+  const uv = new Float32Array(n * 4), idx = [];
+  for (let i = 0; i < n; i++) {
+    uv.set([(i / (n - 1)) * rep, 0, (i / (n - 1)) * rep, 1], i * 4);
+    if (i < n - 1) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
 }
 
 /** Dżokej-szkielet w przysiadzie (układ siodła: x do przodu, y w górę). Ręce osobno – pracują z głową konia. */
@@ -154,7 +201,7 @@ function armGeo(s) {
  * update(ph, { L, amp }) ustawia pozę z fazy galopu. root – grupa do ustawienia na torze (koń patrzy w +x).
  */
 export function createHorse(opts = {}) {
-  const look = { bone: 0xf2e6c9, hoof: 0x2a221d, dark: 0x0b0605, eyes: 0xff5a1e, cap: 0xc8102e, ...(opts.look || {}) };
+  const look = { bone: 0xf2e6c9, hoof: 0x2a221d, dark: 0x0b0605, eyes: 0xff5a1e, cap: 0xc8102e, hair: 0xffffff, fire: true, ...(opts.look || {}) };
   const boneMat = new THREE.MeshStandardMaterial({ color: look.bone, roughness: 0.72, metalness: 0.02, emissive: 0x160904 });
   const hoofMat = new THREE.MeshStandardMaterial({ color: look.hoof, roughness: 0.5, metalness: 0.15 });
   const darkMat = new THREE.MeshBasicMaterial({ color: look.dark });
@@ -198,7 +245,7 @@ export function createHorse(opts = {}) {
   });
 
   // kręgosłup, szyja i ogon: kręgi jako InstancedMesh (jedno wywołanie rysowania)
-  const NSP = 17, NNECK = 7, NTAIL = 10, NV = NSP + NNECK + NTAIL;
+  const NSP = 17, NNECK = 7, NTAIL = 7, NV = NSP + NNECK + NTAIL;
   const vg = new THREE.CylinderGeometry(0.034, 0.034, 0.05, 8);
   vg.rotateZ(Math.PI / 2);
   const vert = new THREE.InstancedMesh(vg, boneMat, NV);
@@ -208,6 +255,15 @@ export function createHorse(opts = {}) {
   geos.push(vg, pg);
   vert.frustumCulled = proc.frustumCulled = false;
   root.add(vert, proc);
+
+  // grzywa i ogon: paski „płomieni” (ognista grzywa) albo zwykłego włosia, falujące z czasem
+  const hairTex = hairTexture(look.fire);
+  const hairMat = new THREE.MeshBasicMaterial({ map: hairTex, color: look.hair, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: look.fire ? THREE.AdditiveBlending : THREE.NormalBlending });
+  mats.push(hairMat);
+  const NM = 16, NT = 12;
+  const mane = [0, 1, 2].map(() => hairStrip(NM, 2.2)), tailH = [0, 1, 2].map(() => hairStrip(NT, 1.2));
+  [...mane, ...tailH].forEach((g) => { const m = mesh(g, hairMat); m.renderOrder = 2; root.add(m); });
 
   // czaszka
   const sk = skullGeo();
@@ -291,37 +347,76 @@ export function createHorse(opts = {}) {
       if (L.leg.fore) scap[L.leg.z > 0 ? 0 : 1].rotation.z = g.scap;   // ten sam kąt, co w gait.js (układ przodu)
     }
 
-    // kręgosłup: od nasady ogona przez krzyż, lędźwie, środek grzbietu do kłębu i nasady szyi
+    // kręgosłup: krzyż → lędźwie → grzbiet → kłąb; z przodu trzony kręgów opadają ku nasadzie szyi (przed pierwszym żebrem)
     const R = (fore, x, y) => toRoot(fore, B, { x, y });
     const mid = { x: -Math.sin(B.pitch) * 0.06, y: B.y + Math.cos(B.pitch) * 0.06 };
-    const sp = chain([R(false, -0.84, 0.04), R(false, -0.56, 0.10), R(false, -0.28, 0.08), mid, R(true, 0.24, 0.11), R(true, 0.42, 0.17), R(true, 0.70, 0.08)], NSP);
+    const sp = chain([R(false, -0.80, 0.02), R(false, -0.56, 0.10), R(false, -0.28, 0.09), mid, R(true, 0.22, 0.05), R(true, 0.40, 0.0), R(true, 0.56, -0.05)], NSP);
     const gapX = (arr, i) => { const a = arr[Math.max(0, i - 1)], b = arr[Math.min(arr.length - 1, i + 1)]; return Math.hypot(b.x - a.x, b.y - a.y) / (i === 0 || i === arr.length - 1 ? 1 : 2) / 0.05 * 0.78; };
+    const withers = [];
     sp.forEach((p, i) => {
-      setInst(vert, i, p.x, p.y, p.ang, 1.05 - Math.abs(i / NSP - 0.5) * 0.3, 1.05 - Math.abs(i / NSP - 0.5) * 0.3, gapX(sp, i));
-      const hgt = i > 11 && i < 16 ? 0.16 - (i - 12) * 0.01 : i < 3 ? 0.05 : 0.09;           // wysoki kłąb
-      setInst(proc, i, p.x, p.y + 0.02, p.ang - (i > 11 ? 0.35 : 0.15), 1, hgt);
+      const t = i / (NSP - 1);
+      setInst(vert, i, p.x, p.y, p.ang, 1.05, 1.05, gapX(sp, i));
+      // wyrostki kolczyste: niskie w lędźwiach, wysoki kłąb (Th3–Th8) pochylony do tyłu
+      const hgt = (t < 0.45 ? 0.055 : 0.075) + 0.05 * Math.max(0, t - 0.45) + 0.2 * Math.exp(-(((t - 0.83) / 0.1) ** 2));
+      const tilt = t < 0.45 ? -0.12 : 0.25 + 0.3 * Math.exp(-(((t - 0.83) / 0.12) ** 2));
+      setInst(proc, i, p.x, p.y + 0.02, p.ang + tilt, 1.6, hgt, 1.5);
+      if (t > 0.6) withers.push({ x: p.x - Math.sin(p.ang + tilt) * hgt, y: p.y + 0.02 + Math.cos(p.ang + tilt) * hgt });
     });
-    // szyja: od nasady do potylicy, lekko wygięta
-    const na = fa + 0.62 + B.neck;
-    const n0 = R(true, 0.70, 0.08), poll = { x: n0.x + Math.cos(na) * 0.9, y: n0.y + Math.sin(na) * 0.9 };
-    const nc = { x: (n0.x + poll.x) / 2 - Math.sin(na) * 0.07, y: (n0.y + poll.y) / 2 + Math.cos(na) * 0.07 };
-    const nk = chain([n0, nc, poll], NNECK);
+    // szyja: zaczyna się nisko przed klatką (Th1 → C7 na wysokości stawu barkowego) i wznosi łukiem „S” do potylicy
+    const nb = { x: 0.66, y: -0.10 }, cn = Math.cos(B.neck * 0.8), snk = Math.sin(B.neck * 0.8);
+    const NP = [[0, 0], [0.17, 0.04], [0.31, 0.17], [0.42, 0.35], [0.49, 0.52]].map(([x, y]) => R(true, nb.x + x * cn - y * snk, nb.y + x * snk + y * cn));
+    const nk = chain([sp[NSP - 1], ...NP], NNECK + 1).slice(1);
     nk.forEach((p, i) => {
-      setInst(vert, NSP + i, p.x, p.y, p.ang, 1.55 - i * 0.07, 1.55 - i * 0.07, gapX(nk, i));
-      setInst(proc, NSP + i, p.x, p.y + 0.02, p.ang + 0.25, 1, 0.05);
+      const k = i === NNECK - 1 ? 1.45 : 1.75 - i * 0.06;
+      setInst(vert, NSP + i, p.x, p.y, p.ang, i === NNECK - 1 ? 2.6 : k, k, gapX(nk, i));   // C1 – szerokie skrzydła atlasu
+      setInst(proc, NSP + i, p.x, p.y + 0.03, p.ang + 0.3, 1.6, i === NNECK - 2 ? 0.07 : 0.035, 1.5);
     });
-    // głowa wyciągnięta do przodu, pysk w dół
+    const poll = NP[4];
+    // głowa: linia twarzy ok. 40° w dół; przy wyciąganiu szyi głowa częściowo kontruje ruch
+    const headAng = fa - 0.72 - B.neck * 0.45;
     skull.position.set(poll.x, poll.y, 0);
-    skull.rotation.z = na - 1.18 - B.neck * 0.6;
-    // ogon: rozwiany do tyłu, faluje z rytmem galopu
-    const tb = R(false, -0.84, 0.04);
-    let tx = tb.x, ty = tb.y, ta = Math.PI + ha - 0.32;
+    skull.rotation.z = headAng;
+    // ogon: krótka nasada (kości) uniesiona w galopie, opadająca łukiem
+    const tb = R(false, -0.82, 0.01);
+    let tx = tb.x, ty = tb.y, ta = Math.PI + ha + 0.15;
+    const dock = [{ x: tx, y: ty }];
     for (let i = 0; i < NTAIL; i++) {
-      ta += Math.sin(ph * Math.PI * 2 - i * 0.7) * 0.07 * (o.amp ?? 1) + 0.025;
-      const l = 0.085 - i * 0.004;
+      ta += 0.13 + Math.sin(ph * Math.PI * 2 - i * 0.6) * 0.035 * (o.amp ?? 1);
+      const l = 0.062 - i * 0.004;
       tx += Math.cos(ta) * l; ty += Math.sin(ta) * l;
-      setInst(vert, NSP + NNECK + i, tx - Math.cos(ta) * l / 2, ty - Math.sin(ta) * l / 2, ta, 0.85 - i * 0.06, 0.85 - i * 0.06, (l / 0.05) * 0.8);
+      dock.push({ x: tx, y: ty });
+      setInst(vert, NSP + NNECK + i, tx - Math.cos(ta) * l / 2, ty - Math.sin(ta) * l / 2, ta, 0.95 - i * 0.08, 0.95 - i * 0.08, (l / 0.05) * 0.8);
     }
+    // włosie: grzywa wzdłuż karku (od potylicy do kłębu), ogon od nasady – rozwiane wiatrem biegu
+    const T = o.t ?? ph * 0.45;
+    const crest = chain([poll, NP[3], NP[2], NP[1], withers[withers.length - 1] || NP[0], withers[Math.floor(withers.length / 2)] || NP[0]], NM);
+    mane.forEach((g, k) => {
+      const arr = g.attributes.position.array, zs = (k - 1) * 0.045;
+      crest.forEach((p, i) => {
+        const u = i / (NM - 1), nx = -Math.sin(p.ang), ny = Math.cos(p.ang);
+        const sgn = nx < 0 ? 1 : -1;                                     // normalna w górę
+        const bx = p.x + sgn * nx * 0.035, by = p.y + sgn * ny * 0.035;
+        const len = (0.13 + 0.12 * Math.sin(Math.PI * Math.min(1, u * 1.15))) * (1 + 0.12 * Math.sin(T * 13 + i * 1.7 + k * 2));
+        const fl = 2.55 + 0.25 * Math.sin(T * 9 + i * 0.9 + k * 1.3) - u * 0.25;   // do tyłu i w górę
+        arr.set([bx, by, zs * 0.4, bx + Math.cos(fl) * len, by + Math.sin(fl) * len * 0.85, zs * 1.6], i * 6);
+      });
+      g.attributes.position.needsUpdate = true;
+    });
+    tailH.forEach((g, k) => {
+      // pęk włosia od nasady: rozszerza się ku końcowi jak miotła, opada do tyłu i faluje
+      const arr = g.attributes.position.array, zs = (k - 1) * 0.055;
+      let hx = dock[1].x, hy = dock[1].y;
+      for (let i = 0; i < NT; i++) {
+        const u = i / (NT - 1);
+        const hang = Math.PI + ha + 0.45 + 0.5 * u + 0.12 * Math.sin(T * 7 - i * 0.6 + k * 1.9) * u;
+        if (i > 0) { hx += Math.cos(hang) * 0.072; hy += Math.sin(hang) * 0.072; }
+        const w = 0.05 + 0.16 * u * (1 + 0.15 * Math.sin(T * 11 + i + k * 2.3));
+        let nx = -Math.sin(hang), ny = Math.cos(hang);                         // prostopadle do linii ogona
+        if (ny < 0) { nx = -nx; ny = -ny; }                                     // zwrot w górę
+        arr.set([hx + nx * w * 0.45, hy + ny * w * 0.45, zs * 0.4, hx - nx * w * 0.65, hy - ny * w * 0.65, zs * (1 + u * 1.6)], i * 6);
+      }
+      g.attributes.position.needsUpdate = true;
+    });
     vert.instanceMatrix.needsUpdate = true;
     proc.instanceMatrix.needsUpdate = true;
 
@@ -336,7 +431,7 @@ export function createHorse(opts = {}) {
     const arr = reinGeo.attributes.position.array;
     [1, -1].forEach((s, i) => {
       const h = V(0.26, -0.22, 0.09 * s).applyMatrix4(arms.matrixWorld).applyMatrix4(inv);
-      const m = V(0.40, -0.06, 0.045 * s).applyMatrix4(skull.matrixWorld).applyMatrix4(inv);
+      const m = V(0.50, -0.10, 0.05 * s).applyMatrix4(skull.matrixWorld).applyMatrix4(inv);
       arr.set([h.x, h.y, h.z, m.x, m.y, m.z], i * 6);
     });
     reinGeo.attributes.position.needsUpdate = true;
@@ -348,6 +443,6 @@ export function createHorse(opts = {}) {
   return {
     root, update, mats,
     get pose() { return lastPose; },
-    dispose() { geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); shadowTex.dispose(); vert.dispose(); proc.dispose(); },
+    dispose() { geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); shadowTex.dispose(); hairTex.dispose(); vert.dispose(); proc.dispose(); },
   };
 }
