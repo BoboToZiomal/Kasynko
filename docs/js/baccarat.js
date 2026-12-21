@@ -17,7 +17,6 @@
     bpair: { name: 'Para Bankiera', odds: '11:1' },
   };
   const WIN_TXT = { P: 'Wygrywa Gracz', B: 'Wygrywa Bankier', T: 'Remis' };
-  const SHORT = { P: 'G', B: 'B', T: 'R' };
   const CUT_LEFT = 60;
   const nice = (c) => c.slice(0, -1) + { S: '♠', H: '♥', D: '♦', C: '♣' }[c.slice(-1)];
   const bacVal = (c) => { const r = c.slice(0, -1); return r === 'A' ? 1 : ['10', 'J', 'Q', 'K'].includes(r) ? 0 : +r; };

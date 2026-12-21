@@ -313,8 +313,6 @@ svg { display: block; }
 
 /* ───────── kafelki gier ───────── */
 .games-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px; }
-.games-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(160px, 1fr); gap: 16px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
-.games-row::-webkit-scrollbar { display: none; }
 .tile { display: block; }
 .tile-art {
   position: relative; aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden;
@@ -455,7 +453,6 @@ svg { display: block; }
   transition: opacity .3s, transform .3s;
 }
 .wheel-wrap .hub-num.spinning { opacity: 0; transform: scale(.6); }
-.wheel-side { display: flex; flex-direction: column; gap: 10px; min-width: 200px; }
 .last-nums { display: flex; flex-wrap: wrap; gap: 6px; max-width: 200px; }
 .num-chip { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font-weight: 800; font-size: 14px; }
 .num-chip.red, .rc.red { background: #e3264f; }
@@ -607,7 +604,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .stat .v svg { width: 20px; height: 20px; }
 .stat .s { font-size: 12px; color: var(--dim); margin-top: 2px; }
 
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .row-actions { display: flex; gap: 6px; }
 .coin-inline { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .coin-inline svg { width: 1.1em; height: 1.1em; }
@@ -640,7 +636,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
   .mobile-nav a, .mobile-nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 600; color: var(--muted); padding: 4px 0; }
   .mobile-nav svg { width: 22px; height: 22px; }
   .mobile-nav .active { color: var(--text); }
-  .two-col, .cat-cards { grid-template-columns: 1fr; }
+  .cat-cards { grid-template-columns: 1fr; }
   .cat-card .cc-art { height: 140px; }
 }
 @media (max-width: 640px) {
@@ -950,13 +946,10 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .cr-how { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
 .cr-how > div { display: flex; flex-direction: column; gap: 4px; }
 .cr-how span { color: var(--muted); font-size: 14px; }
-.loan-req { margin-bottom: 12px; }
-.loan-req .lr-top { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; text-align: left; }
 .lr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0 12px; margin-top: 8px; }
 @media (max-width: 900px) { .credit-grid { grid-template-columns: 1fr; } }
 #cr-body .card h3, #lo-form h3 { display: flex; align-items: center; gap: 8px; }
 #cr-body .card h3 svg, #lo-form h3 svg { width: 20px; height: 20px; flex: none; color: var(--gold); }
-.loan-req .lr-top .dim { text-align: right; }
 
 /* ───────── Żetony specjalne ───────── */
 .tok-pill { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius);
@@ -1365,8 +1358,6 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .plink:hover, button.chat-u:hover { text-decoration: underline; }
 button.chat-u { padding: 0; font: inherit; font-weight: 800; }
 .pp-head { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
-.pp-ava { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; font-family: Anton, Impact, sans-serif; font-size: 28px;
-  background: linear-gradient(140deg, var(--red), #6b0d3a); color: #fff; flex: none; }
 .pp-name { font-size: 20px; font-weight: 800; }
 .pp-sub { color: var(--muted); font-size: 13px; margin-top: 3px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .pp-sub svg { width: 14px; height: 14px; color: var(--gold); }
@@ -2500,7 +2491,6 @@ body.nav-open .scrim { animation: fadeIn .4s ease; }
 .side-link.active { background: linear-gradient(90deg, rgba(224,38,63,.22), rgba(224,38,63,.04)); }
 .side-link.active::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: linear-gradient(180deg, #ffd257, #e0263f); }
 .side-link.active svg { color: #ffd257; }
-.side-live { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; background: #ff3b55; box-shadow: 0 0 0 3px rgba(255,59,85,.18); flex: none; }
 @media (max-width: 960px) {
   .sidebar { width: min(84vw, 300px); }
   body.nav-open .scrim { background: rgba(8,3,5,.62); }
@@ -2606,7 +2596,7 @@ body { background: radial-gradient(1200px 500px at 60% -120px, rgba(184,22,47,.1
 }
 
 /* profil: 4 statystyki na całą szerokość; promocje na telefonie: żeton w rogu karty */
-.pf-title ~ .stats-grid, .stats-grid.four { grid-template-columns: repeat(4, 1fr); }
+.pf-title ~ .stats-grid { grid-template-columns: repeat(4, 1fr); }
 @media (max-width: 900px) { .pf-title ~ .stats-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 640px) {
   .promo-card { position: relative; }

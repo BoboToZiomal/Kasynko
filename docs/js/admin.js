@@ -642,7 +642,7 @@
   // ───────── kredyty ─────────
   async function loans() {
     const [d, { users: ulist }] = await Promise.all([api('/admin/loans'), api('/admin/users')]);
-    const { STATUS, statusBadge, pct, left } = Credit;
+    const { statusBadge, pct, left } = Credit;
     const st = d.stats;
     const stat = (k, v, sub = '') => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
     const by = (s) => d.loans.filter((l) => l.status === s);

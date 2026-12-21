@@ -4,7 +4,7 @@
 'use strict';
 
 (() => {
-  const { I, toast, fmt, amt, esc, $, $$, route, onLeave, setUser, requireLogin, state } = App;
+  const { I, toast, amt, esc, $, $$, route, onLeave, setUser, requireLogin, state } = App;
   const G = Games;
   const store = G.store;
 

@@ -3,9 +3,8 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, esc, nk, $, $$, route, onLeave, state, setUser, showBalance, requireLogin } = App;
+  const { I, api, toast, coin, fmt, nk, $, $$, route, onLeave, state, setUser, showBalance, requireLogin } = App;
   const G = Games;
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const KINDS = [null, 'fire', 'gem', 'cup', 'skull'];
   const ITEMS = {
@@ -34,7 +33,6 @@
   };
 
   route('coinpush', (view) => {
-    const S = G.store;
     // nominał monety = wspólna ostatnia stawka: największy nominał nie większy niż ona i saldo, inaczej najmniejszy (10 ŻK)
     const lastStake = Math.min(G.stake.get() ?? 0, state.user ? state.user.balance / 100 : Infinity);
     let tier = [10, 100, 1000].reduce((best, t) => (t <= lastStake ? t : best), 10);

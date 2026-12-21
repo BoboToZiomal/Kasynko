@@ -5,7 +5,7 @@
      wie z góry, ile dostanie, i może zrezygnować. Żetony dopisuje serwer (dzienny limit i przerwa).
    Wszystko włącza i ustawia administrator (Admin → Ustawienia → Reklamy). */
 (() => {
-  const { state, $, $$, esc, fmt, toast, api, setUser, I } = App;
+  const { state, $$, esc, fmt, toast, api, setUser, I } = App;
 
   const cfg = () => state.config?.ads || null;
   const on = () => !!(cfg() && /^ca-pub-\d{10,20}$/.test(cfg().client || ''));

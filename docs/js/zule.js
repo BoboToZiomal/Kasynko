@@ -3,7 +3,7 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, amt, esc, $, $$, route, onLeave, state, setUser, showBalance, requireLogin, ask } = App;
+  const { I, api, toast, coin, fmt, esc, $, $$, route, onLeave, state, setUser, showBalance, requireLogin, ask } = App;
   const G = Games;
 
   // ───────── symbole (własne rysunki, viewBox 100×100) ─────────
@@ -424,5 +424,4 @@
     }
   });
 
-  window.Zule = { SYM, NAMES, symHtml };
 })();

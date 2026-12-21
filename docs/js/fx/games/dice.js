@@ -55,7 +55,6 @@ export function createDice({ stage, rail, marker, val, read }) {
     gsap.set(marker, { left: from + '%' });
     paint(from);                                     // wyświetlacz od pierwszej klatki = pozycja kostki
     gsap.set(die, { scaleX: 1, scaleY: 1, rotation: 45, y: 0 });
-    const lo = Math.min(from, to), hi = Math.max(from, to);
     gsap.set(trail, { left: from + '%', width: '0%', autoAlpha: lv === 'full' ? 1 : 0 });
     trail.classList.toggle('rev', to < from);
     tl = gsap.timeline();

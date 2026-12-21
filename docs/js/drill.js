@@ -228,5 +228,4 @@
     setBtns();
   });
 
-  window.Drill = { drillSvg, MARKS };
 })();
