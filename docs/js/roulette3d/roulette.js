@@ -16,15 +16,24 @@
    3. Od tej chwili obraz i fizyka zgadzają się co do milimetra, a pod kulką ląduje numer celu. */
 import * as THREE from '../../vendor/three/three.module.min.js';
 import * as F from './physics.js';
-import { CONFIG, ANIM_CONFIG as A, WHEEL, colorOf } from './config.js';
+import { CONFIG, ANIM_CONFIG as A, WHEEL, colorOf } from './config.js?v=136';
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
-import { buildScene, W, numAt, indexOf } from './scene.js';
+import { buildScene, W, numAt, indexOf } from './scene.js?v=137';
 import { createAudio } from './audio.js';
 import { QualityGovernor } from '../fx/quality.js';
 
 const { TAU, P, SEG, OMEGA, clamp, smooth, mod } = F;
 const LIFT = 0.65;                                  // [s] kulka unosi się z kieszeni na tor przed rzutem
 const wrapPi = (a) => mod(a + Math.PI, TAU) - Math.PI;
+// Jeden zegar dla wirnika, kulki i dźwięku. Rezerwujemy ostatnie 1,5 s
+// na łagodne zwolnienie, zachowując dokładnie chwilę lądowania z symulacji.
+export function playbackTime(t, end) {
+  const span = Math.min(1.5,end);
+  if (span <= 0 || t <= end-span || t >= end) return t;
+  const u = (t-end+span)/span;
+  return t + .32*span*u*u*u*(1-u);
+}
+
 // każda nowa animacja tej samej wartości płynnie przejmuje ją od bieżącego stanu (np. szybkie ponowne losowanie)
 gsap.defaults({ overwrite: 'auto' });
 /** GSAP i czasy animacji – dla UI gry (ta sama instancja, ta sama oś czasu losowania). */
@@ -133,7 +142,7 @@ export async function createRoulette(container, options = {}) {
   const cam = { zoom: 1, elev: 0, azim: 0, follow: 0, kick: 0, shot: 0 };   // shot: 0 = zwykły kadr, 1 = zbliżenie na kieszeń z wynikiem
   const fx = { fire: 1, eyes: CONFIG.devil.eyeIdle, glow: 0 };
   const idle = { k: 1, breath: 0, blink: 1 };
-  const laugh = { y: 0, tilt: 0 };
+  const laugh = { y: 0, tilt: 0, beat: 0, mood: 1 };
   let capeT = 0;
   const ballPrev = new THREE.Vector3();
 
@@ -163,6 +172,7 @@ export async function createRoulette(container, options = {}) {
     // rzut z miejsca, w którym kulka teraz jest (trochę dalej w kierunku jej lotu – kulka leci zgodnie z zegarem)
     const a0 = mod(Math.atan2(S.ball.position.x, S.ball.position.z) - 0.5, TAU);
     const R = { phase: 'lift', t: 0, started: performance.now(), target, a0, sim: null, ev: 0, marks: {}, lastKick: -1 };
+    live.textContent = "";
     run = R;
     if (!begun) buildSpinTimeline();                 // gra nie wołała begin() – START razem z rzutem
     begun = false;
@@ -237,7 +247,8 @@ export async function createRoulette(container, options = {}) {
         }
       }
       if (R.phase === 'roll') {
-        const sim = R.sim, s = R.t - R.s0;
+        const sim = R.sim, elapsed = R.t - R.s0;
+        const s = reduced ? elapsed : playbackTime(elapsed,sim.tS);
         rotorAngle = R.theta0 + OMEGA * s + extraTurn(R, s + R.lead);
         if (s < sim.tS) {
           const p = frameAt(sim, s);
@@ -264,7 +275,7 @@ export async function createRoulette(container, options = {}) {
     } else {
       if (slowT !== null) {
         slowT += dt;
-        omega = OMEGA + (CONFIG.idleOmega - OMEGA) * smooth(0, 3.5, slowT);
+        omega = exitOmega + (CONFIG.idleOmega - exitOmega) * smooth(0, 3.5, slowT);
         if (slowT > 3.5) slowT = null;
       }
       rotorAngle += omega * dt;
@@ -275,16 +286,18 @@ export async function createRoulette(container, options = {}) {
     // prędkość kulki → dźwięk toczenia i obrót samej kulki
     const bp = S.ball.position;
     const speed = dt > 0 ? bp.distanceTo(ballPrev) / dt : 0;
-    ballPrev.copy(bp);
     const rolling = !!run && run.phase === 'roll';
+    S.shadeBall(ballPrev,dt,rolling);
+    ballPrev.copy(bp);
     audio.rolling(rolling && visible ? clamp(speed / 7, 0, 1) : 0, onRotor);
     if (rolling) S.ball.rotation.x += (speed * dt) / F.RB;
 
     // ── diabełek: głowa goni kulkę (gsap.quickTo – płynnie, z opóźnieniem); oczy, oddech, mrugnięcie i śmiech z tweenów ──
     const D = S.devil;
     const want = clamp(D.head.rotation.y + wrapPi(Math.atan2(bp.x, bp.z) - D.group.rotation.y - D.head.rotation.y), -CONFIG.devil.headMax, CONFIG.devil.headMax);
-    headY(want);
-    headX(Math.atan2(D.group.position.y + 0.09 - bp.y, Math.hypot(bp.x, bp.z)) * 0.6);
+    headY(reduced ? 0 : want*.82);
+    headX(reduced ? -.24 : -.36 + .36*Math.atan2(D.group.position.y + .09 - bp.y, Math.hypot(bp.x,bp.z)) - .23*laugh.beat);
+    D.gesture(reduced ? 0 : clock,laugh.beat,laugh.mood,reduced ? 0 : Math.sin(want-D.head.rotation.y));
     D.head.rotation.z = laugh.tilt;
     const br = idle.breath * A.idle.breathe.amp * idle.k;
     D.torso.scale.set(torsoBase.x * (1 + br), torsoBase.y * (1 + br * 0.7), torsoBase.z * (1 + br));
@@ -302,18 +315,19 @@ export async function createRoulette(container, options = {}) {
     });
     S.pocketGlow.material.opacity = fx.glow; S.pocketGlow.visible = fx.glow > 0.002;
     if (!reduced) { S.sparks.update(dt, clock); S.burst.update(dt); }
-    if (!reduced) { capeT += dt * idle.k; S.devil.updateCape(capeT); }      // peleryna faluje w spoczynku (przy ograniczonym ruchu stoi)
+    if (!reduced) { capeT += dt * (1.75-.75*idle.k); S.devil.updateCape(capeT); }      // peleryna faluje w spoczynku (przy ograniczonym ruchu stoi)
     // cel kamery podąża za kulką przez wolny filtr: krążąca kulka nie kołysze kadrem, kamera dryfuje płynnie w jej stronę
     const kf = 1 - Math.exp(-dt / A.camera.followLag);
     focus.x += (bp.x - focus.x) * kf; focus.z += (bp.z - focus.z) * kf;
     placeCamera();
   }
-  let slowT = null;
+  let slowT = null, exitOmega = OMEGA;
   function settle() {
     const R = run;
     if (!R) return;
     restRel = restIn(indexOf(R.target));
     placeRest();
+    S.shadeBall(ballPrev,0,false);
     finish(R);
     if (!ticking) renderer.render(S.scene, camera);
   }
@@ -321,7 +335,8 @@ export async function createRoulette(container, options = {}) {
     clearTimeout(R.deadline);
     lastResult = R.target;
     live.textContent = `Wypadło ${R.target}, ${({ red: 'czerwone', black: 'czarne', green: 'zero' })[colorOf(R.target)]}`;
-    omega = OMEGA; slowT = 0; run = null;
+    exitOmega = reduced ? OMEGA : OMEGA*.68;
+    omega = exitOmega; slowT = 0; run = null;
     phase('result', { target: R.target });
     emit('result', R.target);
     R.resolve(R.target);
@@ -353,6 +368,7 @@ export async function createRoulette(container, options = {}) {
    */
   let tl = null, hold = null, begun = false;
   function buildSpinTimeline() {
+    S.ball.scale.setScalar(1);
     tl?.kill();                                   // poprzednie animacje zostają w bieżącym stanie, nowe przejmują od niego
     tl = gsap.timeline();
     hold = tl.to({}, { duration: 600 }, 0);       // oś żyje do wyniku (fazy dopisujemy w trakcie)
@@ -360,7 +376,7 @@ export async function createRoulette(container, options = {}) {
     tl.to(idle, { k: 0, duration: A.start.idleOff.dur, ease: A.start.idleOff.ease }, 'start');
     // resztki poprzedniego wyniku (przerwane w połowie) płynnie gasną
     if (cam.shot > 0) tl.to(cam, { shot: 0, duration: A.result.shot.back, ease: A.result.shot.ease }, 'start');
-    tl.to(fx, { glow: 0, duration: 0.3, ease: 'power1.out' }, 'start').to(laugh, { y: 0, tilt: 0, duration: 0.3, ease: 'power1.out' }, 'start');
+    tl.to(fx, { glow: 0, duration: 0.3, ease: 'power1.out' }, 'start').to(laugh, { y: 0, tilt: 0, beat: 0, duration: 0.3, ease: 'power1.out' }, 'start');
     emit('phase', { name: 'start', tl, at: 0 });
     return tl;
   }
@@ -393,6 +409,11 @@ export async function createRoulette(container, options = {}) {
       S.pocketGlow.rotation.y = indexOf(target) * SEG;
       tl.fromTo(fx, { glow: 0 }, { glow: R.glow.opacity, duration: R.glow.in, ease: R.glow.ease }, g0)
         .to(fx, { glow: 0, duration: R.glow.out, ease: R.glow.ease }, g0 + R.glow.in + gHold);
+      if (!reduced) {
+        laugh.mood = colorOf(target)==='black' ? -1 : 1;
+        tl.to(laugh, {beat:1, duration:.28, ease:'sine.out', repeat:1, yoyo:true}, at);
+        if (target !== 0) tl.to(laugh, {tilt:.16*laugh.mood, duration:.31, ease:'sine.inOut', repeat:1, yoyo:true}, at);
+      }
       if (target === 0 && !reduced) {
         // zero: diabełek się śmieje (dwa podskoki, przechylona głowa), ogień buchnie
         const Z = R.zero;
@@ -420,6 +441,9 @@ export async function createRoulette(container, options = {}) {
     const k = clamp(e.v / 2.5, 0.35, 1);
     kickDir = -kickDir;
     tl?.fromTo(cam, { kick: A.drop.kick.px * k * kickDir }, { kick: 0, duration: A.drop.kick.dur, ease: A.drop.kick.ease }, tl.time());
+    // Lekkie drżenie po kontakcie bez przesuwania środka kulki.
+    S.ball.scale.set(1+.024*k,1-.045*k,1+.024*k);
+    tl?.to(S.ball.scale,{x:1,y:1,z:1,duration:.14,ease:'elastic.out(1,0.55)'},tl.time());
     S.burst.emit(S.ball.position, Math.round(A.drop.sparks * k), k);
   }
   function placeRest() { const p = rotXY(restRel, rotorAngle); S.ball.position.copy(W(p[0], p[1], p[2])); }
@@ -461,6 +485,7 @@ export async function createRoulette(container, options = {}) {
   let boxW = 800, boxH = 600;
   /** W pionie kamera patrzy bardziej z góry: koło jest wtedy okrąglejsze i wypełnia szerokość ekranu. */
   const idleElev = () => CONFIG.idle.elev + (1 - Math.min(1, camera.aspect)) * CONFIG.portraitElev;
+  let shotAngle = null;
   const yAxis = new THREE.Vector3(0, 1, 0);
   /** Kamera z wartości animowanych przez GSAP: zbliżenie, wysokość, łuk, podążanie za kulką i „kick”. */
   function placeCamera(bp = focus) {
@@ -468,9 +493,10 @@ export async function createRoulette(container, options = {}) {
     const elev = idleElev() + cam.elev, az = CONFIG.idle.azim + cam.azim, f = fitLookup(elev);
     const pad = camera.aspect < 1 ? CONFIG.framePadPortrait : CONFIG.framePad;
     let d = (f.d / pad) * cam.zoom;
-    if (narrow()) d = Math.max(d, f.d / A.camera.fitPadNarrow);         // telefon: zbliżenie nigdy nie ucina misy
+    d = Math.max(d, f.d / (narrow() ? A.camera.fitPadNarrow : .959));         // telefon: zbliżenie nigdy nie ucina misy
     aimNow.copy(f.aim).applyAxisAngle(yAxis, THREE.MathUtils.degToRad(az));
-    aimNow.x += bp.x * cam.follow; aimNow.z += bp.z * cam.follow;
+    const drift = narrow() ? 0 : Math.min(cam.follow,.023/Math.max(.001,Math.hypot(bp.x,bp.z)));
+    aimNow.x += bp.x * drift; aimNow.z += bp.z * drift;
     let e = elev, a = az;
     if (cam.shot > 1e-4) {
       // ujęcie na wylosowaną liczbę: kamera na zewnątrz kieszeni z kulką, patrzy na nią i jedzie razem z wirnikiem
@@ -479,11 +505,15 @@ export async function createRoulette(container, options = {}) {
       const dS = T.size / (Math.tan(THREE.MathUtils.degToRad(CONFIG.fov / 2)) * Math.min(1, camera.aspect));
       const out = T.out_ / Math.hypot(b.x, b.z || 1e-6);                 // środek kadru lekko na zewnątrz: kulka i numer razem
       shotAim.set(b.x * (1 + out), b.y, b.z * (1 + out));
-      a = az + (((azB - az + 540) % 360) - 180) * k;                      // najkrótszy łuk
+      // Rozwijamy kąt narastająco, aby przejście przez ±180° nie zmieniało kierunku najazdu.
+      // W pełnym zbliżeniu można wybrać krótszą drogę powrotu bez zmiany kadru.
+      const prev = k === 1 ? az : (shotAngle ?? az);
+      shotAngle = prev + mod(azB-prev+180,360)-180;
+      a = az + (shotAngle-az)*k;
       e = elev + (T.elev - elev) * k;
       d = d + (dS - d) * k;
       aimNow.lerp(shotAim, k);
-    }
+    } else shotAngle = null;
     setCam(e, d, aimNow, a);
     if (cam.kick) {                                                      // przesunięcie kadru o cam.kick pikseli w pionie
       camUp.setFromMatrixColumn(camera.matrixWorld, 1);
@@ -492,7 +522,7 @@ export async function createRoulette(container, options = {}) {
     }
     // mgła liczona od kamery – przy dalszej kamerze (telefon w pionie) nie przyciemnia koła
     S.scene.fog.near = d + 1.2; S.scene.fog.far = d + 6;
-    S.devil.group.rotation.y += wrapPi(THREE.MathUtils.degToRad(CONFIG.idle.azim) - S.devil.group.rotation.y);   // diabełek stoi przodem do gracza
+    S.devil.group.rotation.y += wrapPi(THREE.MathUtils.degToRad(az) - S.devil.group.rotation.y);   // diabełek stoi przodem do gracza
   }
 
   // ── pętla: jedna, napędzana przez gsap.ticker ──
@@ -547,7 +577,7 @@ export async function createRoulette(container, options = {}) {
   }
   const ro = new ResizeObserver(resize); ro.observe(container);
   resize();
-  placeRest(); ballPrev.copy(S.ball.position); S.ball.visible = true;
+  placeRest(); ballPrev.copy(S.ball.position); S.ball.visible = true; S.shadeBall(ballPrev,0,false);
   placeCamera();
   schedule();
 
@@ -591,6 +621,7 @@ export async function createRoulette(container, options = {}) {
       document.removeEventListener('visibilitychange', onVis);
       audio.dispose();
       S.scene.traverse((o) => {
+        if (o.isInstancedMesh) o.dispose();
         if (o.geometry) o.geometry.dispose();
         const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
         for (const m of ms) { for (const k in m) if (m[k] && m[k].isTexture) m[k].dispose(); m.dispose(); }

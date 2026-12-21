@@ -26,11 +26,11 @@ export const CONFIG = {
 
   // ── kolory i materiały ──
   colors: {
-    wood: '#4a1509',          // lakierowany mahoń misy
+    wood: '#692211',          // lakierowany mahoń misy
     woodDark: '#240805',
     track: '#5e1d0c',         // tor kulki
     apron: '#2a0b06',         // pochyłość z diamentami
-    cone: '#5a1a0b',          // kopuła wirnika (fornir)
+    cone: '#66200d',          // kopuła wirnika (fornir)
     gold: '#e7b65a',
     pocket: { red: '#a8132e', black: '#121214', green: '#0c7a3f' },
     band: { red: '#b5142f', black: '#141416', green: '#0e8a47' },
@@ -38,23 +38,23 @@ export const CONFIG = {
     ball: '#f3ead6',          // kość słoniowa
     devil: '#b3121f',
     devilEyes: '#ffb21a',
-    felt: '#33070d',          // bordowy filc stołu
+    felt: '#310813',          // bordowy filc stołu
     devilCape: '#1c0408',
     devilCapeInner: '#5c0a14',  // wewnętrzna strona peleryny
   },
   gold: { roughness: 0.2, metalness: 1 },
-  wood: { roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.28, envMapIntensity: 0.4, discEnvMapIntensity: 0.16, discClearcoatRoughness: 0.55 },  // lakier: im większe clearcoatRoughness, tym bardziej rozmyte odbicia
+  wood: { roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.19, envMapIntensity: 0.31, discEnvMapIntensity: 0.16, discClearcoatRoughness: 0.36 },  // lakier: im większe clearcoatRoughness, tym bardziej rozmyte odbicia
   contactShadow: 0.8,        // siła miękkiego cienia pod kołem (0–1)
 
   // ── piekielny ogień ──
   fire: {
     lights: [                                        // światła wokół stołu: kolor, kąt [°], wysokość, odległość, moc
-      { color: '#ff4a12', angle: -40, h: 0.35, d: 1.55, power: 4.4 },
-      { color: '#ff7a1a', angle: 150, h: 0.25, d: 1.6, power: 3.6 },
-      { color: '#d1101e', angle: 60, h: 0.45, d: 1.7, power: 3 },
+      { color: '#ff4a12', angle: -40, h: 0.35, d: 1.55, power: 3.1 },
+      { color: '#ff7a1a', angle: 150, h: 0.25, d: 1.6, power: 2.85 },
+      { color: '#d1101e', angle: 60, h: 0.45, d: 1.7, power: 2.3 },
     ],                                               // migotanie: ANIM_CONFIG.idle.flicker
   },
-  devil: { scale: 1.6, eyeIdle: 1.2, headMax: 1.2 },  // wielkość figurki, jasność oczu w spoczynku, zakres obrotu głowy [rad]
+  devil: { scale: 1.72, eyeIdle: 1.2, headMax: 1.2 },  // wielkość figurki, jasność oczu w spoczynku, zakres obrotu głowy [rad]
 
   // ── dźwięk ──
   audio: { volume: 0.55, rollMin: 140, rollMax: 900 },  // głośność, wysokość toczenia [Hz] przy małej i dużej prędkości
@@ -79,7 +79,7 @@ export const ANIM_CONFIG = {
     idleOff: { dur: 0.5, ease: 'power2.out' },                           // pętle idle wygasają na czas losowania
   },
   spin: {
-    cam: { dur: 1.6, ease: 'power3.inOut', zoom: 0.82, elev: -7 },        // najazd: odległość ×0,82, kamera niżej o 7°
+    cam: { dur: 1.6, ease: 'power3.inOut', zoom: 0.975, elev: -5 },        // najazd: łagodny najazd i obniżenie kamery
     eyes: { dur: 0.6, ease: 'power2.out', to: 5 },                        // oczy diabełka rozbłyskują
     fire: { dur: 1.6, ease: 'sine.inOut', to: 1.45 },                     // ogień jaśnieje (mnożnik mocy)
   },
@@ -89,7 +89,7 @@ export const ANIM_CONFIG = {
   },
   head: { dur: 0.55, ease: 'power3' },                                     // głowa diabełka goni kulkę (gsap.quickTo)
   drop: {
-    kick: { px: 1.5, dur: 0.6, ease: 'elastic.out(1, 0.35)', minGap: 0.1, minSpeed: 0.3 },   // „kick” kamery przy odbiciu
+    kick: { px: 0.9, dur: 0.42, ease: 'elastic.out(1, 0.35)', minGap: 0.1, minSpeed: 0.3 },   // „kick” kamery przy odbiciu
     sparks: 9,                                                             // iskry w miejscu odbicia
   },
   result: {
@@ -103,8 +103,8 @@ export const ANIM_CONFIG = {
     // (kamera jedzie razem z kołem), back – powrót do widoku ogólnego; elev – wysokość kamery [°]; size – połowa
     // wysokości kadru w promieniach koła (mniej = ciaśniej); azOff – obrót względem kieszeni [°]; out_ – przesunięcie
     // środka kadru na zewnątrz (kulka + numer)
-    shot: { delay: 0.35, in: 1.4, hold: 2.2, back: 1.3, ease: 'power2.inOut', elev: 60, size: 0.24, azOff: 0, out_: 0.03 },
-    glow: { in: 0.25, hold: 1.5, out: 0.6, ease: 'sine.inOut', opacity: 0.75 },   // złota poświata kieszeni (przy ujęciu: na czas zbliżenia)
+    shot: { delay: 0.35, in: 1.4, hold: 2.2, back: 1.3, ease: 'sine.inOut', elev: 64, size: 0.255, azOff: 0, out_: 0.03 },
+    glow: { in: 0.25, hold: 1.5, out: 0.6, ease: 'sine.inOut', opacity: 0.39 },   // złota poświata kieszeni (przy ujęciu: na czas zbliżenia)
     zero: { jump: 0.03, tilt: 0.32, dur: 0.22, fire: 2.6, fireDur: 0.35 },        // na zero: śmiech diabełka i buchnięcie ognia
     idleOn: { delay: 0.8, dur: 1, ease: 'power2.inOut' },                  // pętle idle wracają
   },
@@ -114,5 +114,5 @@ export const ANIM_CONFIG = {
     flicker: 0.35,                                                         // migotanie ognia (0 = stałe)
   },
   reduced: { fade: 0.35 },                                                 // prefers-reduced-motion: wynik tylko fade, bez ruchów kamery
-  camera: { fitPadNarrow: 0.97, follow: 0.18, followLag: 1.2 },      // telefon: całe koło w kadrze w każdej fazie; komputer: lekkie podążanie za kulką, wygładzone (followLag – stała czasu w s)
+  camera: { fitPadNarrow: 0.97, follow: 0.065, followLag: 0.85 },      // telefon: całe koło w kadrze w każdej fazie; komputer: lekkie podążanie za kulką, wygładzone (followLag – stała czasu w s)
 };

@@ -6,7 +6,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { mergeGeometries } from '../../vendor/three/addons/BufferGeometryUtils.js';
 import { RoomEnvironment } from '../../vendor/three/addons/RoomEnvironment.js';
 import * as F from './physics.js';
-import { CONFIG, WHEEL, colorOf } from './config.js';
+import { CONFIG, WHEEL, colorOf } from './config.js?v=136';
 
 const { TAU, P, SEG } = F;
 /** Punkt z fizyki → świat. */
@@ -38,16 +38,23 @@ function woodTexture(base, dark, vertical = false) {
     g.fillStyle = base; g.fillRect(0, 0, w, h);
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let k = 0; k < 140; k++) {
-      const y0 = rnd() * h, amp = 1 + rnd() * 5, f = 1 + Math.floor(rnd() * 4), a = 0.04 + rnd() * 0.14, th = 0.6 + rnd() * 2.4;
-      g.strokeStyle = rnd() < 0.7 ? `rgba(0,0,0,${a})` : `rgba(255,170,120,${a * 0.5})`;
-      g.lineWidth = th;
+    // Włókna dzielą wspólny falisty przebieg, z drobnymi odchyleniami.
+    for (let k = 0; k < 380; k++) {
+      const y0 = rnd()*h, phase = y0*.056, grain = rnd();
+      g.strokeStyle = grain < .52 ? dark+'76' : grain < .95 ? '#ffa15e28' : '#ffbd8548';
+      g.lineWidth = .3 + rnd()*1.45;
       g.beginPath();
-      for (let x = 0; x <= w; x += 8) {
-        const y = y0 + Math.sin((x / w) * TAU * f + k) * amp;
-        if (vertical) (x ? g.lineTo(y * 4, x / 4) : g.moveTo(y * 4, 0)); else (x ? g.lineTo(x, y) : g.moveTo(x, y));
+      for (let x=0; x<=w; x+=8) {
+        const a = TAU*x/w;
+        const y = y0 + 8*Math.sin(a+phase*.5) + 3*Math.sin(3*a+phase) + 1.2*Math.sin(7*a+phase*2+grain);
+        if (vertical) g.lineTo(y*4,x/4); else g.lineTo(x,y);
       }
       g.stroke();
+    }
+    for (let k=0;k<200;k++) {
+      const x = rnd()*w, y = rnd()*h;
+      g.strokeStyle = '#ffdbaf32'; g.lineWidth = .48;
+      g.beginPath(); g.moveTo(x,y); g.lineTo(x+rnd()*23,y+rnd()*2-1); g.stroke();
     }
     const gr = g.createLinearGradient(0, 0, 0, h);
     gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, dark + '55');
@@ -69,7 +76,7 @@ function bandTexture(width) {
       g.translate(i * cw + cw / 2, h * 0.5);
       g.scale(1, sy);
       g.fillStyle = CONFIG.colors.numeral;
-      g.font = `700 ${Math.round(cw * 0.52)}px Outfit, Rubik, Arial, sans-serif`;
+      g.font = `700 ${Math.round(cw * 0.57)}px Outfit, Rubik, Arial, sans-serif`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 4; g.shadowOffsetY = 2;
       g.fillText(String(n), 0, cw * 0.03);
@@ -77,7 +84,7 @@ function bandTexture(width) {
       g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(Math.round(i * cw) - 2, 0, 4, h);
     }
     const og = g.createLinearGradient(0, 0, 0, h);
-    og.addColorStop(0, 'rgba(0,0,0,0.25)'); og.addColorStop(0.35, 'rgba(0,0,0,0)'); og.addColorStop(1, 'rgba(255,255,255,0.05)');
+    og.addColorStop(0, 'rgba(0,0,0,0.25)'); og.addColorStop(0.35, 'rgba(0,0,0,0)'); og.addColorStop(1, 'rgba(255,255,255,0.015)');
     g.fillStyle = og; g.fillRect(0, 0, w, h);
   });
 }
@@ -88,11 +95,16 @@ const dotTexture = () => canvasTex(64, 64, (g) => {
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
 });
 /** Filc stołu: drobne włókna (szum) – bez wzoru, który by migotał. */
-const feltTexture = () => canvasTex(512, 512, (g, w) => {
+const feltTexture = () => canvasTex(512, 512, (g, w, h) => {
   g.fillStyle = CONFIG.colors.felt; g.fillRect(0, 0, w, w);
   const img = g.getImageData(0, 0, w, w), d = img.data;
   for (let i = 0; i < d.length; i += 4) { const k = (Math.random() - 0.5) * 22; d[i] += k; d[i + 1] += k * 0.4; d[i + 2] += k * 0.5; }
   g.putImageData(img, 0, 0);
+  for (let i=0;i<24000;i++) {
+    const x=Math.random()*w,y=Math.random()*h;
+    g.strokeStyle = i%2 ? '#f8906918' : '#0a00094a';
+    g.beginPath(); g.moveTo(x,y); g.lineTo(x+Math.random()*4-2,y+2); g.stroke();
+  }
 }, { repeat: true });
 /** Miękki cień kontaktowy pod misą (ciemny środek, rozmyty brzeg). */
 const contactTexture = () => canvasTex(256, 256, (g, w) => {
@@ -106,20 +118,27 @@ function materials(maxTex) {
   const C = CONFIG.colors;
   const wood = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: woodTexture(C.wood, C.woodDark), roughness: CONFIG.wood.roughness,
     clearcoat: CONFIG.wood.clearcoat, clearcoatRoughness: CONFIG.wood.clearcoatRoughness, side: THREE.DoubleSide });
-  wood.map.repeat.set(6, 1);
-  const track = wood.clone(); track.map = woodTexture(C.track, C.woodDark); track.map.repeat.set(8, 1); track.clearcoatRoughness = 0.12;
+  wood.map.repeat.set(4, 1);
+  const track = wood.clone(); track.map = woodTexture(C.track, C.woodDark); track.map.repeat.set(8, 1); track.clearcoatRoughness = 0.24;
   const apron = new THREE.MeshPhysicalMaterial({ color: C.apron, roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.2, side: THREE.DoubleSide });
   // środkowa tarcza: najmocniej widoczna z kamery – bardziej matowy lakier i słabszy połysk niż reszta drewna
   const cone = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: woodTexture(C.cone, C.woodDark, true), roughness: 0.6,
     clearcoat: 0.6, clearcoatRoughness: CONFIG.wood.discClearcoatRoughness, specularIntensity: 0.45, side: THREE.DoubleSide });
-  cone.map.repeat.set(12, 1);
+  cone.map.repeat.set(5, 1);
   const gold = new THREE.MeshStandardMaterial({ color: C.gold, metalness: CONFIG.gold.metalness, roughness: CONFIG.gold.roughness });
   const goldSoft = gold.clone(); goldSoft.roughness = 0.32;
   const pocket = {};
-  for (const k of ['red', 'black', 'green']) pocket[k] = new THREE.MeshPhysicalMaterial({ color: C.pocket[k], roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
-  const band = new THREE.MeshPhysicalMaterial({ map: bandTexture(Math.min(8192, maxTex)), roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide });
-  const ball = new THREE.MeshPhysicalMaterial({ color: C.ball, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.03, sheen: 0.3, sheenColor: '#fff4e0' });
-  const devil = new THREE.MeshPhysicalMaterial({ color: C.devil, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
+  for (const k of ['red', 'black', 'green']) pocket[k] = new THREE.MeshPhysicalMaterial({ color: C.pocket[k], roughness: 0.46, clearcoat: 0.55, clearcoatRoughness: 0.27, side: THREE.DoubleSide });
+  const band = new THREE.MeshPhysicalMaterial({ map: bandTexture(Math.min(8192, maxTex)), roughness: 0.65, specularIntensity: 0.18, clearcoat: 0.12, clearcoatRoughness: 0.36, side: THREE.DoubleSide });
+  const ball = new THREE.MeshPhysicalMaterial({ color: C.ball, roughness: 0.24, clearcoat: 0.8, clearcoatRoughness: 0.12,
+    map: canvasTex(256,128,(g,w,h) => {
+      g.fillStyle='#fffcf4'; g.fillRect(0,0,w,h);
+      for (let i=0;i<4500;i++) {
+        g.fillStyle='rgba(121,66,21,.065)';
+        g.fillRect(Math.random()*w,Math.random()*h,1.3,1);
+      }
+    }) });
+  const devil = new THREE.MeshPhysicalMaterial({ color: C.devil, roughness: 0.49, clearcoat: 0.38, clearcoatRoughness: 0.23 });
   const horn = new THREE.MeshPhysicalMaterial({ color: '#2a0e08', roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.15 });
   const eye = new THREE.MeshStandardMaterial({ color: '#2a1400', emissive: C.devilEyes, emissiveIntensity: CONFIG.devil.eyeIdle });
   // peleryna: zewnątrz prawie czarna, w środku ciemnoczerwona; stójka obustronna
@@ -137,6 +156,10 @@ function buildBowl(M) {
   const g = new THREE.Group();
   const { ZT, ZB, ZB2, ZR, ZTAB, R_RIM, R_TR, R_RING } = F;
   const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+  // Profilowana stopa i dwa mosiężne pierścienie wpuszczone w obudowę.
+  add(lathe([[1, ZTAB],[1.022, ZTAB+.013],[1.022, ZTAB+.032],[1, ZTAB+.055]]), M.wood);
+  add(mergeGeometries([ZT-.056,ZT-.078,ZTAB+.024].map((y,i) =>
+    lathe([[1,y-.005],[i===2?1.026:1.005,y],[1,y+.005]]))),M.goldSoft);
   // obudowa: bok, zaokrąglona krawędź i skos do toru
   add(lathe([[1.0, ZTAB], [1.0, ZT - 0.01], [0.998, ZT + 0.012], [0.99, ZT + 0.026], [0.975, ZT + 0.031]]), M.wood);
   add(lathe([[0.975, ZT + 0.031], [R_RIM + 0.014, ZT + 0.006]]), M.wood);
@@ -195,6 +218,19 @@ function buildRotor(M) {
   const dome = [];
   for (let k = 0; k <= 24; k++) { const r = (R_IN - 0.014) - ((R_IN - 0.014 - R_TOP) * k) / 24; dome.push([r, F.coneZ(r) + 0.004 * Math.sin((k / 24) * Math.PI)]); }
   add(lathe(dome, 128), M.cone);
+  // Inkrustacja na kopule, tuż nad powierzchnią forniru.
+  const inlay = [];
+  for (const r of [.166,.173,.458,.497,.507]) {
+    const height = F.coneZ(r)+.006;
+    inlay.push(lathe([[r+.002,height-.001],[r-.002,height+.001]]));
+  }
+  for (let i=0;i<32;i++) {
+    const a=TAU*i/32, r=.477;
+    const gem = new THREE.OctahedronGeometry(1).scale(.009,.002,.017)
+      .rotateX(.42).rotateY(a).translate(Math.sin(a)*r,F.coneZ(r)+.005,Math.cos(a)*r);
+    inlay.push(gem);
+  }
+  add(mergeGeometries(inlay.map(g => g.index ? g.toNonIndexed() : g)),M.goldSoft);
   // przegródki: cienkie złote płytki tylko w strefie kieszeni, z zaokrąglonym grzbietem
   const zt = ZFR - FT / 2, len = R_PK - R_IN;
   const plate = new THREE.BoxGeometry(FT, zt - ZP, len);
@@ -310,7 +346,36 @@ function buildDevil(M, dot) {
     const tip = add(new THREE.ConeGeometry(0.0042, 0.009, 4), M.gold); tip.position.set(x + s * 0.0008, T + 0.0235 - (s ? 0.001 : 0), shaft.z);
   }
 
+  const jewel = add(new THREE.OctahedronGeometry(.005), M.eye);
+  jewel.position.set(shaft.x,T,shaft.z);
   for (let i = tri0; i < g.children.length; i++) g.children[i].name = 'trident';
+
+  // Skrzydła obracają się u nasady, za kołnierzem. Żebra podtrzymują błonę.
+  const wings = [-1,1].map(side => {
+    const wing = new THREE.Group();
+    wing.position.set(.017*side,.074,-.021);
+    wing.scale.x = side;
+    g.add(wing);
+    const shape = new THREE.Shape();
+    shape.moveTo(0,0);
+    shape.bezierCurveTo(.019,.046,.054,.064,.097,.066);
+    shape.quadraticCurveTo(.075,.035,.092,.008);
+    shape.quadraticCurveTo(.063,.024,.059,-.012);
+    shape.quadraticCurveTo(.035,.008,.032,-.023);
+    shape.quadraticCurveTo(.014,-.012,0,0);
+    add(new THREE.ShapeGeometry(shape,10),M.capeCollar,wing);
+    const ribs = [
+      [[0,0],[.027,.039],[.062,.058],[.097,.066]],
+      [[.027,.039],[.062,.035],[.092,.008]],
+      [[.027,.039],[.047,.018],[.059,-.012]],
+      [[.027,.039],[.034,.013],[.032,-.023]],
+    ].map((line,i) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line.map(([x,y])=>V(x,y,0))),12,i ? .0016 : .0035,6));
+    add(mergeGeometries(ribs),M.devil,wing);
+    const claw = add(new THREE.ConeGeometry(.004,.016,7),M.goldSoft,wing);
+    claw.position.set(.029,.046,0);
+    claw.rotation.z = -.32;
+    return wing;
+  });
 
   // ── peleryna: siatka wokół pleców; promień = tułów + odstęp, więc nigdy go nie przebija; delikatna fala ──
   const CU = 32, CV = 16, capeGeo = new THREE.PlaneGeometry(1, 1, CU, CV), cpos = capeGeo.attributes.position;
@@ -347,10 +412,14 @@ function buildDevil(M, dot) {
   // ── ogon: z dołu pleców, pod brzegiem peleryny, zawija się z boku; grot na wysokości bioder ──
   const tailCurve = new THREE.CatmullRomCurve3([V(0, 0.028, -0.016), V(0.003, 0.021, -0.032), V(0.018, 0.016, -0.046), V(0.039, 0.017, -0.044),
     V(0.055, 0.022, -0.032), V(0.064, 0.03, -0.021), V(0.066, 0.04, -0.016)]);
-  add(new THREE.TubeGeometry(tailCurve, 96, 0.0036, 20, false), M.devil).name = 'tail';
+  const tail = new THREE.Group();
+  tail.position.copy(tailCurve.getPoint(0));
+  g.add(tail);
+  const tube = new THREE.TubeGeometry(tailCurve,64,.0036,12);
+  add(tube.translate(0,-tail.position.y,-tail.position.z),M.devil,tail).name = 'tail';
   const spadeGeo = new THREE.ConeGeometry(0.0095, 0.018, 4, 1); spadeGeo.translate(0, 0.009, 0); spadeGeo.scale(1, 1, 0.34);
-  const spade = add(spadeGeo, M.devil); spade.name = 'spade';
-  spade.position.copy(tailCurve.getPoint(1)).addScaledVector(tailCurve.getTangent(1), -0.0012);
+  const spade = add(spadeGeo, M.devil, tail); spade.name = 'spade';
+  spade.position.copy(tailCurve.getPoint(1)).sub(tail.position).addScaledVector(tailCurve.getTangent(1), -0.0012);
   spade.quaternion.setFromUnitVectors(V(0, 1, 0), tailCurve.getTangent(1).normalize());
 
   // ── głowa (obraca się za kulką): duża, okrągła, z małą bródką ──
@@ -359,23 +428,44 @@ function buildDevil(M, dot) {
   const skull = add(smoothLathe([[0.0001, -0.041], [0.011, -0.038], [0.027, -0.028], [0.038, -0.011], [0.041, 0.005], [0.038, 0.022], [0.026, 0.035], [0.0001, 0.041]], 56, 80), M.devil, head);
   skull.scale.z = HZ; skull.name = 'skull';
   const goatee = add(new THREE.ConeGeometry(0.0062, 0.017, 32), M.horn, head); goatee.position.set(0, -0.045, 0.012); goatee.rotation.x = Math.PI - 0.45;
-  const eyes = [];
+  const eyes = [], brows = [];
   for (const s of [-1, 1]) {
     const ear = add(new THREE.ConeGeometry(0.0085, 0.028, 32), M.devil, head); ear.name = 'ear'; ear.position.set(0.04 * s, 0.002, -0.003); ear.rotation.z = -s * (Math.PI / 2 - 0.5); ear.scale.z = 0.45;
     // rogi: duże, zakrzywione – od czubka głowy na boki, w górę i z powrotem do przodu
     add(taperTube(new THREE.CatmullRomCurve3([V(0.016 * s, 0.03, 0.002), V(0.032 * s, 0.043, -0.003), V(0.046 * s, 0.062, -0.003), V(0.045 * s, 0.082, 0.006), V(0.034 * s, 0.092, 0.017)]), 0.0102, 0.0011, 48, 24), M.horn, head).name = 'horn';
+    const cuff = add(new THREE.TorusGeometry(.0095,.0019,7,18),M.goldSoft,head);
+    cuff.position.set(.027*s,.039,-.002);
+    cuff.rotation.set(Math.PI/2,0,-s*.79,'ZXY');
     const eye = add(new THREE.SphereGeometry(0.0082, 40, 24), M.eye, head); eye.position.set(0.0158 * s, 0.003, 0.0318); eye.scale.set(1.5, 0.64, 0.5); eye.rotation.z = s * 0.38; eye.castShadow = false;
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: CONFIG.colors.devilEyes, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.5 }));
     glow.scale.setScalar(0.034); glow.position.set(0.0158 * s, 0.003, 0.036); head.add(glow);
+    const pupil = add(new THREE.SphereGeometry(.0031,10,8),M.horn,eye);
+    pupil.position.set(0,0,.008);
+    pupil.scale.set(.5,1.65,.65);
+    pupil.castShadow = false;
+    eye.userData.pupil = pupil;
     eye.userData.glow = glow; eyes.push(eye);
-    const brow = add(new THREE.CapsuleGeometry(0.0022, 0.017, 12, 24), M.horn, head); brow.position.set(0.0162 * s, 0.0165, 0.0315); brow.rotation.set(-0.35, 0, Math.PI / 2 + s * 0.5);
+    const brow = add(new THREE.CapsuleGeometry(0.0022, 0.017, 12, 24), M.horn, head); brows.push(brow); brow.position.set(0.0162 * s, 0.0165, 0.0315); brow.rotation.set(-0.35, 0, Math.PI / 2 + s * 0.5);
   }
   const grin = add(new THREE.TorusGeometry(0.0135, 0.0021, 20, 64, Math.PI * 0.72), M.horn, head);
   grin.position.set(0, -0.0105, 0.0292); grin.rotation.set(-0.32, 0, Math.PI * 1.14); capArc(grin, 0.0135, 0.0021, Math.PI * 0.72);
   // kieł: wystaje spod kącika uśmiechu i zachodzi na brodę (widoczny z przodu)
   const fang = add(new THREE.ConeGeometry(0.0026, 0.0092, 24), M.fang, head); fang.position.set(0.0072, -0.026, 0.0277); fang.rotation.x = Math.PI + 0.3;
   for (const e of eyes) e.userData.sy = e.scale.y;                   // do mrugania
-  return { group: g, head, eyes, torso, updateCape };
+  function gesture(time, beat, mood, gaze) {
+    wings.forEach((wing,i) => {
+      const side = i*2-1;
+      wing.rotation.y = side*(.49 + .19*Math.sin(time*3.4) - .33*beat);
+      wing.rotation.z = side*(.07*Math.sin(time*3.4+.8) + .21*beat);
+      brows[i].rotation.z = Math.PI/2+side*(.5-.33*beat*mood);
+      brows[i].position.y = .0165 + .003*beat;
+      eyes[i].userData.pupil.position.x = .0028*gaze;
+    });
+    tail.rotation.x = .14*Math.sin(time*2.7)+.3*beat;
+    tail.rotation.y = .24*Math.sin(time*2.1+.4);
+    grin.scale.y = 1+.28*beat*mood;
+  }
+  return { group: g, head, eyes, torso, updateCape, gesture };
 }
 
 // ───────────────────────── iskry ─────────────────────────
@@ -462,6 +552,47 @@ function buildPocketGlow() {
 
 // ───────────────────────── całość ─────────────────────────
 /** Buduje scenę. Zwraca obiekty, które animuje roulette.js. */
+// Cień układa się na stycznej do toru. Krótkie próbki ruchu zajmują
+// ułamek czasu klatki i znikają przed zejściem kulki do kieszeni.
+function ballEffects(scene,ball,reduced) {
+  const gradient = canvasTex(64,64,ctx => {
+    const alpha = ctx.createRadialGradient(32,32,1,32,32,32);
+    alpha.addColorStop(0,'#000'); alpha.addColorStop(.46,'#0009'); alpha.addColorStop(1,'#0000');
+    ctx.fillStyle=alpha; ctx.fillRect(0,0,64,64);
+  });
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1,1),
+    new THREE.MeshBasicMaterial({map:gradient,transparent:true,depthWrite:false}));
+  shadow.renderOrder=3;
+  scene.add(shadow);
+  const blur = new THREE.InstancedMesh(ball.geometry,new THREE.MeshBasicMaterial({
+    transparent:true,opacity:.105,color:CONFIG.colors.ball,depthWrite:false}),4);
+  blur.frustumCulled=false;
+  scene.add(blur);
+  const axis = new THREE.Vector3(0,0,1), normal = new THREE.Vector3(), matrix = new THREE.Matrix4();
+  return (previous,dt,rolling) => {
+    const p = ball.position, r = Math.hypot(p.x,p.z);
+    const [y,slope,up] = F.surfAt(Math.max(F.R_TOP,r));
+    normal.set(slope*p.x/r,up,slope*p.z/r).normalize();
+    const height = Math.max(0,(p.y-y)*normal.y-F.RB);
+    shadow.material.opacity = .76*Math.exp(-32*height);
+    shadow.scale.setScalar(3.2*F.RB+height);
+    shadow.quaternion.setFromUnitVectors(axis,normal);
+    shadow.position.copy(p).addScaledVector(normal,-(F.RB+height)).addScaledVector(normal,.002);
+    shadow.visible = ball.visible && height < .11;
+    const distance = previous.distanceTo(p);
+    blur.visible = !reduced && rolling && r>F.R_RING && distance>dt*3 && dt>0;
+    if (!blur.visible) return;
+    const fraction = Math.min(.95,.006/dt,.085/distance);
+    for(let i=0;i<4;i++) {
+      const f = fraction*(i+1)/4, scale = .96-i*.095;
+      matrix.makeScale(scale,scale,scale).setPosition(
+        p.x+(previous.x-p.x)*f,p.y+(previous.y-p.y)*f,p.z+(previous.z-p.z)*f);
+      blur.setMatrixAt(i,matrix);
+    }
+    blur.instanceMatrix.needsUpdate=true;
+  };
+}
+
 export function buildScene(renderer, { mobile = false, reduced = false } = {}) {
   const scene = new THREE.Scene();
   // mapa otoczenia: studio (RoomEnvironment) z dodanymi rozżarzonymi panelami – złoto odbija ogień
@@ -487,15 +618,31 @@ export function buildScene(renderer, { mobile = false, reduced = false } = {}) {
   // stół z bordowym filcem i miękki cień kontaktowy pod misą – koło stoi na stole, a nie wisi w próżni
   const felt = feltTexture(); felt.repeat.set(10, 10);
   const table = new THREE.Mesh(new THREE.CircleGeometry(4, 96), new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: felt, roughness: 0.95,
-    sheen: 1, sheenColor: '#c2283c', sheenRoughness: 0.6 }));
+    sheen: 0.46, sheenColor: '#942038', sheenRoughness: 0.78, bumpMap: felt, bumpScale: 0.0007 }));
   table.rotation.x = -Math.PI / 2; table.position.y = F.ZTAB - 0.001; table.receiveShadow = true;
   const contact = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.5), new THREE.MeshBasicMaterial({ map: contactTexture(), transparent: true, depthWrite: false, opacity: CONFIG.contactShadow }));
   contact.rotation.x = -Math.PI / 2; contact.position.y = F.ZTAB + 0.0015; contact.renderOrder = 1;
   scene.add(table, contact);
+  // Haft na filcu i delikatne przeszycie wokół misy.
+  const edging = canvasTex(1024,64,(ctx,w,h) => {
+    ctx.strokeStyle='#d5a35b'; ctx.lineWidth=2;
+    ctx.setLineDash([9,5]); ctx.beginPath(); ctx.moveTo(0,6); ctx.lineTo(w,6); ctx.stroke();
+    ctx.setLineDash([]); ctx.strokeStyle='#a2723a'; ctx.strokeRect(-2,17,w+4,38);
+    for(let i=0;i<16;i++) {
+      ctx.save(); ctx.translate(32+i*64,36); ctx.scale(1.7,1);
+      ctx.rotate(Math.PI/4); ctx.strokeRect(-8,-8,16,16); ctx.fillStyle='#d5a35b'; ctx.fillRect(-3,-3,6,6); ctx.restore();
+    }
+  },{repeat:true});
+  edging.repeat.set(6,1);
+  const stitch = new THREE.Mesh(lathe([[1.204,F.ZTAB+.003],[1.108,F.ZTAB+.003]],240),
+    new THREE.MeshBasicMaterial({map:edging,transparent:true,opacity:.77,depthWrite:false,side:THREE.DoubleSide}));
+  stitch.renderOrder=2;
+  scene.add(stitch);
 
   const ball = new THREE.Mesh(new THREE.SphereGeometry(F.RB, 32, 24), M.ball);
   ball.castShadow = true; ball.visible = false; scene.add(ball);
 
+  const shadeBall = ballEffects(scene,ball,reduced);
   const devil = buildDevil(M, dot);
   devil.group.position.y = F.ZC + 0.112;                     // na szczycie trzpienia wieżyczki
   devil.group.scale.setScalar(CONFIG.devil.scale);
@@ -503,12 +650,14 @@ export function buildScene(renderer, { mobile = false, reduced = false } = {}) {
 
   // światła: ciepła lampa nad stołem (cienie), słaba poświata z dołu i migoczący ogień dookoła
   scene.add(new THREE.HemisphereLight('#ffd9b0', '#3a0505', 0.35));
-  const key = new THREE.DirectionalLight('#fff0dd', 2.4);
+  const key = new THREE.DirectionalLight('#fff2db', 2.05);
   key.position.set(-1.2, 3.2, 1.6); key.castShadow = true;
   const sm = mobile ? CONFIG.shadowMap.mobile : CONFIG.shadowMap.desktop;
-  key.shadow.mapSize.set(sm, sm); key.shadow.radius = 4; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.01;
+  key.shadow.mapSize.set(sm, sm); key.shadow.radius = 4; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.003;
   Object.assign(key.shadow.camera, { left: -1.3, right: 1.3, top: 1.3, bottom: -1.3, near: 0.5, far: 7 });
-  scene.add(key);
+  const rim = new THREE.DirectionalLight('#ffbb78',.72);
+  rim.position.set(1.4,1.15,-2.4);
+  scene.add(key,rim);
   const fires = CONFIG.fire.lights.map((f) => {
     // zasięg kończy się przed wirnikiem: ogień oświetla misę z zewnątrz i stół, ale nie daje odblasku na kopule
     const l = new THREE.PointLight(f.color, f.power, f.d - F.R_IN - 0.05, 1.2);
@@ -524,5 +673,5 @@ export function buildScene(renderer, { mobile = false, reduced = false } = {}) {
   const pocketGlow = buildPocketGlow();
   rotor.add(pocketGlow);
 
-  return { scene, rotor, bowl, ball, devil, fires, sparks, burst, pocketGlow, materials: M };
+  return { scene, rotor, bowl, ball, shadeBall, devil, fires, sparks, burst, pocketGlow, materials: M };
 }

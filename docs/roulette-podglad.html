@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Ruletka Live – podgląd 3D</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/look.css?v=137">
+  <style>
+    body { margin:0; background:#10090d; color:#f7ecd9; font:14px system-ui; }
+    main { width:min(96%,920px); margin:5vh auto; }
+    h1 { font-size:20px; font-weight:600; }
+    nav { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    button { border:1px solid #a47746; background:#2b1518; border-radius:9px; color:inherit; padding:9px 16px; }
+    button:disabled { opacity:.5; }
+    output { display:block; margin-top:14px; color:#d5b789; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ruletka Live · podgląd animacji</h1>
+    <div class="lr-wheelview r3-three">
+      <div class="w3-scene"></div>
+      <div class="lr-banner">Zakłady zamknięte</div>
+      <div class="w3-caption">Kręcimy…</div>
+      <div class="w3-reveal"></div>
+    </div>
+    <nav aria-label="Wynik testowy">
+      <button disabled data-result="17">Czarne 17</button>
+      <button disabled data-result="0">Zero</button>
+      <button disabled data-result="32">Czerwone 32</button>
+    </nav>
+    <output>Ładowanie koła…</output>
+  </main>
+  <script src="js/r3d-loader.js?v=137"></script>
+  <script type="module" src="js/roulette3d/preview.js?v=137"></script>
+</body>
+</html>
