@@ -1439,7 +1439,9 @@ const App = (() => {
     };
     go(0);
     // slajdy przenikają się co 8 s; po kliknięciu strzałki odliczanie zaczyna się od nowa
-    const tick = () => { if (!document.hidden) go(idx + 1); };
+    // (przy ograniczeniu ruchu w systemie baner i pasek wygranych przesuwa tylko gracz)
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    const tick = () => { if (!document.hidden && !still.matches) go(idx + 1); };
     let timer = setInterval(tick, 8000);
     const resetTimer = () => { clearInterval(timer); timer = setInterval(tick, 8000); };
     $('.hero-arrow.prev', view).onclick = () => { go(idx - 1); resetTimer(); };
@@ -1532,7 +1534,7 @@ const App = (() => {
       if (nums && L.lastNumbers.length) { nums.innerHTML = L.lastNumbers.map(numChip).join(''); $('#home-nums-sec', view).hidden = false; }
     };
     load();
-    const lt = setInterval(() => { winIdx++; strip(); }, 4000);
+    const lt = setInterval(() => { if (!still.matches) { winIdx++; strip(); } }, 4000);
     const lr = setInterval(() => { if (!document.hidden) load(); }, 20000);
     onLeave(() => { clearInterval(lt); clearInterval(lr); });
   }

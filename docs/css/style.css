@@ -904,7 +904,12 @@ button.mb-seat { font: inherit; color: inherit; cursor: default; width: 100%; }
 .side-link, .tabs button, .seg button { transition: background .25s, color .25s; }
 @media (prefers-reduced-motion: reduce) {
   /* animacje kafelków gier zostają – uruchamia je sam gracz najechaniem myszką i trwają chwilę */
-  :not(.tile-art *, .cc-art *), *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  /* jeden przebieg: ozdoby zapętlone (płomienie, latarnia, bujanie) stoją, zamiast migać */
+  :not(.tile-art *, .cc-art *), *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .tower-devil { transform: none !important; }   /* Wieża: diabeł nie podskakuje (GSAP) */
+  /* baner nie zmienia się sam, a na telefonie nie ma strzałek: kropki dostają większe pole dotyku */
+  .hero-dots button { position: relative; }
+  .hero-dots button::after { content: ''; position: absolute; inset: -9px -3px -18px; }
 }
 
 /* Kody promocyjne */
@@ -1976,7 +1981,11 @@ button.chat-u .ava-xs { --sz: 18px; margin-right: 5px; }
 @keyframes cxJoy { 0%,100% { transform: none; } 18% { transform: translateY(2px) scale(1.12, .86); }
   50% { transform: translateY(-24px) scale(.94, 1.1) rotate(-8deg); } 80% { transform: translateY(2px) scale(1.08, .92); } }
 .cx-goat.won .cx-tail { animation-duration: .25s; }
-@media (prefers-reduced-motion: reduce) { .cx-goat-svg * { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  .cx-goat-svg * { animation: none !important; }
+  .cx-lane:not(.dead) .cx-car { display: none; }   /* bez ozdobnego ruchu ulicznego; wózek widać tylko na pasie, na którym trafił koziołka */
+  .cx-road { transform: none !important; }         /* bez wstrząsu ulicy (GSAP) */
+}
 @media (max-width: 600px) {
   .cx-road { min-height: 360px; }
   .cx-goat { width: 70px; margin: -70px 0 0 -35px; }

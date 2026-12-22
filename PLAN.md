@@ -90,9 +90,10 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 | 13 | Nr 4: dźwięk na iPhonie | Grafik 3D, właściciel sprawdza | średnia | przypuszczenie z kodu | OK Testera na komputerze, czeka na próbę właściciela na iPhonie |
 | 14 | Nr 5: stół ruletki bez myszy | Grafik 3D | średnia | przeglądarka i kod | zamknięte, OK Testera (prawdziwa baza i publikacja czekają na zgodę właściciela) |
 | 15 | Nr 3: utrata grafiki i pamięć | Grafik 3D | średnia | próba w przeglądarce | zamknięte, OK Testera (publikacja czeka na zgodę właściciela) |
-| 16 | Nr 12: ograniczenie ruchu | Grafik 3D | średnia | przeglądarka | w toku (Grafik 3D) |
-| 16a | Nr 22: mniejszy znaczek wyniku na telefonie | Grafik 3D | niska | próba | w toku, razem z nr 12 |
-| 17 | Nr 18: Ustawka 3D jako nowa, osobna gra | Grafik 3D | średnia | decyzja | do zrobienia |
+| 16 | Nr 12: ograniczenie ruchu | Grafik 3D | średnia | przeglądarka | zamknięte 2026-12-22, OK Testera (publikacja czeka na zgodę właściciela) |
+| 16a | Nr 22: mniejszy znaczek wyniku na telefonie | Grafik 3D | niska | próba | zamknięte 2026-12-22, OK Testera (publikacja czeka na zgodę właściciela) |
+| 16b | Nr 23: drobne usterki wyglądu | Grafik 3D | niska | próba | w toku, razem z nr 18 |
+| 17 | Nr 18: Ustawka 3D jako nowa, osobna gra | Grafik 3D | średnia | decyzja | w toku (Grafik 3D) |
 | 18 | Nr 19: gry wczytywane jako podstrony | Grafik 3D | średnia | decyzja | do zrobienia |
 
 ### Zmiany z `main` z 2026-12-21
@@ -162,6 +163,12 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 - **Co:** w ruletce solo na ekranie 390 px znaczek wyniku zasłania prawą górną część koła i może zakryć kulkę. Solo dostaje mniejszy znaczek, taki jak w Live.
 - **Pliki:** `docs/css/look.css`
 - **Gotowe, gdy:** przy 390 px znaczek nie zakrywa kulki ani wygranego pola na kole 3D i zastępczym, a na komputerze wygląda jak dotąd.
+
+### 23. Drobne usterki wyglądu
+
+- **Co:** (1) na telefonie (390 px) grafika "BONUS CO 1H" zachodzi na napis czwartego banera; (2) przy 1024 px grafika pierwszego banera zachodzi na tytuł; (3) w panelu administratora RTP ma kropkę zamiast przecinka; (4) w Giełdzie 24/7 przy 390 px opisy czasu są ściśnięte.
+- **Pliki:** `docs/css/style.css`, `docs/js/app.js`, `docs/js/admin.js`
+- **Gotowe, gdy:** napisy banerów są czytelne przy 390, 1024 i 1440 px, RTP ma przecinek, a opisy czasu się nie stykają.
 
 ### 13. Krótsze nazwy i porządki w tekstach
 
@@ -246,6 +253,7 @@ Szukaj po tekście. Zmieniamy tylko napisy widoczne dla gracza, nie adresy, kody
 - **Co:** własny kafelek w menu, własny adres, limity stawek i historia zamiast zapisu jako "Kości". Nie jest już trybem automatu Ustawka. Saldo ma się zmieniać dopiero po walce.
 - **Pliki:** `supabase/schema.sql` (wzór: `dk_dice_roll`), `docs/js/ustawka/view.js` (35, 87, 250-261), `docs/js/app.js`, `docs/js/admin.js`, `docs/js/fair.js`
 - **Gotowe, gdy:** nowe walki mają w historii własną nazwę, stare wpisy są nietknięte, uczciwość wyniku da się sprawdzić. Gra jest dostępna z menu, a w automacie nie ma już przycisku "Ustawka 3D".
+- **Ustalenia (2026-12-22):** nazwa "Ustawka 3D", kod `ustawka3d`, adres `#/ustawka3d`. Szanse 50/50 i kurs 1,98× bez zmian, darmowa symulacja zostaje. Zwycięzcę losuje nowa funkcja `public.dk_ustawka3d_fight`. Zmiana bazy w `supabase/migrations/2026-12_ustawka3d.sql`, najpierw tylko baza testowa. Dopóki baza nie zna gry, kafelek i adres są ukryte.
 
 ### 19. Gry wczytywane jako podstrony
 

@@ -130,6 +130,12 @@ body { background: var(--bg); }
 .r3-three .w3-reveal, .r3-three .w3-caption { z-index: 4; }
 @media (max-width: 640px) {
   .r3-view.r3-three, .lr-wheelview.r3-three { height: min(80vw, 320px); }
+  /* solo na telefonie: mały znaczek wyniku jak w Live (niżej), żeby nie zasłaniał kulki */
+  .r3-view .w3-reveal { top: 4px; right: 6px; gap: 6px; flex-direction: row-reverse; align-items: center; }
+  .r3-view .w3-num { width: 42px; height: 42px; font-size: 21px; }
+  .r3-view .w3-lbl { font-size: 10px; padding: 3px 8px; }
+  /* płaskie koło zastępcze sięga wyżej: opis przy samej górze, nad pierścieniem z numerami */
+  .r3-view:has(.r3d-backup) .w3-reveal { align-items: flex-start; }
 }
 
 /* Informacje o obrocie poza środkiem koła. Rozmiar zależy od szerokości stołu. */
