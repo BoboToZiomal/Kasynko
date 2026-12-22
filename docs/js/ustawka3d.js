@@ -14,7 +14,8 @@
     } catch (error) {
       if (!alive) return;
       console.warn('Ustawka 3D', error);
-      host.innerHTML = '<p class="us-wait" role="alert">Nie udało się otworzyć areny. Odśwież stronę albo sprawdź, czy przeglądarka obsługuje WebGL 2 (grafikę 3D).</p>';
+      host.innerHTML = `<div class="us-wait" role="alert"><p>Nie udało się otworzyć areny. Sprawdź połączenie z internetem i to, czy przeglądarka obsługuje WebGL 2 (grafikę 3D).</p>
+        <button class="btn btn-blue" data-reload>Spróbuj ponownie</button></div>`;
     }
   });
 })();

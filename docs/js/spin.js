@@ -4,7 +4,7 @@
 'use strict';
 
 (() => {
-  const { I, toast, amt, esc, $, $$, route, onLeave, setUser, requireLogin, state } = App;
+  const { I, toast, amt, esc, $, $$, route, onLeave, setUser, requireLogin, state, GAMES } = App;
   const G = Games;
   const store = G.store;
 
@@ -13,18 +13,6 @@
   const STREET = { preflop: 'Przed flopem', flop: 'Flop', turn: 'Turn', river: 'River', done: 'Koniec rozdania' };
   const chips = (n) => Number(n || 0).toLocaleString('pl-PL');
   const multCls = (m) => (m >= 100 ? 'm-top' : m >= 10 ? 'm-hi' : m >= 5 ? 'm-mid' : 'm-lo');
-
-  /** Dwie karty z żetonem – grafika kafelka. */
-  function art() {
-    return `<svg viewBox="0 0 100 100">
-      <g transform="translate(36 46) rotate(-16)"><g class="spa-c1"><rect x="-17" y="-24" width="34" height="48" rx="4" fill="#fff" stroke="#0002"/>
-        <text x="-12" y="-11" font-size="10" font-weight="800" fill="#111" font-family="Arial">A</text><text x="0" y="9" font-size="20" text-anchor="middle" fill="#111">♣</text></g></g>
-      <g transform="translate(60 42) rotate(12)"><g class="spa-c2"><rect x="-17" y="-24" width="34" height="48" rx="4" fill="#fff" stroke="#0002"/>
-        <text x="-12" y="-11" font-size="10" font-weight="800" fill="#d9223f" font-family="Arial">A</text><text x="0" y="9" font-size="20" text-anchor="middle" fill="#d9223f">♦</text></g></g>
-      <g transform="translate(66 76)"><g class="spa-chip"><circle r="15" fill="#ffd23d" stroke="#8a5a00" stroke-width="2.5"/>
-        <circle r="10.5" fill="none" stroke="#8a5a00" stroke-width="1.5" stroke-dasharray="4 3"/>
-        <text y="4.5" font-size="11" font-weight="900" text-anchor="middle" fill="#6a3a00" font-family="Arial">×10</text></g></g></svg>`;
-  }
 
   /** Awatar gracza: inicjał na kolorowym kółku (kolor z nicku), bot – diabełek. Pierścień odlicza czas ruchu. */
   const AVA = ['#e3264f', '#1475e1', '#13a05a', '#8c3cf0', '#f07a12', '#0fb5ae', '#c99a10', '#d94fa8'];
@@ -552,7 +540,7 @@
       if (!t) {
         lobbySide(data?.waiting || []);
         seatEls.forEach((el) => put(el, ''));
-        put(center, `<div class="sp-lobby">${art()}<div><b>Poker Spin</b><div class="dim">Wybierz wpisowe i kliknij „Graj”.</div></div></div>`);
+        put(center, `<div class="sp-lobby">${GAMES.find((g) => g.id === 'spin').art()}<div><b>Poker Spin</b><div class="dim">Wybierz wpisowe i kliknij „Graj”.</div></div></div>`);
         put($('#sp-actions'), ''); put($('#sp-log'), '');
         spunFor = null; prevT = null; PK?.reset();
         return;
@@ -618,6 +606,4 @@
     if (!state.user) { data = { waiting: [] }; render(); }
     link.poll(interval, () => busy);
   });
-
-  window.Spin = { art };
 })();

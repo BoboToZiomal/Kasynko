@@ -1025,6 +1025,18 @@ const App = (() => {
       ${c('', 30, 56)}${c('', 62, 52)}${c('', 46, 66)}${c('cp-a1', 72, 72)}${c('cp-a2', 26, 76)}${c('cp-a3', 50, 12)}</svg>`;
   }
 
+  /** Dwie karty z żetonem – kafelek Poker Spina i ekran startowy tej gry. */
+  function spinArt() {
+    return `<svg viewBox="0 0 100 100">
+      <g transform="translate(36 46) rotate(-16)"><g class="spa-c1"><rect x="-17" y="-24" width="34" height="48" rx="4" fill="#fff" stroke="#0002"/>
+        <text x="-12" y="-11" font-size="10" font-weight="800" fill="#111" font-family="Arial">A</text><text x="0" y="9" font-size="20" text-anchor="middle" fill="#111">♣</text></g></g>
+      <g transform="translate(60 42) rotate(12)"><g class="spa-c2"><rect x="-17" y="-24" width="34" height="48" rx="4" fill="#fff" stroke="#0002"/>
+        <text x="-12" y="-11" font-size="10" font-weight="800" fill="#d9223f" font-family="Arial">A</text><text x="0" y="9" font-size="20" text-anchor="middle" fill="#d9223f">♦</text></g></g>
+      <g transform="translate(66 76)"><g class="spa-chip"><circle r="15" fill="#ffd23d" stroke="#8a5a00" stroke-width="2.5"/>
+        <circle r="10.5" fill="none" stroke="#8a5a00" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <text y="4.5" font-size="11" font-weight="900" text-anchor="middle" fill="#6a3a00" font-family="Arial">×10</text></g></g></svg>`;
+  }
+
   const GAMES = [
     { id: 'crash', name: 'Crash', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#ff4d6d 0%,#b5179e 55%,#4a0a5e 100%)', art: crashArt, icon: 'rocket' },
     { id: 'stock', name: 'Giełda', sub: 'Na żywo · z innymi', cat: 'random', bg: 'linear-gradient(165deg,#22c55e 0%,#0f766e 50%,#0b2a3a 100%)', art: stockArt, icon: 'chart' },
@@ -1035,7 +1047,7 @@ const App = (() => {
     { id: 'live_roulette', name: 'Ruletka Live', sub: 'Na żywo · z innymi', cat: 'table', bg: 'linear-gradient(165deg,#ff8a3d 0%,#e0234e 50%,#6b0d3a 100%)', art: wheelArt, icon: 'rlive' },
     { id: 'roulette', name: 'Ruletka', sub: 'Solo · europejska', cat: 'table', bg: 'linear-gradient(165deg,#ff5a78 0%,#d61c45 55%,#9c0d2f 100%)', art: wheelArt, icon: 'roulette' },
     { id: 'live_blackjack', name: 'Blackjack Live', sub: 'Stół dla 5 graczy', cat: 'table', bg: 'linear-gradient(165deg,#3ee0c0 0%,#0f8f6b 50%,#063d35 100%)', art: cardsArt, icon: 'cards' },
-    { id: 'spin', name: 'Poker Spin', sub: 'Turniej · mnożnik puli', cat: 'table', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 48%,#2a0b3a 100%)', art: () => window.Spin ? Spin.art() : cardsArt(), icon: 'poker' },
+    { id: 'spin', name: 'Poker Spin', sub: 'Turniej · mnożnik puli', cat: 'table', bg: 'linear-gradient(165deg,#ffcf4a 0%,#e0234e 48%,#2a0b3a 100%)', art: spinArt, icon: 'poker' },
     { id: 'baccarat', name: 'Baccarat', sub: 'Wspólny but · 8 talii', cat: 'table', bg: '', art: bacArt, icon: 'cards' },
     { id: 'blackjack', name: 'Blackjack', sub: 'Solo · 3 do 2', cat: 'table', bg: 'linear-gradient(165deg,#2fd08a 0%,#119a5f 55%,#0a6a41 100%)', art: cardsArt, icon: 'spade' },
     { id: 'slots', name: 'Siódemki', sub: 'Automat', cat: 'slots', bg: 'linear-gradient(165deg,#ffd54a 0%,#ffa20a 55%,#e46f00 100%)', art: slotsArt, icon: 'slots' },
@@ -1241,6 +1253,68 @@ const App = (() => {
     }), 0);
   }
 
+  // ───────────────────────── pliki gier ─────────────────────────
+  // Kod gier i panelu administratora pobieramy dopiero po wejściu na ich adres. Pliki uruchamiają się po kolei,
+  // a ostatni rejestruje adres przez route(). Po zmianie pliku zwiększ jego ?v= tutaj i ?v= app.js w index.html.
+  const COMMON = 'js/games.js?v=170', LIVE = 'js/live.js?v=170';
+  const WHEEL = ['js/wheel3d.js?v=119', 'js/r3d-loader.js?v=170', 'js/roulette-table.js?v=170'];
+  const FILES = {
+    __proto__: null,
+    crash: [COMMON, LIVE, 'js/crash.js?v=170'],
+    stock: [COMMON, LIVE, 'js/stock.js?v=170'],
+    stock24: [COMMON, LIVE, 'js/stock24.js?v=170'],
+    live_roulette: [COMMON, ...WHEEL, LIVE, 'js/live-roulette.js?v=170'],
+    live_blackjack: [COMMON, LIVE, 'js/live-blackjack.js?v=170'],
+    race: [COMMON, LIVE, 'js/race3d-loader.js?v=170', 'js/race.js?v=132'],
+    spin: [COMMON, LIVE, 'js/spin.js?v=170'],
+    roulette: [COMMON, ...WHEEL, 'js/roulette.js?v=170'],
+    blackjack: [COMMON, 'js/blackjack.js?v=170'],
+    baccarat: [COMMON, 'js/baccarat.js?v=131'],
+    slots: [COMMON, 'js/slots.js?v=170'],
+    nvp: [COMMON, 'js/nvp3d-loader.js?v=170', 'js/nvp-audio.js?v=119', 'js/nvp.js?v=145'],
+    zule: [COMMON, 'js/zule.js?v=162'],
+    forge: [COMMON, 'js/forge.js?v=162'],
+    coinpush: [COMMON, 'js/coinpush.js?v=162'],
+    mines: [COMMON, 'js/mines.js?v=170'],
+    tower: [COMMON, 'js/tower.js?v=170'],
+    plinko: [COMMON, 'js/plinko.js?v=170'],
+    cross: [COMMON, 'js/cross.js?v=162'],
+    drill: [COMMON, 'js/drill.js?v=162'],
+    dice: [COMMON, 'js/dice.js?v=170'],
+    ustawka3d: ['css/ustawka.css?v=169', COMMON, 'js/ustawka3d.js?v=170'],
+    history: [COMMON],                                    // opisy zakładów (betDesc)
+    admin: [COMMON, 'js/admin.js?v=169'],
+  };
+  const files = new Map();      // plik → obietnica; każdy uruchamia się najwyżej raz
+  const loaded = new Set();     // pliki już uruchomione
+  const pageReady = (name) => (FILES[name] || []).every((src) => loaded.has(src));
+
+  function addToHead(tag, attrs) {
+    const el = Object.assign(document.createElement(tag), attrs);
+    // arkusz gry przed look.css, żeby kolejność reguł była taka jak zawsze
+    document.head.insertBefore(el, attrs.rel === 'stylesheet' ? $('link[href^="css/look.css"]') : null);
+    return el;
+  }
+  function loadFile(src) {
+    if (!files.has(src)) {
+      files.set(src, new Promise((resolve, reject) => {
+        const el = src.startsWith('css/') ? addToHead('link', { rel: 'stylesheet', href: src }) : addToHead('script', { src });
+        el.onload = () => { loaded.add(src); resolve(); };
+        el.onerror = () => {
+          el.remove(); files.delete(src);                 // następna próba pobierze plik od nowa
+          reject(Object.assign(new Error('Nie udało się pobrać ' + src), { offline: true }));
+        };
+      }));
+    }
+    return files.get(src);
+  }
+  async function loadFiles(name) {
+    // wszystkie pobierają się naraz, uruchamiają się po kolei; po błędzie następne już nie ruszą
+    const hints = FILES[name].filter((src) => src.startsWith('js/') && !files.has(src)).map((href) => addToHead('link', { rel: 'preload', as: 'script', href }));
+    try { for (const src of FILES[name]) await loadFile(src); } finally { hints.forEach((el) => el.remove()); }
+    if (!routes[name]) throw new Error('Plik strony nie zadziałał: ' + name);
+  }
+
   // ───────────────────────── routing ─────────────────────────
   function route(name, fn) { routes[name] = fn; }
   function onLeave(fn) { leaveHandlers.push(fn); }
@@ -1324,12 +1398,37 @@ const App = (() => {
     stopBalance();
     const name = location.hash.replace(/^#\/?/, '').split('?')[0];
     // przy przejściu do innej strony uciszamy dźwięki zaplanowane przez poprzednią grę
-    const target = routes[name] && !gameHidden(name) ? name : '';
+    const target = (routes[name] || FILES[name]) && !gameHidden(name) ? name : '';
     if (typeof Sound !== 'undefined' && target !== state.route) Sound.cancel();
     state.route = target;
     document.body.classList.remove('nav-open');
     renderChrome();
     const view = $('#view');
+    if (pageReady(target)) openView(view); else loadView(view);
+    refreshConfig();
+  }
+  const waitHtml = (text) => `<div class="empty" role="status" style="padding:80px 20px">${logoSvg().replace('<svg', '<svg style="width:56px;height:56px;margin:0 auto 14px"')}${text}</div>`;
+  /** Strona, której pliki trzeba najpierw pobrać. Gdy gracz w tym czasie przejdzie dalej, już się nie otworzy. */
+  async function loadView(view) {
+    const name = state.route, no = viewNo;
+    view.innerHTML = waitHtml('Wczytywanie…');
+    window.scrollTo(0, 0);
+    try {
+      await loadFiles(name);
+      if (no === viewNo) openView(view);
+    } catch (e) {
+      if (no !== viewNo) return;
+      console.error(e);
+      const game = GAMES.find((g) => g.id === name);
+      // brak pliku: ponawiamy samo pobieranie; każdy inny błąd: tylko odświeżenie strony uruchomi kod od nowa
+      view.innerHTML = `<div class="card" role="alert"><h3>Nie udało się wczytać ${game ? `gry ${esc(game.name)}` : 'strony'}</h3>
+        <p class="muted">Sprawdź połączenie z internetem i spróbuj ponownie.</p>
+        <button class="btn btn-blue" ${e.offline ? 'data-retry' : 'data-reload'}>Spróbuj ponownie</button></div>`;
+      if (e.offline) $('[data-retry]', view).onclick = render;
+    }
+  }
+  /** Rysuje stronę state.route (jej pliki są już wczytane). */
+  function openView(view) {
     view.innerHTML = '';
     window.scrollTo(0, 0);
     view.classList.remove('view-in'); void view.offsetWidth; view.classList.add('view-in');   // płynne wejście podstrony
@@ -1343,7 +1442,6 @@ const App = (() => {
         Nie można postawić nowej stawki – jeśli masz trwającą grę, możesz ją dokończyć.</div></div>`);
     }
     tokenPill();
-    refreshConfig();
   }
   // co minutę (przy zmianie strony) pobieramy ustawienia – np. włączone / wyłączone gry
   let configAt = Date.now();
@@ -2293,7 +2391,7 @@ const App = (() => {
     state.config = { vipLevels: [], slotsPaytable: [], minBet: 0.5, maxBet: 1000, registrationOpen: true, dailyBonus: 0 };
     renderChrome();
     $('.top-actions')?.remove();
-    $('#view').innerHTML = `<div class="empty" style="padding:80px 20px">${logoSvg().replace('<svg', '<svg style="width:56px;height:56px;margin:0 auto 14px"')}Łączenie z kasynem…</div>`;
+    $('#view').innerHTML = waitHtml('Łączenie z kasynem…');
     try {
       const [config, me] = await Promise.all([api('/config'), api('/me')]);
       state.config = config;

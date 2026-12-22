@@ -4,7 +4,7 @@
 'use strict';
 
 const Race3D = (() => {
-  const VER = '135';                              // zwiększaj razem z ?v= w index.html
+  const VER = '135';                              // zwiększaj po zmianach w js/race3d/; ?v= tego pliku jest w app.js (FILES)
   let ok = null;
   const url = (f) => new URL(`js/race3d/${f}?v=${VER}`, document.baseURI).href;
 

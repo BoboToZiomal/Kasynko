@@ -82,12 +82,12 @@
       done(); return;
     }
     let shown = false, claim = null;
-    const wasOn = window.Sound?.enabled;
+    const wasOn = Sound.enabled;
     window.adBreak({
       type: 'reward',
       name: 'zetony-za-reklame',
-      beforeAd: () => { if (wasOn) window.Sound.toggle(); },
-      afterAd: () => { if (wasOn && !window.Sound.enabled) window.Sound.toggle(); },
+      beforeAd: () => { if (wasOn) Sound.toggle(); },
+      afterAd: () => { if (wasOn && !Sound.enabled) Sound.toggle(); },
       beforeReward: (showAdFn) => { shown = true; showAdFn(); },
       adDismissed: () => toast('Reklama przerwana – tym razem bez nagrody', 'err'),
       adViewed: () => {

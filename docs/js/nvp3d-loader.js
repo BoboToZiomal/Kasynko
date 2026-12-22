@@ -5,7 +5,7 @@
 'use strict';
 
 const NvP3D = (() => {
-  const VER = '160';                              // zwiększaj razem z ?v= w index.html
+  const VER = '160';                              // zwiększaj po zmianach w js/nvp3d/; ?v= tego pliku jest w app.js (FILES)
   let seq = null, dbg = null;
   const url = (f) => new URL(`js/nvp3d/${f}?v=${VER}`, document.baseURI).href;
   const once = (get, set, f) => get() || set(import(url(f)).catch((e) => { set(null); throw e; }));

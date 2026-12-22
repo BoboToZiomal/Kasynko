@@ -1,13 +1,13 @@
 # PLAN: 5 najważniejszych poprawek ruletki
 
-Stan na: 2026-12-21, gałąź `Agenci`. Zgoda na start: 2026-12-18. Zadania zamknięte do 2026-12-19 są opublikowane. Praca wznowiona przez właściciela 2026-12-21. Aktualne statusy są w tabeli "Do zrobienia".
+Stan na: 2026-12-22, gałąź `Agenci`. Zgoda na start: 2026-12-18. Zadania zamknięte do 2026-12-19 są opublikowane. Praca wznowiona przez właściciela 2026-12-21. Aktualne statusy są w tabeli "Do zrobienia".
 
 ## Zasady
 
 - Kolejność zadań podaje tabela "Do zrobienia" w wyniku narady. Kod zmienia tylko jeden agent naraz.
 - Zadanie zamykamy dopiero po OK od Testera.
 - Merge, push i publikacja tylko po zgodzie właściciela.
-- Po zmianie plików JS lub CSS trzeba podbić ich wersję: `?v=` w `docs/index.html` oraz `VER` w `docs/js/r3d-loader.js`. Importy wewnątrz `roulette3d/roulette.js` nie mają `?v=`, więc trzeba sprawdzić, czy przeglądarka nie bierze starych plików.
+- Po zmianie plików JS lub CSS trzeba podbić ich wersję: pliki startowe mają `?v=` w `docs/index.html`, a pliki gier i panelu administratora w spisie `FILES` w `docs/js/app.js` (wtedy trzeba też podbić `app.js` w `index.html`). Pliki 3D mają `VER` w swoich plikach `*-loader.js`. Importy wewnątrz `roulette3d/roulette.js` nie mają `?v=`, więc trzeba sprawdzić, czy przeglądarka nie bierze starych plików.
 - Statusy: do zrobienia, w toku, u Testera, zamknięte.
 
 ## 1. Krótkie kręcenie w Live się zawiesza
@@ -94,7 +94,7 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 | 16a | Nr 22: mniejszy znaczek wyniku na telefonie | Grafik 3D | niska | próba | zamknięte 2026-12-22, OK Testera (publikacja czeka na zgodę właściciela) |
 | 16b | Nr 23: drobne usterki wyglądu | Grafik 3D | niska | próba | zamknięte 2026-12-22, OK Testera (publikacja czeka na zgodę właściciela) |
 | 17 | Nr 18: Ustawka 3D jako nowa, osobna gra | Grafik 3D | średnia | decyzja | zamknięte 2026-12-22, OK Testera (prawdziwa baza i publikacja czekają na zgodę właściciela) |
-| 18 | Nr 19: gry wczytywane jako podstrony | Grafik 3D | średnia | decyzja | w toku (Grafik 3D) |
+| 18 | Nr 19: gry wczytywane jako podstrony | Grafik 3D | średnia | decyzja | zamknięte 2026-12-22, OK Testera (publikacja czeka na zgodę właściciela) |
 
 ### Zmiany z `main` z 2026-12-21
 
@@ -254,7 +254,7 @@ Szukaj po tekście. Zmieniamy tylko napisy widoczne dla gracza, nie adresy, kody
 - **Pliki:** `supabase/schema.sql` (wzór: `dk_dice_roll`), `docs/js/ustawka/view.js` (35, 87, 250-261), `docs/js/app.js`, `docs/js/admin.js`, `docs/js/fair.js`
 - **Gotowe, gdy:** nowe walki mają w historii własną nazwę, stare wpisy są nietknięte, uczciwość wyniku da się sprawdzić. Gra jest dostępna z menu, a w automacie nie ma już przycisku "Ustawka 3D".
 - **Ustalenia (2026-12-22):** nazwa "Ustawka 3D", kod `ustawka3d`, adres `#/ustawka3d`. Szanse 50/50 i kurs 1,98× bez zmian, darmowa symulacja zostaje. Zwycięzcę losuje nowa funkcja `public.dk_ustawka3d_fight`. Zmiana bazy w `supabase/migrations/2026-12_ustawka3d.sql`, najpierw tylko baza testowa. Dopóki baza nie zna gry, kafelek i adres są ukryte.
-- **Stan (2026-12-22):** wgrane tylko do bazy testowej, salda i historia bez zmian. Po wgraniu osiągnięcie "Obieżyświat" wymaga też Ustawki 3D. Niesprawdzone: prawdziwy telefon, inne przeglądarki, płynność, dźwięk na słuch, gra przy ograniczeniu ruchu.
+- **Stan (2026-12-22):** wgrane tylko do bazy testowej, salda i historia bez zmian. Po wgraniu osiągnięcie "Obieżyświat" wymaga też Ustawki 3D. Niesprawdzone: prawdziwy telefon, inne przeglądarki, płynność, dźwięk na słuch. Gra przy ograniczeniu ruchu sprawdzona w zadaniu 19.
 
 ### 19. Gry wczytywane jako podstrony
 
@@ -262,6 +262,10 @@ Szukaj po tekście. Zmieniamy tylko napisy widoczne dla gracza, nie adresy, kody
 - **Pliki:** `docs/index.html`, `docs/js/app.js` (1113-1171), `docs/js/boot.js`, `docs/js/games.js` (podział na gry) i pliki gier
 - **Gotowe, gdy:** strona główna nie pobiera kodu gier, każda gra działa po wejściu z menu i z bezpośredniego linku, przy błędzie pobierania jest "Spróbuj ponownie", a pomiar przed i po pokazuje mniejszy start.
 - **Etapy (2026-12-22):** najpierw gry w osobnych plikach, potem podział `games.js` i `live.js`. Przy okazji Ustawka 3D trafia na stronę "Gry" (`strony/pages/r-gry.html`), a gra dostaje próbę przy ograniczeniu ruchu.
+
+- **Stan (2026-12-22):** strona główna pobiera 9 plików JS zamiast 27 (po spakowaniu 92,5 kB zamiast 309,1 kB). Tester sprawdził wszystkie 22 gry z menu i z linku, na bazie testowej. Niesprawdzone: prawdziwy telefon, Safari, płynność, dźwięk na słuch, zgodność miejsca kulki z wynikiem po podziale plików, zakłady przy 390 px (poza Ustawką 3D).
+- **Po publikacji:** karta otwarta przed zmianą może przez około 10 minut mieszać stare i nowe pliki. Pomaga odświeżenie.
+- **Znana starsza usterka:** link "uczciwość" z historii Giełdy ma w adresie puste wartości. Do osobnego zadania.
 
 ### 20. Drobne usterki Giełdy 24/7
 
