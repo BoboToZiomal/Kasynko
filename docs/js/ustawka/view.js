@@ -32,7 +32,7 @@ export function mount(host) {
     lens = observer(canvas);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s) => host.querySelector(s);
-  const { minBet, maxBet } = Games.limitsFor('dice');
+  const { minBet, maxBet } = Games.limitsFor('ustawka3d');
   host.innerHTML = `
     <div class="us-config">
       <label>Miejscówka<select id="us-venue">${venues.map((v, i) => '<option value="' + i + '">' + v + '</option>').join('')}</select></label>
@@ -42,7 +42,7 @@ export function mount(host) {
         <option value="0">Bałuty</option>
         <option value="1">Widzew</option>
       </select></label>
-      <label>Stawka ŻK<input class="input" type="number" inputmode="decimal" id="us-stake" min="${minBet}" max="${maxBet}" step="0.01" value="${minBet}" disabled></label>
+      <label>Stawka ŻK<input class="input" type="number" inputmode="decimal" id="us-stake" min="${minBet}" max="${maxBet}" step="0.01" value="${Games.stake.initial('ustawka3d')}" disabled></label>
       <button id="us-reset">Losuj składy</button>
     </div>
     <p id="us-ticket" role="status"></p>
@@ -73,7 +73,8 @@ export function mount(host) {
     ticket = $('#us-ticket');
   let pending = false,
     disposed = false,
-    receipt = null;
+    receipt = null,
+    open = null; // zakład rozliczony już na serwerze: wynik i saldo gracz widzi dopiero po walce
   function quote() {
     stake.disabled = pending || pick.value === '' || pick.disabled;
     const cents = Math.round(stake.valueAsNumber * 100);
@@ -84,15 +85,18 @@ export function mount(host) {
           (stake.validity.valid && cents > 0
             ? 'Możliwa wypłata ze stawką ' + App.fmt(Math.floor((cents * 198) / 100)) + ' ŻK. '
             : '') +
-          'Wynik losuje serwer przed animacją, niezależnie od statystyk. Rozliczenie i historia w grze Kości.';
+          'Wynik losuje serwer przed walką, niezależnie od statystyk. Zakład znajdziesz w historii jako Ustawka 3D.';
   }
   pick.onchange = () => {
     controls();
     quote();
   };
-  stake.oninput = quote;
+  stake.oninput = () => {
+    Games.stake.set(stake.value);
+    quote();
+  };
   screen.prepend(canvas);
-  canvas.setAttribute('aria-label', 'Łódzka Ustawka 3D – Bałuty kontra Widzew');
+  canvas.setAttribute('aria-label', 'Ustawka 3D – Bałuty kontra Widzew');
   const fx = effects(scene);
   let disposeArena = arena(scene, 0),
     team,
@@ -156,7 +160,7 @@ export function mount(host) {
     replay.disabled = pending || !match || (!done && !slow);
     size.disabled = reset.disabled = pending || !ready;
     title.textContent = !match
-      ? 'Łódzka Ustawka'
+      ? 'Ustawka 3D'
       : t >= match.end
         ? match.winner < 0
           ? 'Remis • idziemy na zalewajkę'
@@ -224,15 +228,38 @@ export function mount(host) {
     lens.restart(instant);
     controls();
   }
+  /** Koniec walki: dopiero teraz saldo, wypłata i dźwięk. Powtórka niczego nie rozlicza drugi raz. */
+  function settle() {
+    const r = open;
+    open = null;
+    receipt =
+      names[r.side] +
+      ' · ' +
+      App.fmt(r.bet) +
+      ' ŻK' +
+      (r.won ? ' · Wygrana! Wypłata ' + App.fmt(r.payout) + ' ŻK' : ' · Zakład przegrany');
+    ticket.textContent = receipt;
+    App.setUser(r.user);
+    if (r.won) Games.resultPop(screen, { mult: r.multiplier, payout: r.payout, bet: r.bet, kind: 'win' });
+    else Sound.play('lose');
+  }
   async function placeBet() {
     if (!App.requireLogin()) return;
-    if (!stake.reportValidity() || !stake.value || stake.valueAsNumber <= 0) {
-      App.toast('Podaj prawidłową stawkę w ŻK.', 'err');
-      return;
-    }
     const side = +pick.value,
-      bet = Math.round(stake.valueAsNumber * 100);
-    if (bet > App.state.user.balance) return App.toast('Za mało ŻK.', 'err');
+      bet = Math.round(stake.valueAsNumber * 100),
+      limits = Games.limitsFor('ustawka3d'),
+      account = App.betUser();
+    // Te same granice sprawdza serwer. Tu tylko odpowiadamy od razu, bez liczenia walki.
+    const problem = !(bet > 0)
+      ? 'Podaj prawidłową stawkę w ŻK.'
+      : bet < Math.round(limits.minBet * 100)
+        ? 'Minimalna stawka w grze Ustawka 3D to ' + App.fmt(Math.round(limits.minBet * 100)) + ' ŻK'
+        : bet > Math.round(limits.maxBet * 100)
+          ? 'Maksymalna stawka w grze Ustawka 3D to ' + App.fmt(Math.round(limits.maxBet * 100)) + ' ŻK'
+          : bet > account.balance + (account.tokens?.ustawka3d || 0)
+            ? 'Masz za mało żetonów'
+            : '';
+    if (problem) return App.toast(problem, 'err');
     const uid = App.state.user.id;
     pending = true;
     controls();
@@ -247,18 +274,13 @@ export function mount(host) {
       }
       if (!variants[0] || !variants[1]) throw Error('Wylosuj nowe składy. Nie pobrano stawki.');
       if (App.state.user?.id !== uid) return;
-      const r = await App.api('/games/dice/roll', {
-        amount: bet / 100,
-        mode: side ? 'over' : 'under',
-        target: side ? 49.99 : 50,
-      });
-      if (App.state.user?.id === uid) App.setUser(r.user);
-      if (disposed) return;
-      const winner = r.won ? side : 1 - side;
-      const slip = names[side] + ' · ' + App.fmt(r.bet) + ' ŻK';
-      receipt = slip + (r.won ? ' · Wygrana! Wypłata ' + App.fmt(r.payout) + ' ŻK' : ' · Zakład przegrany');
-      ticket.textContent = slip + ' · Zakład rozliczony. Trwa pokaz walki.';
-      start(false, variants[winner]);
+      const r = await App.api('/games/ustawka3d/fight', { amount: bet / 100, side });
+      if (disposed) return; // po wyjściu saldo z odpowiedzi pokazuje już App.api
+      open = r;
+      receipt = null;
+      Games.clearPop(screen);
+      start(false, variants[r.winner]);
+      ticket.textContent = names[r.side] + ' · ' + App.fmt(r.bet) + ' ŻK · Zakład przyjęty. Saldo zmieni się po walce.';
     } catch (error) {
       if (!disposed) App.toast(error.message, 'err');
     } finally {
@@ -269,12 +291,13 @@ export function mount(host) {
       }
     }
   }
-  play.onclick = () => {
-    if (pending) return;
+  play.onclick = (e) => {
+    if (pending || e.detail > 1) return; // drugi klik podwójnego kliknięcia nie wstrzymuje walki
     Sound.context(true);
     if (!match || t >= match.duration) {
       if (pick.value !== '') return placeBet();
       receipt = null;
+      Games.clearPop(screen);
       quote();
       start(false);
     } else {
@@ -311,7 +334,8 @@ export function mount(host) {
         elapsed = samples = 0;
       }
     }
-    const dt = delta > 1 ? 0 : Math.min(0.32, delta),
+    // Także przy bardzo wolnym obrazie walka idzie dalej, bo na jej końcu rozlicza się saldo.
+    const dt = Math.min(0.32, delta),
       prev = t;
     if (!match) t += dt;
     if (running) {
@@ -322,6 +346,7 @@ export function mount(host) {
         impact(event.kind, slow ? 0.68 : 1);
         if (event.kind === 'fall' || event.kind === 'hit') shake = 1;
       }
+      if (open && t >= match.end) settle();
       if (t >= match.duration) {
         running = false;
         controls();

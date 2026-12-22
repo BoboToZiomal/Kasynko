@@ -1980,7 +1980,9 @@ function liveConnection(view, statePath, apply, options = {}) {
         ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke();
         ctx.fillStyle = '#a08a91'; ctx.fillText(yTxt(v), padL - 8, Y(v));
       }
-      const xs = { 60: 15, 300: 60, 900: 180, 3600: 600 }[range] || 60;
+      // na wąskim ekranie opisy czasu stają się rzadsze, żeby się nie stykały
+      const every = { 60: [15, 30], 300: [60, 120], 900: [180, 300], 3600: [600, 1200] }[range] || [60, 120];
+      const xs = every.find((s) => (s / range) * (w - padL - padR) >= ctx.measureText('−60 min').width + 14) || every[1];
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       for (let s = 0; s <= range; s += xs) {
         ctx.fillStyle = '#a08a91';

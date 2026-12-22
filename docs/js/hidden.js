@@ -12,7 +12,7 @@ const Hidden = (() => {
     'page:fair': 'Uczciwość',
     'page:crash': 'Gra: Crash', 'page:stock': 'Gra: Giełda', 'page:stock24': 'Gra: Giełda 24/7', 'page:mines': 'Gra: Miny', 'page:tower': 'Gra: Wieża', 'page:live_roulette': 'Gra: Ruletka Live', 'page:race': 'Gra: Piekielny Wyścig',
     'page:roulette': 'Gra: Ruletka', 'page:live_blackjack': 'Gra: Blackjack Live', 'page:blackjack': 'Gra: Blackjack', 'page:baccarat': 'Gra: Baccarat', 'page:slots': 'Gra: Siódemki',
-    'page:nvp': 'Gra: Drezdenko kontra Chybice', 'page:coinpush': 'Gra: Coin Pusher', 'page:zule': 'Gra: Ustawka', 'page:forge': 'Gra: Kuźnia', 'page:drill': 'Gra: Wiertła', 'page:cross': 'Gra: Przeprawa', 'page:spin': 'Gra: Poker Spin', 'page:plinko': 'Gra: Plinko', 'page:dice': 'Gra: Kości',
+    'page:nvp': 'Gra: Drezdenko kontra Chybice', 'page:coinpush': 'Gra: Coin Pusher', 'page:zule': 'Gra: Ustawka', 'page:ustawka3d': 'Gra: Ustawka 3D', 'page:forge': 'Gra: Kuźnia', 'page:drill': 'Gra: Wiertła', 'page:cross': 'Gra: Przeprawa', 'page:spin': 'Gra: Poker Spin', 'page:plinko': 'Gra: Plinko', 'page:dice': 'Gra: Kości',
   };
 
   let list = [];          // [{spot, seed}]

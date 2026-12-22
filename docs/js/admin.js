@@ -2,9 +2,11 @@
 'use strict';
 
 (() => {
-  const { I, api, toast, coin, fmt, amt, esc, nk, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES, ava, ask } = App;
+  const { I, api, toast, coin, fmt, amt, esc, nk, ago, dateTime, $, $$, route, openModal, state, setUser, gameName, TX_TYPES, betDesc, GAMES, shownGames, gameHidden, ava, ask } = App;
 
   let tab = 'overview';
+  /** Zwrot dla graczy (RTP) po polsku, z przecinkiem: 79,3%. */
+  const rtp = (g) => `${((g.payout / g.bet) * 100).toFixed(1).replace('.', ',')}%`;
 
   route('admin', (view) => {
     if (!state.user?.isAdmin) {
@@ -89,7 +91,7 @@
     body().innerHTML = `
       <div class="filters" style="margin-bottom:14px">
         <label class="search">${I.search}<input id="lg-search" placeholder="Szukaj gracza…" autocomplete="off"></label>
-        <select class="select" id="lg-game" style="max-width:260px"><option value="">Wszystkie gry</option>${GAMES.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
+        <select class="select" id="lg-game" style="max-width:260px"><option value="">Wszystkie gry</option>${shownGames().map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
       </div>
       <div class="stats-grid" id="lg-stats" style="margin-bottom:16px"></div>
       <div class="table-wrap"><table class="tbl lg-tbl"><thead><tr>
@@ -168,9 +170,9 @@
           ${games.map((g) => `<tr class="lg-row" data-g="${g.g}"><td><b>${esc(gameName(g.g))}</b></td><td class="num">${g.rounds}</td><td class="num">${fmt(g.bet)}</td><td class="num">${fmt(g.payout)}</td>
             <td class="num"><b>${signed(g.payout - g.bet)}</b></td><td class="num">${g.best > 0 ? signed(g.best) : '<span class="dim">–</span>'}</td>
             <td class="num">${g.worst < 0 ? signed(g.worst) : '<span class="dim">–</span>'}</td>
-            <td class="num">${g.bet ? ((g.payout / g.bet) * 100).toFixed(1) + '%' : '–'}</td><td class="muted">${ago(g.last)}</td></tr>`).join('')}
+            <td class="num">${g.bet ? rtp(g) : '–'}</td><td class="muted">${ago(g.last)}</td></tr>`).join('')}
           <tr class="ph-total"><td><b>Razem</b></td><td class="num"><b>${tot.rounds}</b></td><td class="num"><b>${fmt(tot.bet)}</b></td><td class="num"><b>${fmt(tot.payout)}</b></td>
-            <td class="num"><b>${signed(tot.payout - tot.bet)}</b></td><td></td><td></td><td class="num">${tot.bet ? ((tot.payout / tot.bet) * 100).toFixed(1) + '%' : '–'}</td><td></td></tr>
+            <td class="num"><b>${signed(tot.payout - tot.bet)}</b></td><td></td><td></td><td class="num">${tot.bet ? rtp(tot) : '–'}</td><td></td></tr>
           </tbody></table>` : '<div class="empty">Ten gracz jeszcze nie grał.</div>'}</div>
         <div class="label" style="margin-bottom:8px">Skąd ma żetony</div>
         <div class="ph-money" style="margin-bottom:18px">${money.length ? money.map(([k, n, sg]) => `<div><span>${n}</span><b class="${sg ? 'neg' : 'pos'}">${sg ? '−' : '+'}${fmt(m[k])} ŻK</b></div>`).join('') : '<div class="dim">Brak wpłat w tych kategoriach.</div>'}</div>
@@ -241,7 +243,7 @@
       <div class="section"><div class="section-head"><h2>${I.casino}Gry</h2></div>
         <div class="table-wrap">${s.perGame.length ? `<table class="tbl"><thead><tr><th>Gra</th><th class="num">Rundy</th><th class="num">Obrót</th><th class="num">Wypłaty</th><th class="num">Wynik kasyna</th><th class="num">RTP</th></tr></thead><tbody>
           ${s.perGame.map((g) => `<tr><td><b>${esc(gameName(g.game))}</b></td><td class="num">${g.rounds}</td><td class="num">${amt(g.bet)}</td><td class="num">${amt(g.payout)}</td>
-            <td class="num">${signed(g.bet - g.payout)}</td><td class="num">${g.bet ? ((g.payout / g.bet) * 100).toFixed(1) + '%' : '–'}</td></tr>`).join('')}
+            <td class="num">${signed(g.bet - g.payout)}</td><td class="num">${g.bet ? rtp(g) : '–'}</td></tr>`).join('')}
           </tbody></table>` : '<div class="empty">Jeszcze nikt nie grał.</div>'}</div></div>`;
   }
 
@@ -412,7 +414,7 @@
         <div class="card tok-admin" style="background:var(--bg);margin-bottom:16px">
           <div id="m-tok-list"></div>
           <form id="m-tok" class="tok-form">
-            <select class="select" id="m-tok-game" required>${GAMES.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
+            <select class="select" id="m-tok-game" required>${shownGames().map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
             <div class="input-wrap"><input class="input" id="m-tok-amount" type="number" step="any" required placeholder="Ile ŻK"><span class="suffix">${coin()}</span></div>
             <div class="seg" id="m-tok-mode"><button type="button" data-m="add" class="active">Dodaj</button><button type="button" data-m="set">Ustaw</button></div>
             <input class="input" id="m-tok-note" maxlength="200" placeholder="Notatka (opcjonalnie)">
@@ -568,7 +570,7 @@
             <input class="input" id="c-note" maxlength="200" placeholder="np. kod na urodziny Bartka"></div>
           <div class="field" style="grid-column:1/-1"><label for="c-spot">Ukryj na stronie <span class="dim">w tym miejscu pojawi się ledwo widoczny kluczyk – kto go kliknie, dostaje żetony</span></label>
             <select class="input" id="c-spot"><option value="">Nie – zwykły kod do wpisania</option><option value="random">🎲 Losowe miejsce</option>
-              ${Object.entries(Hidden.SPOTS).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></div>
+              ${Object.entries(Hidden.SPOTS).filter(([k]) => !gameHidden(k.slice(5))).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></div>
         </div>
         <label class="check" style="margin:0 0 14px"><input type="checkbox" id="c-active" checked> Kod aktywny</label>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-green" type="submit">Zapisz kod</button>
@@ -601,7 +603,7 @@
     const spotValue = () => {
       const v = $('#c-spot').value;
       if (v !== 'random') return v || null;
-      const keys = Object.keys(Hidden.SPOTS);
+      const keys = Object.keys(Hidden.SPOTS).filter((k) => !gameHidden(k.slice(5)));
       return keys[Math.floor(Math.random() * keys.length)];
     };
     f.onsubmit = (e) => {
@@ -650,7 +652,7 @@
       <div class="card games-onoff" style="max-width:560px;margin-bottom:16px">
         <h3 style="margin-top:0">Gry – włączanie i wyłączanie</h3>
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Działa od razu, bez zapisywania. Wyłączona gra nie przyjmuje nowych stawek, a gracze widzą informację, że jest chwilowo wyłączona. Kto ma trwającą grę (np. odkryte pola w Minach), może ją dokończyć.</p>
-        <div class="onoff-list">${GAMES.map((g) => `<div class="onoff-row"><b>${esc(g.name)}</b>
+        <div class="onoff-list">${shownGames().map((g) => `<div class="onoff-row"><b>${esc(g.name)}</b>
           <button type="button" class="onoff" data-game="${g.id}" role="switch"></button></div>`).join('')}</div>
       </div>
       <form id="cpj" class="card" style="max-width:560px;margin-bottom:16px">
@@ -722,7 +724,7 @@
         <p class="muted" style="font-size:13px;margin:-4px 0 12px">Zostaw puste pole, żeby gra używała stawki domyślnej (${fmt(s.minBet * 100)} – ${fmt(s.maxBet * 100)} ŻK). W ruletce limit dotyczy łącznej stawki na stole w jednym spinie.</p>
         <div class="table-wrap" style="background:var(--bg);margin-bottom:18px"><table class="tbl limits-tbl">
           <thead><tr><th>Gra</th><th>Min. stawka (ŻK)</th><th>Maks. stawka (ŻK)</th></tr></thead>
-          <tbody>${GAMES.map((g) => {
+          <tbody>${shownGames().map((g) => {
             const l = s.gameLimits?.[g.id] ?? {};
             return `<tr><td><b>${esc(g.name)}</b></td>
               <td><input class="input" type="number" step="any" min="0.01" data-g="${g.id}" data-k="minBet" value="${l.minBet ?? ''}" placeholder="${fmt(s.minBet * 100)}"></td>

@@ -29,6 +29,7 @@ const App = (() => {
     horse: svg('<path d="M7 21l1.2-5.6C6 14 5 12 5.6 9.6L4 8.4l2-1.1C7 4.6 9.8 3 13 3.2l1.6-1.4.4 2.2c2.7 1.3 4.6 3.8 5 7.2l-2.3 1.2-1.9-2.4-1.6 1.6.8 2.7L17 21"/><circle cx="9.3" cy="7.4" r=".9" fill="currentColor" stroke="none"/><path d="M8.6 13.2h3.4M8.8 15.6h3"/>'),
     rlive: svg('<circle cx="11" cy="13" r="8"/><circle cx="11" cy="13" r="2.6"/><path d="M11 5v5.4M11 15.6V21M3 13h5.4M13.6 13H19M5.3 7.3l3.8 3.8M12.9 14.9l3.8 3.8M16.7 7.3l-3.8 3.8M9.1 14.9l-3.8 3.8"/><circle cx="20" cy="4" r="2.8" fill="currentColor" stroke="none"/>'),
     pchip: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'),
+    fight: svg('<circle cx="6.5" cy="5.5" r="2.3"/><path d="M6.5 8v7L4 21M6.5 15l3 6M6.5 10.5l5 1.5"/><circle cx="17.5" cy="5.5" r="2.3"/><path d="M17.5 8v7l2.5 6M17.5 15l-3 6M17.5 10.5l-5 1.5"/>'),
     burst: svg('<path d="M12 2l2.2 5.3L20 6l-3 5 5 3-5.7 1.2L17 21l-5-3.5L7 21l.7-5.8L2 14l5-3-3-5 5.8 1.3z"/>'),
     hammer: svg('<path d="M14 4l6 6-2.5 2.5-6-6z"/><path d="M11.5 6.5L3 15l3 3 8.5-8.5"/><path d="M14 4l-1-1"/>'),
     road: svg('<path d="M7 3L4 21M17 3l3 18M12 4v3M12 10v3M12 16v3"/>'),
@@ -171,6 +172,7 @@ const App = (() => {
     [/^\/history$/, () => ['dk_history', {}]],
     [/^\/games\/roulette\/spin$/, (m, b) => ['dk_roulette_spin', { p_bets: b.bets }]],
     [/^\/games\/dice\/roll$/, (m, b) => ['dk_dice_roll', { p_amount: b.amount, p_target: b.target, p_mode: b.mode }]],
+    [/^\/games\/ustawka3d\/fight$/, (m, b) => ['dk_ustawka3d_fight', { p_amount: b.amount, p_side: b.side }]],
     [/^\/games\/slots\/spin$/, (m, b) => ['dk_slots_spin', { p_amount: b.amount }]],
     [/^\/games\/bonus\/next$/, (m, b) => ['dk_slot_bonus_next', { p_game: b.game }]],
     [/^\/games\/bonus\/state$/, (m, b) => ['dk_slot_bonus_state', { p_game: b.game }]],
@@ -889,6 +891,21 @@ const App = (() => {
         <path d="M70 66v18M80 66v18" stroke="#b5764f" stroke-width="2"/></g></svg>`;
   }
 
+  /** Ustawka 3D: dwie ekipy na podwyższeniu widzianym z ukosa. */
+  function fightArt() {
+    const man = (x, y, dir, shirt, band) => `<g stroke="#1a0a10" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M${x - 2.5} ${y}l${-2 * dir} 13M${x + 2.5} ${y}l${3 * dir} 13" stroke="#1d2433" stroke-width="5.5"/>
+      <path d="M${x + 3 * dir} ${y - 13}l${11 * dir} -2" stroke="#1a0a10" stroke-width="6.4"/><path d="M${x + 3 * dir} ${y - 13}l${11 * dir} -2" stroke="#f1b48c" stroke-width="4"/>
+      <rect x="${x - 6}" y="${y - 17}" width="12" height="19" rx="4" fill="${shirt}"/><path d="M${x - 5.2} ${y - 8}h10.4" stroke="${band}" stroke-width="4" stroke-linecap="butt"/>
+      <circle cx="${x}" cy="${y - 22}" r="5.6" fill="#f1b48c"/><path d="M${x - 5.4} ${y - 23.5}a5.5 5.5 0 0 1 10.8 0z" fill="${shirt}"/></g>`;
+    const star = Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2, r = i % 2 ? 6 : 11; return `${50 + Math.cos(a) * r},${34 + Math.sin(a) * r}`; }).join(' ');
+    return `<svg viewBox="0 13 100 100"><path d="M2 66l48 21 48-21v7L50 95 2 73z" fill="#5a1022"/><path d="M50 45l48 21-48 21L2 66z" fill="#8f7a63" stroke="#ffd54a" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M50 45v42M26 55.5l48 21M74 55.5l-48 21" stroke="#0003" stroke-width="1.2"/>
+      <g class="zl-l">${man(17, 53, 1, '#c8173d', '#fff')}${man(33, 62, 1, '#c8173d', '#fff')}</g>
+      <g class="zl-r">${man(83, 53, -1, '#fff', '#c8173d')}${man(67, 62, -1, '#fff', '#c8173d')}</g>
+      <g class="zl-burst"><polygon points="${star}" fill="#ffd23d" stroke="#1a0a10" stroke-width="1.6"/></g></svg>`;
+  }
+
   function forgeArt() {
     return `<svg viewBox="0 0 100 100"><defs><linearGradient id="fa-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a7488"/><stop offset="1" stop-color="#1e2230"/></linearGradient>
       <radialGradient id="fa-g" cx=".5" cy=".5"><stop offset="0" stop-color="#ffe17a"/><stop offset=".5" stop-color="#ff6a1a"/><stop offset="1" stop-color="#ff6a1a" stop-opacity="0"/></radialGradient></defs>
@@ -1030,6 +1047,7 @@ const App = (() => {
     { id: 'cross', name: 'Przeprawa', sub: 'Przejdź przez ulicę', cat: 'random', bg: 'linear-gradient(165deg,#ff8a3d 0%,#c2185b 52%,#2a0b3a 100%)', art: crossArt, icon: 'road' },
     { id: 'drill', name: 'Wiertła', sub: 'Cel i szansa', cat: 'random', bg: 'linear-gradient(165deg,#f6c544 0%,#d9431f 50%,#3a1020 100%)', art: drillArt, icon: 'drill' },
     { id: 'dice', name: 'Kości', sub: 'Poniżej / Powyżej', cat: 'random', bg: 'linear-gradient(165deg,#5f9bff 0%,#3a5cf0 55%,#2633b8 100%)', art: diceArt, icon: 'dice' },
+    { id: 'ustawka3d', name: 'Ustawka 3D', sub: 'Bałuty / Widzew', cat: 'random', bg: '', art: fightArt, icon: 'fight' },
   ];
   // Kolor kafelka według rodzaju gry (zamiast osobnego koloru dla każdej): na żywo – wino, stołowe – sukno,
   // automaty – złoto i żar, szybkie gry z mnożnikiem – piekielny fiolet.
@@ -1051,6 +1069,9 @@ const App = (() => {
     if (g.id === 'roulette' && L?.lastNumbers?.length) return `Ostatni numer ${numChip(L.lastNumbers[0])}`;
     return '';
   }
+  /** Gra, której baza jeszcze nie zna: bez kafelka, menu i adresu, żeby strona działała także przed zmianą bazy. */
+  const gameHidden = (id) => id === 'ustawka3d' && !state.config?.gameLimits?.[id];
+  const shownGames = () => GAMES.filter((g) => !gameHidden(g.id));
   const gameOff = (id) => (state.config?.disabledGames || []).includes(id);
   /** Ranking, profile i czat widzą tylko zalogowani (i zaakceptowani) gracze. Zwraca HTML zasłony albo ''. */
   function loginWall(what) {
@@ -1117,7 +1138,7 @@ const App = (() => {
       <nav class="side-group">
         ${link('', 'casino', 'Kasyno', `<span class="chev">${I.right}</span>`)}
         ${[['live', 'Na żywo'], ['table', 'Stołowe'], ['slots', 'Automaty'], ['quick', 'Szybkie gry']].map(([k, t]) =>
-          `<div class="side-label">${t}</div>${GAMES.filter((g) => g.kind === k).map((g) => link(g.id, g.icon, g.name)).join('')}`).join('')}
+          `<div class="side-label">${t}</div>${shownGames().filter((g) => g.kind === k).map((g) => link(g.id, g.icon, g.name)).join('')}`).join('')}
       </nav>
       <nav class="side-group">
         <div class="side-label">Nagrody</div>
@@ -1303,8 +1324,9 @@ const App = (() => {
     stopBalance();
     const name = location.hash.replace(/^#\/?/, '').split('?')[0];
     // przy przejściu do innej strony uciszamy dźwięki zaplanowane przez poprzednią grę
-    if (typeof Sound !== 'undefined' && (routes[name] ? name : '') !== state.route) Sound.cancel();
-    state.route = routes[name] ? name : '';
+    const target = routes[name] && !gameHidden(name) ? name : '';
+    if (typeof Sound !== 'undefined' && target !== state.route) Sound.cancel();
+    state.route = target;
     document.body.classList.remove('nav-open');
     renderChrome();
     const view = $('#view');
@@ -1329,9 +1351,10 @@ const App = (() => {
     if (Date.now() - configAt < 60000 || !configured()) return;
     configAt = Date.now();
     api('/config').then((c) => {
-      const changed = JSON.stringify(c.disabledGames || []) !== JSON.stringify(state.config?.disabledGames || []);
+      const offered = () => JSON.stringify([state.config?.disabledGames || [], shownGames().length]);
+      const before = offered();
       state.config = c;
-      if (changed) render();
+      if (offered() !== before) render();
     }).catch(() => {});
   }
 
@@ -1453,7 +1476,7 @@ const App = (() => {
     let cat = 'all';
     const drawGames = () => {
       const q = $('#g-search').value.trim().toLowerCase();
-      const list = GAMES.filter((g) => (cat === 'all' || g.kind === cat) && (!q || (g.name + ' ' + g.sub).toLowerCase().includes(q)));
+      const list = shownGames().filter((g) => (cat === 'all' || g.kind === cat) && (!q || (g.name + ' ' + g.sub).toLowerCase().includes(q)));
       const html = list.length ? list.map(gameTile).join('') : '<div class="empty">Brak gier pasujących do wyszukiwania.</div>';
       // przerysowujemy tylko przy zmianie – inaczej odświeżanie lobby restartowałoby animację kafelka pod kursorem
       const grid = $('#games-grid');
@@ -1467,7 +1490,7 @@ const App = (() => {
       drawGames();
     }));
     $('#guest-more', view)?.addEventListener('click', welcomeModal);
-    const randomGame = () => { const on = GAMES.filter((g) => !gameOff(g.id)); location.hash = '#/' + on[Math.floor(Math.random() * on.length)].id; };
+    const randomGame = () => { const on = shownGames().filter((g) => !gameOff(g.id)); location.hash = '#/' + on[Math.floor(Math.random() * on.length)].id; };
     $('#random-game').onclick = randomGame;
 
     if (u && typeof Social !== 'undefined') Social.homeAch($('#home-ach'));
@@ -2008,6 +2031,7 @@ const App = (() => {
     }
     if (b.game === 'plinko') return `${esc(Games.PLINKO_RISKS[d.risk]?.name ?? d.risk)} · ${d.rows} rzędów · ${Number(d.multiplier).toLocaleString('pl-PL')}×`;
     if (b.game === 'dice') return `Wynik ${pl2(d.roll)} (${d.mode === 'under' ? '&lt;' : '&gt;'} ${pl2(d.target)})`;
+    if (b.game === 'ustawka3d') { const N = ['Bałuty', 'Widzew']; return `Postawiono na ${N[d.side] ?? '?'} · wygrywa <b>${N[d.winner] ?? '?'}</b>`; }
     if (b.game === 'slots') return (d.line || []).map((s) => Games.symbolHtml(s)).join(' ');
     if (b.game === 'baccarat') return `${{ P: 'Gracz', B: 'Bankier', T: 'Remis' }[d.winner] ?? ''} ${d.pt}:${d.bt} · but #${d.shoe}`;
     if (b.game === 'blackjack' || b.game === 'live_blackjack') return (d.hands || []).map((h) => BJ_RES[h.result] ?? esc(h.result)).join(', ');
@@ -2302,6 +2326,6 @@ const App = (() => {
   return {
     state, I, api, toast, openModal, ask, authModal, walletModal, setUser, showBalance, betUser, revealBalance, requireLogin,
     route, onLeave, render, start, coin, logoSvg, fmt, amt, esc, ago, dateTime, $, $$,
-    GAMES, gameName, gameOff, loginWall, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut, nk, pzBadge, nbSet, pzLoad,
+    GAMES, shownGames, gameHidden, gameName, gameOff, loginWall, colorOf, numChip, TX_TYPES, betDesc, BRAND, ava, avPut, nk, pzBadge, nbSet, pzLoad,
   };
 })();

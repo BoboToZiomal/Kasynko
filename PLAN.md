@@ -92,9 +92,9 @@ Każde zadanie kończy się sprawdzeniem przez Testera. "Pewność" mówi, skąd
 | 15 | Nr 3: utrata grafiki i pamięć | Grafik 3D | średnia | próba w przeglądarce | zamknięte, OK Testera (publikacja czeka na zgodę właściciela) |
 | 16 | Nr 12: ograniczenie ruchu | Grafik 3D | średnia | przeglądarka | zamknięte 2026-12-22, OK Testera (publikacja czeka na zgodę właściciela) |
 | 16a | Nr 22: mniejszy znaczek wyniku na telefonie | Grafik 3D | niska | próba | zamknięte 2026-12-22, OK Testera (publikacja czeka na zgodę właściciela) |
-| 16b | Nr 23: drobne usterki wyglądu | Grafik 3D | niska | próba | w toku, razem z nr 18 |
-| 17 | Nr 18: Ustawka 3D jako nowa, osobna gra | Grafik 3D | średnia | decyzja | w toku (Grafik 3D) |
-| 18 | Nr 19: gry wczytywane jako podstrony | Grafik 3D | średnia | decyzja | do zrobienia |
+| 16b | Nr 23: drobne usterki wyglądu | Grafik 3D | niska | próba | zamknięte 2026-12-22, OK Testera (publikacja czeka na zgodę właściciela) |
+| 17 | Nr 18: Ustawka 3D jako nowa, osobna gra | Grafik 3D | średnia | decyzja | zamknięte 2026-12-22, OK Testera (prawdziwa baza i publikacja czekają na zgodę właściciela) |
+| 18 | Nr 19: gry wczytywane jako podstrony | Grafik 3D | średnia | decyzja | w toku (Grafik 3D) |
 
 ### Zmiany z `main` z 2026-12-21
 
@@ -254,12 +254,14 @@ Szukaj po tekście. Zmieniamy tylko napisy widoczne dla gracza, nie adresy, kody
 - **Pliki:** `supabase/schema.sql` (wzór: `dk_dice_roll`), `docs/js/ustawka/view.js` (35, 87, 250-261), `docs/js/app.js`, `docs/js/admin.js`, `docs/js/fair.js`
 - **Gotowe, gdy:** nowe walki mają w historii własną nazwę, stare wpisy są nietknięte, uczciwość wyniku da się sprawdzić. Gra jest dostępna z menu, a w automacie nie ma już przycisku "Ustawka 3D".
 - **Ustalenia (2026-12-22):** nazwa "Ustawka 3D", kod `ustawka3d`, adres `#/ustawka3d`. Szanse 50/50 i kurs 1,98× bez zmian, darmowa symulacja zostaje. Zwycięzcę losuje nowa funkcja `public.dk_ustawka3d_fight`. Zmiana bazy w `supabase/migrations/2026-12_ustawka3d.sql`, najpierw tylko baza testowa. Dopóki baza nie zna gry, kafelek i adres są ukryte.
+- **Stan (2026-12-22):** wgrane tylko do bazy testowej, salda i historia bez zmian. Po wgraniu osiągnięcie "Obieżyświat" wymaga też Ustawki 3D. Niesprawdzone: prawdziwy telefon, inne przeglądarki, płynność, dźwięk na słuch, gra przy ograniczeniu ruchu.
 
 ### 19. Gry wczytywane jako podstrony
 
 - **Co:** pliki gry pobierają się dopiero po wejściu na jej podstronę. Obecne adresy, np. `#/crash`, zostają, więc stare linki, logowanie i czat działają bez zmian. Na końcu, bo dotyka wszystkich gier.
 - **Pliki:** `docs/index.html`, `docs/js/app.js` (1113-1171), `docs/js/boot.js`, `docs/js/games.js` (podział na gry) i pliki gier
 - **Gotowe, gdy:** strona główna nie pobiera kodu gier, każda gra działa po wejściu z menu i z bezpośredniego linku, przy błędzie pobierania jest "Spróbuj ponownie", a pomiar przed i po pokazuje mniejszy start.
+- **Etapy (2026-12-22):** najpierw gry w osobnych plikach, potem podział `games.js` i `live.js`. Przy okazji Ustawka 3D trafia na stronę "Gry" (`strony/pages/r-gry.html`), a gra dostaje próbę przy ograniczeniu ruchu.
 
 ### 20. Drobne usterki Giełdy 24/7
 

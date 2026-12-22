@@ -2465,6 +2465,14 @@ body.nav-open .scrim { animation: fadeIn .4s ease; }
   .slide .slide-art .big.logo-art { margin: 0; }
   .slide .slide-art .big.logo-art svg { width: 84px; height: 84px; }
 }
+/* węższy baner (tablet, laptop z menu bocznym): napis po lewej, grafika w osobnym pasie po prawej */
+@media (min-width: 761px) and (max-width: 1240px) {
+  .slide .slide-text { max-width: min(520px, calc(100% - 200px)); }
+  .slide h2 { font-size: 26px; }
+  .slide .slide-art { width: 264px; padding-right: 54px; }
+  .slide .slide-art .big, .slide .slide-art .big.logo-art { margin-left: 0; font-size: 54px; }
+  .slide .slide-art .big.logo-art svg { width: 164px; height: 164px; }
+}
 
 /* ───────── kafelki gier ───────── */
 .games-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
@@ -2647,8 +2655,12 @@ p { text-wrap: pretty; }
   .guest-note .btn { padding: 4px 10px; }
   .hero { height: 160px; }
   .hero .slide-text h2 { font-size: 18px; }
+  /* niski baner na telefonie: grafika obok przycisku, a nie na tytule */
+  .slide .slide-art { top: 76px; bottom: 26px; align-items: center; padding: 0 18px 0 0; }
+  .slide .slide-art .big { font-size: 26px; }
   .home-games { margin-top: 14px; }
 }
+@media (max-width: 380px) { .hero .slide-text h2 { font-size: 16px; } }
 
 /* ───────── aplikacja na telefonie (PWA, pełny ekran) ─────────
    W zainstalowanej aplikacji na iPhonie treść wchodzi pod pasek stanu i wycięcie ekranu,

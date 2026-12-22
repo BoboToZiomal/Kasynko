@@ -750,7 +750,7 @@ end $$;
 -- Gry z osobnymi limitami stawek (klucz → nazwa do komunikatów).
 create or replace function kasyno.game_names() returns jsonb
 language sql immutable set search_path = '' as $$
-  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher","forge":"Piekielna Kuźnia","drill":"Diabelskie Wiertła","cross":"Piekielna Przeprawa","spin":"Poker Spin","baccarat":"Baccarat","race":"Piekielny Wyścig"}'::jsonb
+  select '{"crash":"Crash","mines":"Miny","tower":"Diabelska Wieża","roulette":"Ruletka","blackjack":"Blackjack","slots":"Siódemki","dice":"Kości","live_roulette":"Ruletka na żywo","live_blackjack":"Blackjack przy stole","plinko":"Plinko","zule":"Łódzka Ustawka","nvp":"Drezdenko kontra Chybice","stock":"Diabelska Giełda","stock24":"Giełda 24/7","coinpush":"Coin Pusher","forge":"Piekielna Kuźnia","drill":"Diabelskie Wiertła","cross":"Piekielna Przeprawa","spin":"Poker Spin","baccarat":"Baccarat","race":"Piekielny Wyścig","ustawka3d":"Ustawka 3D"}'::jsonb
 $$;
 
 /** Przywileje prestiżu: mnożnik wszystkich bonusów (+50% za poziom, maks. ×6)
@@ -1468,6 +1468,32 @@ begin
   perform kasyno.record_bet(u.id, 'dice', bet, payout,
     jsonb_build_object('roll', roll, 'target', t, 'mode', p_mode, 'multiplier', mult));
   return jsonb_build_object('roll', roll, 'target', t, 'mode', p_mode, 'chance', chance, 'multiplier', mult,
+    'won', won, 'payout', payout, 'bet', bet, 'user', kasyno.user_json(u.id));
+end $$;
+
+-- ═══════════════════════════ GRA: Ustawka 3D ═══════════════════════════
+-- Zakład na zwycięską ekipę: 0 = Bałuty, 1 = Widzew. Równe szanse 50/50, wypłata 1,98× stawki (zwrot 99%).
+-- Zwycięzcę losuje serwer, walka w przeglądarce tylko go pokazuje. W zakładzie nie ma remisu.
+create or replace function public.dk_ustawka3d_fight(p_token text default null, p_amount numeric default null, p_side int default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  u kasyno.users := kasyno.auth(p_token);
+  bet bigint := kasyno.cents(p_amount);
+  mult constant numeric := 1.98;
+  winner int; won boolean; payout bigint;
+begin
+  perform kasyno.validate_stake(bet, 'ustawka3d');
+  if p_side is null or p_side not in (0, 1) then perform kasyno.fail('Wybierz ekipę: Bałuty albo Widzew'); end if;
+
+  perform kasyno.take_bet(u.id, bet, 'ustawka3d');
+  perform kasyno.fair_user(u.id);
+  winner := kasyno.rand_int(2);
+  won := winner = p_side;
+  payout := case when won then floor(bet * mult) else 0 end;
+  perform kasyno.pay_win(u.id, payout, 'ustawka3d');
+  perform kasyno.record_bet(u.id, 'ustawka3d', bet, payout,
+    jsonb_build_object('side', p_side, 'winner', winner, 'multiplier', mult));
+  return jsonb_build_object('side', p_side, 'winner', winner, 'multiplier', mult,
     'won', won, 'payout', payout, 'bet', bet, 'user', kasyno.user_json(u.id));
 end $$;
 
@@ -4521,7 +4547,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare a kasyno.users := kasyno.auth_admin(p_token); code text := kasyno.norm_code(p_code); amt bigint := kasyno.cents(p_amount);
   spot text := nullif(btrim(coalesce(p_hidden_spot, '')), '');
 begin
-  if spot is not null and spot !~ '^(footer|sidebar|page:[a-z_]{0,30})$' then perform kasyno.fail('Nieprawidłowe miejsce ukrycia kodu'); end if;
+  if spot is not null and spot !~ '^(footer|sidebar|page:[a-z0-9_]{0,30})$' then perform kasyno.fail('Nieprawidłowe miejsce ukrycia kodu'); end if;
   if code !~ '^[A-Z0-9_-]{3,32}$' then perform kasyno.fail('Kod: 3–32 znaki – litery A–Z, cyfry, _ lub -'); end if;
   if amt <= 0 then perform kasyno.fail('Kwota kodu musi być większa od zera'); end if;
   if p_max_uses is not null and p_max_uses < 1 then perform kasyno.fail('Limit użyć musi być co najmniej 1 (puste = bez limitu)'); end if;

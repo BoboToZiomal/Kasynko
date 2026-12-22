@@ -1,7 +1,3 @@
-.zl-modes.seg {
-  width: min(100%, 330px);
-  margin: 0 auto 14px;
-}
 #zl-street {
   background: #121116;
   color: #fff4db;
@@ -57,6 +53,11 @@
 #zl-street :disabled {
   opacity: 0.52;
   cursor: default;
+}
+.us-wait {
+  margin: 0;
+  padding: 90px 20px;
+  text-align: center;
 }
 .us-screen {
   height: clamp(380px, 52vw, 68vh);
@@ -291,13 +292,14 @@
 @media (max-width: 760px) {
   #zl-street .us-config {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
   }
   .us-config label:first-child {
     grid-column: span 2;
   }
   #us-stake {
     width: 100%;
+    height: 40px;
   }
   .us-config label {
     min-width: 0;

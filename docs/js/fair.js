@@ -88,6 +88,7 @@ const Fair = (() => {
       case 'roulette': case 'live_roulette': return { number: await rng(37) };
       case 'race': return { raceOrder: await raceOrder(rng) };
       case 'dice': return { roll: (await rng(10000)) / 100 };
+      case 'ustawka3d': return { fightWinner: await rng(2) };   // jak public.dk_ustawka3d_fight: 0 = Bałuty, 1 = Widzew
       case 'plinko': {
         const rows = +p.rows || 16, path = [];
         for (let i = 0; i < rows; i++) path.push(await rng(2));
@@ -187,9 +188,9 @@ const Fair = (() => {
 if (typeof module !== 'undefined') module.exports = Fair;
 
 if (typeof App !== 'undefined') (() => {
-  const { I, api, toast, esc, dateTime, $, route, state, authModal, gameName } = App;
+  const { I, api, toast, esc, dateTime, $, route, state, authModal, gameName, gameHidden } = App;
   const GAMES = {
-    roulette: 'Ruletka', live_roulette: 'Ruletka Live', race: 'Piekielny Wyścig', dice: 'Kości', plinko: 'Plinko', mines: 'Miny', tower: 'Wieża',
+    roulette: 'Ruletka', live_roulette: 'Ruletka Live', race: 'Piekielny Wyścig', dice: 'Kości', ustawka3d: 'Ustawka 3D', plinko: 'Plinko', mines: 'Miny', tower: 'Wieża',
     crash: 'Crash', blackjack: 'Blackjack', baccarat: 'Baccarat', live_blackjack: 'Blackjack Live', stock: 'Giełda', stock24: 'Giełda 24/7', coinpush: 'Coin Pusher', drill: 'Wiertła', cross: 'Przeprawa', spin: 'Poker Spin',
   };
   const PARAMS = { plinko: 'rows', mines: 'mines', tower: 'difficulty', coinpush: 'tier', cross: 'difficulty', baccarat: 'pos' };
@@ -202,6 +203,7 @@ if (typeof App !== 'undefined') (() => {
       return `Kolejność na mecie: ${r.raceOrder.map((h, i) => `${i + 1}. <b>${N[h - 1]}</b> (${h})`).join(' · ')}`;
     }
     if ('roll' in r) return `Wynik rzutu: <b>${r.roll.toFixed(2).replace('.', ',')}</b>`;
+    if ('fightWinner' in r) return `Wygrywa ekipa: <b>${['Bałuty', 'Widzew'][r.fightWinner]}</b>`;
     if ('slot' in r) return `Ścieżka: ${r.path.map((d) => (d ? 'P' : 'L')).join('')} → przegródka <b>${r.slot}</b> (licząc od lewej od 0)`;
     if ('mines' in r) return `Miny na polach: <b>${r.mines.join(', ')}</b> (pola 0–24, od lewego górnego, wierszami)`;
     if ('crossCrash' in r) return r.crossCrash ? `Wózek przejeżdża na pasie <b>${r.crossCrash}</b> z ${r.crossLanes} – wcześniejsze pasy są bezpieczne` : `Wszystkie <b>${r.crossLanes}</b> pasów bezpieczne – koziołek dochodzi do mety`;
@@ -269,7 +271,7 @@ if (typeof App !== 'undefined') (() => {
       <div class="fair-grid">
         <div class="card" id="fair-mine">${state.user ? '<div class="empty">Ładowanie…</div>' : `<p class="muted">Zaloguj się, aby zobaczyć swoje ziarna.</p><button class="btn btn-green" id="fair-login">Zaloguj się</button>`}</div>
         <form class="card" id="fair-check"><h3>${I.dice}Sprawdź wynik</h3>
-          <div class="field"><label for="fc-game">Gra</label><select class="select" id="fc-game">${Object.entries(GAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+          <div class="field"><label for="fc-game">Gra</label><select class="select" id="fc-game">${Object.entries(GAMES).filter(([k]) => !gameHidden(k)).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
           <div class="field"><label for="fc-seed">Ziarno serwera</label><input class="input mono" id="fc-seed" placeholder="64 znaki hex" autocomplete="off" spellcheck="false"></div>
           <div class="fc-row"><div class="field"><label for="fc-client">Ziarno gracza</label><input class="input mono" id="fc-client" autocomplete="off" spellcheck="false"></div>
             <div class="field"><label for="fc-nonce">Nonce</label><input class="input" id="fc-nonce" type="number" min="0" step="1"></div></div>
