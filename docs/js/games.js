@@ -216,7 +216,8 @@ const Games = (() => {
     let last = performance.now(), raf = 0, alive = true, paused = false;
 
     function render() {
-      const css = (wrap.clientWidth || 300) * (opts.res || 1);     // res > 1: ostrzejszy obraz przy najeździe kamery
+      const width = opts.mirror ? Math.min(wrap.clientWidth, wrap.clientHeight) : wrap.clientWidth;
+      const css = (width || 300) * (opts.res || 1);     // res > 1: ostrzejszy obraz przy najeździe kamery
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       size = Math.min(2048, Math.round(css * dpr));
       R = size / 2;
@@ -332,8 +333,7 @@ const Games = (() => {
       return rest === null ? null : { phi: rest * SEG, r: R_REST };
     }
 
-    function drawBall(now) {
-      const b = ballState(now);
+    function drawBall(b) {
       if (!b) return;
       const a = theta + b.phi;
       const x = R + Math.sin(a) * b.r * R;
@@ -347,18 +347,39 @@ const Games = (() => {
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, br, 0, TAU); ctx.fill();
     }
 
+    function paint(b) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(stat, 0, 0);
+      ctx.save(); ctx.translate(R, R); ctx.rotate(theta); ctx.drawImage(rotor, -R, -R); ctx.restore();
+      drawBall(b);
+      ctx.drawImage(glare, 0, 0);
+    }
+
+    // Podczas utraty WebGL to koło tylko rysuje położenia z tej samej symulacji 3D.
+    // Patrzymy z góry: zero jest na dole, a kąt wirnika rośnie w lewo.
+    if (opts.mirror) {
+      render();
+      return {
+        resize: render,
+        draw(angle, { x, z }) {
+          theta = Math.PI - angle;
+          paint({ phi: angle - Math.atan2(x, z), r: Math.hypot(x, z) });
+        },
+        destroy() {
+          for (const c of [canvas, stat, rotor, glare]) c.width = c.height = 0;
+          canvas.remove();
+        },
+      };
+    }
+
     function frame(now) {
       if (!alive) return;
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       theta = (theta + OMEGA * dt) % TAU;
       if (paused) { if (spin) ballState(now); raf = requestAnimationFrame(frame); return; }
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, size, size);
-      ctx.drawImage(stat, 0, 0);
-      ctx.save(); ctx.translate(R, R); ctx.rotate(theta); ctx.drawImage(rotor, -R, -R); ctx.restore();
-      drawBall(now);
-      ctx.drawImage(glare, 0, 0);
+      paint(ballState(now));
       raf = requestAnimationFrame(frame);
     }
 
@@ -525,7 +546,12 @@ const Games = (() => {
           ball.prepare(MS / 1000);
         });
       },
-      destroy() { alive = false; clearTimeout(backTimer); cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', run); ball.destroy(); },
+      destroy() {
+        alive = false; clearTimeout(backTimer); cancelAnimationFrame(raf);
+        ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', run); ball.destroy();
+        const gl = cv.getContext('webgl') || cv.getContext('experimental-webgl');
+        if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+      },
     };
   }
 
@@ -543,9 +569,12 @@ const Games = (() => {
     let impl = null, old = null, dead = false, rest = null, ui3 = null;
     // „Szybkie animacje” z profilu (silnik efektów): krótsze losowanie, wynik ten sam
     const fast = typeof FX !== 'undefined' && FX.turbo();
-    const ready = Roulette3D.mount(box, { label: 'Koło ruletki', ...(fast ? { spinMs: 2600 } : {}) })
+    const ready = Roulette3D.mount(box, {
+      label: 'Koło ruletki', createWheel2D: createWheel, isClosed: () => dead,
+      ...(fast ? { spinMs: 2600 } : {}),
+    })
       .then((r) => {
-        if (dead) { r.dispose(); return null; }
+        if (dead) { r?.dispose(); return null; }
         impl = r;
         if (rest !== null) r.setRest(rest);
         // animacje UI (przycisk, znaczek wyniku, puls pola) na osi czasu losowania – GSAP
@@ -553,6 +582,7 @@ const Games = (() => {
         return r;
       })
       .catch((e) => {
+        impl?.dispose(); impl = null;
         console.warn('Ruletka 3D: zostaje dotychczasowe koło', e);
         box.remove();
         if (dead) return null;

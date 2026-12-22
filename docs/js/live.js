@@ -426,7 +426,13 @@ function liveConnection(view, statePath, apply, options = {}) {
         caption.classList.remove('on');
         reveal.className = 'w3-reveal'; reveal.innerHTML = '';
       },
-      destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); },
+      destroy() {
+        alive = false; cancelAnimationFrame(raf); ro.disconnect(); io.disconnect();
+        if (gl3) {
+          const gl = cv.getContext('webgl') || cv.getContext('experimental-webgl');
+          if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+        }
+      },
     };
   }
 
@@ -443,9 +449,11 @@ function liveConnection(view, statePath, apply, options = {}) {
     const reveal = $('#w3-reveal', root), caption = $('#w3-caption', root);
     vw.classList.add('r3-three');
     let impl = null, old = null, dead = false, rest = null, on = false, ui3 = null;
-    const ready = Roulette3D.mount(scene, { label: 'Koło ruletki na żywo' })
+    const ready = Roulette3D.mount(scene, {
+      label: 'Koło ruletki na żywo', createWheel2D: G.createWheel, isClosed: () => dead,
+    })
       .then((r) => {
-        if (dead) { r.dispose(); return null; }
+        if (dead) { r?.dispose(); return null; }
         impl = r;
         if (rest !== null) r.setRest(rest);
         // znaczek wyniku i puls pola na osi czasu losowania (GSAP); wynik tylko, gdy widok koła jest „włączony”
@@ -453,6 +461,7 @@ function liveConnection(view, statePath, apply, options = {}) {
         return r;
       })
       .catch((e) => {
+        impl?.dispose(); impl = null;
         console.warn('Ruletka 3D: zostaje dotychczasowe koło', e);
         $$('.r3d-canvas', scene).forEach((c) => c.remove());
         vw.classList.remove('r3-three');

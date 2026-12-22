@@ -4,7 +4,7 @@
 'use strict';
 
 const Roulette3D = (() => {
-  const VER = '166';                              // zwiększaj razem z ?v= w index.html
+  const VER = '167';                              // zwiększaj razem z ?v= w index.html
   let mod = null, ok = null, loaded = null;
   // dźwięki koła idą za przełącznikiem dźwięku na stronie (audio.js czyta window.Sound)
   if (typeof Sound !== 'undefined' && !window.Sound) window.Sound = Sound;
@@ -26,6 +26,7 @@ const Roulette3D = (() => {
   /** Tworzy koło w elemencie el; zwraca obiekt z createRoulette (spin, setRest, settle, dispose…). */
   async function mount(el, opts = {}) {
     const m = await load();
+    if (opts.isClosed?.()) return null;  // gracz wyszedł podczas ładowania modułu
     // tryb lekki: ograniczony ruch w systemie albo efekty „lekkie / wyłączone” w profilu (krótsze losowanie, bez ruchów kamery)
     return m.createRoulette(el, { reducedMotion: reducedMotion(), ...opts });
   }

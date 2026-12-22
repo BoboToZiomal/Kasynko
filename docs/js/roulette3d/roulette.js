@@ -15,6 +15,7 @@
       Krzywa F zaczyna z prędkością spoczynkową (brak szarpnięcia) i kończy z zerową, zanim kulka zjedzie na wirnik.
    3. Od tej chwili obraz i fizyka zgadzają się co do milimetra, a pod kulką ląduje numer celu. */
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { RoomEnvironment } from '../../vendor/three/addons/RoomEnvironment.js';
 import * as F from './physics.js';
 import { CONFIG, ANIM_CONFIG as A, WHEEL, colorOf } from './config.js?v=136';
 import { gsap } from '../../vendor/gsap/gsap.esm.min.js';
@@ -81,8 +82,9 @@ export async function createRoulette(container, options = {}) {
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', options.label || 'Koło ruletki');
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:pan-y';
-  container.appendChild(canvas);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+  container.appendChild(canvas);
+  let lost = false, backup = null, environmentTarget = null;
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, CONFIG.maxPixelRatio));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -103,7 +105,9 @@ export async function createRoulette(container, options = {}) {
     },
   });
 
-  const S = buildScene(renderer, { mobile, reduced });
+  let S;
+  try { S = buildScene(renderer, { mobile, reduced }); }
+  catch (error) { releaseRenderer(); throw error; }
   S.scene.background = new THREE.Color('#0b0203');
   S.scene.fog = new THREE.Fog('#0b0203', 4.5, 9);
   const camera = new THREE.PerspectiveCamera(CONFIG.fov, 1, 0.05, 30);
@@ -328,7 +332,8 @@ export async function createRoulette(container, options = {}) {
     placeRest();
     S.shadeBall(ballPrev,0,false);
     finish(R);
-    if (!ticking) renderer.render(S.scene, camera);
+    audio.rolling(0);
+    if (!ticking) draw();
   }
   function finish(R) {
     clearTimeout(R.deadline);
@@ -524,6 +529,98 @@ export async function createRoulette(container, options = {}) {
     S.devil.group.rotation.y += wrapPi(THREE.MathUtils.degToRad(az) - S.devil.group.rotation.y);   // diabełek stoi przodem do gracza
   }
 
+  // Zmienia się wyłącznie sposób rysowania. Zegar, rzut, dźwięk i wynik są wspólne dla obu widoków.
+  function draw() {
+    if (disposed) return;
+    if (lost) backup?.draw(rotorAngle, S.ball.position);
+    else renderer.render(S.scene, camera);
+  }
+
+  // Usuwamy powiązania ze starymi buforami jeszcze na utraconym kontekście.
+  // Modele i źródła tekstur zostają w pamięci na wypadek powrotu grafiki.
+  function releaseGraphics() {
+    const resources = new Set([S.scene.environment]);
+    S.scene.traverse((o) => {
+      if (o.isInstancedMesh) resources.add(o);
+      if (o.geometry) resources.add(o.geometry);
+      if (o.shadow) {
+        o.shadow.dispose();
+        o.shadow.map = o.shadow.mapPass = null;
+      }
+      for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
+        if (resources.has(m)) continue;
+        resources.add(m);
+        for (const value of Object.values(m)) if (value?.isTexture) resources.add(value);
+      }
+    });
+    for (const resource of resources) resource.dispose();
+    environmentTarget?.dispose();
+    environmentTarget = null;
+  }
+
+  function releaseRenderer() {
+    if (!renderer.getContext().isContextLost()) renderer.forceContextLoss?.();
+    try { if (S) releaseGraphics(); }
+    finally { renderer.dispose(); canvas.remove(); }
+  }
+
+  function contextLost(event) {
+    event.preventDefault();
+    if (disposed) return;
+    if (lost) { releaseGraphics(); return; }   // grafika zniknęła ponownie, zanim koło zdążyło wrócić
+    lost = true;
+    canvas.style.visibility = 'hidden';
+    if (options.createWheel2D) {
+      const flat = document.createElement('canvas');
+      flat.className = 'r3d-backup';
+      flat.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;touch-action:pan-y';
+      flat.setAttribute('role', 'img');
+      flat.setAttribute('aria-label', canvas.getAttribute('aria-label'));
+      backup = options.createWheel2D(flat, container, { mirror: true });
+      container.appendChild(flat);
+      draw();
+    }
+    releaseGraphics();
+  }
+
+  // Mapa odbić pochodzi z renderowania na GPU, więc three.js nie ma z czego jej wczytać.
+  // Odtwarzamy samo studio z buildScene (scene.js), bez drugiej kopii modeli i tekstur koła.
+  function restoreEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    try {
+      for (const [x, y, z, color] of [[-6, 2, 4, '#ff3a0a'], [6, 1, -3, '#ff7a1a'], [0, -2, 7, '#b0100c']]) {
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(4, 3), new THREE.MeshBasicMaterial({ color }));
+        panel.material.color.multiplyScalar(6);
+        panel.position.set(x, y, z); panel.lookAt(0, 0, 0); room.add(panel);
+      }
+      environmentTarget = pmrem.fromScene(room, 0.04);
+      const previous = S.scene.environment;
+      S.scene.environment = environmentTarget.texture;
+      for (const material of Object.values(S.materials)) {
+        if (material.envMap === previous) material.envMap = S.scene.environment;
+      }
+    } finally { room.dispose(); pmrem.dispose(); }
+  }
+
+  // Po wewnętrznym odtworzeniu kontekstu przez three.js. Odsłaniamy dopiero gotową klatkę.
+  function contextRestored() {
+    if (disposed || !lost || renderer.getContext().isContextLost()) return;
+    try {
+      renderer.setPixelRatio(gov.settings.pixelRatio);
+      renderer.setSize(boxW, boxH, false);
+      restoreEnvironment();
+      placeCamera();
+      renderer.render(S.scene, camera);
+      if (renderer.getContext().isContextLost()) return;
+      lost = false; last = 0;
+      canvas.style.visibility = '';
+      backup?.destroy(); backup = null;
+    } catch (error) {
+      console.info('Ruletka: pozostaje koło 2D.', error);
+    }
+  }
+
   // ── pętla: jedna, napędzana przez gsap.ticker ──
   // GSAP w każdej klatce najpierw aktualizuje tweeny (kamera, diabełek, UI), potem woła tick(): fizyka (czas rzeczywisty)
   // i render. Jedno requestAnimationFrame dla wszystkiego, wartości z tweenów trafiają do tej samej klatki.
@@ -533,7 +630,7 @@ export async function createRoulette(container, options = {}) {
     // Dekoracje w spoczynku nadrabiają najwyżej 0,25 s na klatkę.
     let dt = last ? Math.min(0.25, (now - last) / 1000) : 1 / 60;
     last = now;
-    gov.tick(dt);
+    if (!lost) gov.tick(dt);
     // Po przycięciu klatek nadrabiamy brakujący czas rzutu, najwyżej do jego końca.
     // Przy zwykłym odświeżaniu zachowujemy dotychczasowe kroki animacji.
     if (run?.sim) {
@@ -541,7 +638,7 @@ export async function createRoulette(container, options = {}) {
       if (elapsed - run.t > 0.25) dt = Math.min(elapsed, LIFT + run.sim.tS + 1 / 30) - run.t;
     }
     while (dt > 1e-6) { const d = Math.min(1 / 30, dt); step(d); dt -= d; }
-    renderer.render(S.scene, camera);
+    draw();
   }
   function schedule() {
     if (disposed || options.autoplay === false) return;
@@ -568,17 +665,24 @@ export async function createRoulette(container, options = {}) {
   const io = new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; pauseState(); }, { threshold: 0.01 });
   io.observe(container);
   function resize() {
+    if (disposed) return;
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
-    renderer.setSize(w, h, false); boxW = w; boxH = h;
+    if (lost) backup?.resize();
+    else renderer.setSize(w, h, false);
+    boxW = w; boxH = h;
     camera.aspect = w / h; camera.updateProjectionMatrix();
     fitFrame();
-    if (!ticking) { placeCamera(); renderer.render(S.scene, camera); }
+    if (!ticking) { placeCamera(); draw(); }
   }
   const ro = new ResizeObserver(resize); ro.observe(container);
-  resize();
-  placeRest(); ballPrev.copy(S.ball.position); S.ball.visible = true; S.shadeBall(ballPrev,0,false);
-  placeCamera();
-  schedule();
+  canvas.addEventListener('webglcontextlost', contextLost);
+  canvas.addEventListener('webglcontextrestored', contextRestored);
+  try {
+    placeRest(); S.rotor.rotation.y = rotorAngle;
+    ballPrev.copy(S.ball.position); S.ball.visible = true; S.shadeBall(ballPrev,0,false);
+    resize();
+    schedule();
+  } catch (error) { dispose(); throw error; }
 
   return {
     spin,
@@ -605,30 +709,31 @@ export async function createRoulette(container, options = {}) {
     /** Do testów: numer kieszeni pod kulką w tej chwili. */
     pocketUnderBall,
     /** Do testów: przewiń animację o dt sekund (bez czekania na klatki). */
-    _advance(sec, stepDt = 1 / 60, draw = true) { for (let t = 0; t < sec - 1e-9; t += stepDt) step(stepDt); if (draw) renderer.render(S.scene, camera); },
+    _advance(sec, stepDt = 1 / 60, render = true) { for (let t = 0; t < sec - 1e-9; t += stepDt) step(stepDt); if (render) draw(); },
     _ballPos() { const b = S.ball.position; return [b.x, b.y, b.z]; },
     _debug: { S, camera, renderer, gov },
     _state() { return { phase: run?.phase || 'idle', t: run?.t, s: run?.sim ? run.t - run.s0 : null, tLeave: run?.sim?.tLeave, tS: run?.sim?.tS, cam: { zoom: cam.zoom, elev: cam.elev, azim: cam.azim, follow: cam.follow, kick: cam.kick, shot: cam.shot }, center: (() => { const v = new THREE.Vector3().project(camera); return { x: v.x * boxW / 2, y: v.y * boxH / 2 }; })(), labels: tl ? { ...tl.labels } : null }; },
-    dispose() {
-      disposed = true;
-      clearTimeout(run?.deadline);
-      if (ticking) gsap.ticker.remove(tick);
-      clearTimeout(bgTimer);
-      tl?.kill(); idleTweens.forEach((t) => t?.kill()); headX.tween?.kill(); headY.tween?.kill();
-      gsap.killTweensOf([cam, fx, idle, laugh, S.devil.head.rotation]);
-      io.disconnect(); ro.disconnect();
-      document.removeEventListener('visibilitychange', onVis);
-      audio.dispose();
-      S.scene.traverse((o) => {
-        if (o.isInstancedMesh) o.dispose();
-        if (o.geometry) o.geometry.dispose();
-        const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-        for (const m of ms) { for (const k in m) if (m[k] && m[k].isTexture) m[k].dispose(); m.dispose(); }
-      });
-      S.scene.environment?.dispose();
-      renderer.dispose();
-      canvas.remove(); live.remove();
-      if (run?.resolve) run = null;
-    },
+    dispose,
   };
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    canvas.removeEventListener('webglcontextlost', contextLost);
+    canvas.removeEventListener('webglcontextrestored', contextRestored);
+    document.removeEventListener('visibilitychange', onVis);
+    io.disconnect(); ro.disconnect();
+    if (ticking) gsap.ticker.remove(tick);
+    clearTimeout(bgTimer);
+    clearTimeout(run?.deadline);
+    run?.resolve(run.target);  // odblokuj oczekującą grę bez pokazywania wyniku po wyjściu
+    run = null;
+    tl?.kill(); idleTweens.forEach((t) => t?.kill()); headX.tween?.kill(); headY.tween?.kill();
+    gsap.killTweensOf([cam, fx, idle, laugh, S.devil.head.rotation]);
+    Object.values(listeners).forEach((set) => set.clear());
+    audio.dispose();
+    backup?.destroy(); backup = null;
+    live.remove();
+    releaseRenderer();
+  }
 }
